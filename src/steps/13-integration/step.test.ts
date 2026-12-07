@@ -165,11 +165,10 @@ describe('clinic demo run (C4 alone)', () => {
       ['layered', 'approved_bundle', 'single_node'], ['layered', 'approved_bundle', 'single_node'], ['event_driven', 'approved_bundle', 'multiple_nodes'],
     ]);
     expect(output!.provisional).toBe(false);
-    const mismatch = findings.find((f) => f.ruleId === RULES.STYLE_FEATURE_MISMATCH)!;
-    expect(mismatch).toMatchObject({ recordId: 'X1', family: 'mismatch' });
-    expect(mismatch.bridge).toMatch(/^negotiated interface/);
+    // Abd-Allah Table 6 gives event-based shared data variables too, so a call into it is no data-transfer mismatch.
+    expect(findings.filter((f) => f.ruleId === RULES.STYLE_FEATURE_MISMATCH)).toEqual([]);
     const notes = findings.filter((f) => f.ruleId === RULES.STYLE_PAIR_NOTE);
-    expect(notes.map((f) => [f.recordId, f.severity])).toContainEqual(['Q3', 'warning']); // service_based|event_driven #11 is a fail
+    expect(notes.map((f) => [f.recordId, f.severity])).toContainEqual(['Q3', 'warning']); // service_based|event_driven D1 is a fail (a distributed style nested in one deployable unit)
     expect(notes.some((f) => f.recordId === 'Q1' && f.severity === 'info' && f.atamKind === 'non_risk')).toBe(true);
     expect(rules(findings)).not.toContain(RULES.NO_APPROVED_STYLE);
   });
@@ -226,7 +225,7 @@ describe('mismatch and coupling', () => {
     expect(shared.bridge).toMatch(/^mediator/);
   });
 
-  it('finds feature mismatches of messages into a layered quantum and of a store shared with an event-driven one', () => {
+  it('finds the feature mismatch of messages into a layered quantum, and none for a store shared with an event-driven one', () => {
     const input = hand(2, {
       relationships: [rel('R-a', 'C2', 'C1', 'async')],
       stores: [{ id: 'D1', members: ['C1', 'C2'], policy: 'SPLITTABLE' }],
@@ -234,7 +233,7 @@ describe('mismatch and coupling', () => {
     });
     const { findings } = integrate(input, K);
     const bridges = findings.filter((f) => f.ruleId === RULES.STYLE_FEATURE_MISMATCH).map((f) => f.bridge!.split(':')[0]);
-    expect(bridges).toEqual(['mediator', 'smart connector']); // X1 Q1-Q2 shared_data (event_driven has no shared variables), X2 Q2→Q1 message into layered
+    expect(bridges).toEqual(['smart connector']); // X2 Q2→Q1 message into layered; event_driven has shared variables (Abd-Allah Table 6), so X1's shared store is no feature mismatch
   });
 });
 

@@ -3,7 +3,7 @@ import type { Bundle, L1Row, StyleRecommendation } from '../../api/types';
 import { leadVerdict } from './lead';
 
 const bundle = (l1: string, b: number): Bundle => ({ id: l1, rank: 0, l1, uL1: b, q: b, b, quanta: [], flags: [] } as unknown as Bundle);
-const row = (style: string, flags: string[] = []): L1Row => ({ style, rank: 0, uChar: 0, n: 0, sf: 0, uL1: 0, flags } as unknown as L1Row);
+const row = (style: L1Row['style'], flags: string[] = []): L1Row => ({ style, rank: 0, n: 0, uL1: 0, flags });
 const rec = (bundles: Bundle[], l1: L1Row[]): StyleRecommendation =>
   ({ state: 'RECOMMENDED', system: { id: 's', name: 's' }, assumptions: [], l1, top3: [], bundles, cards: [] }) as unknown as StyleRecommendation;
 

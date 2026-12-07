@@ -27,6 +27,8 @@ async function clinicRun(): Promise<RunHandle> {
 }
 
 /** Stage 4.5 on the run: one round with `review`, then `groups` checked by the guard and confirmed. */
+const EQUAL_WEIGHTS = 'Stage 4.5 has no reviewed weights w_q,c yet (report 4.5 step 7), so each quantum\'s characteristics get equal weights.';
+
 async function withSelection(run: RunHandle, groups: string[][], review: Partial<RoundReview> = {}) {
   await recordRound(run, { ...WHO, ...review });
   await checkPartition(run, { groups });
@@ -37,7 +39,7 @@ describe('style profile from a run (4.5 → 4.6)', () => {
   it('places relationships, data and step 6 needs on the quanta, with mode and policy', async () => {
     const profile = await styleProfile(await clinicRun(), [['C1'], ['C2', 'C3']]);
     expect(profile.groupsFrom).toBe('given');
-    expect(profile.notes).toEqual([]);
+    expect(profile.notes).toEqual([EQUAL_WEIGHTS]);
     const p = profile.input as StyleInput;
     expect(p.system).toEqual({ id: 'clinic-2026-12-03T00-00-00-000Z', name: input.title });
     expect(p.quanta.map((q) => [q.id, q.label])).toEqual([['Q1', expect.any(String)], ['Q2', expect.stringContaining(' + ')]]);
@@ -47,20 +49,22 @@ describe('style profile from a run (4.5 → 4.6)', () => {
       { id: 'D1', policy: 'KEEP_SHARED', quanta: ['Q1'] }, { id: 'D2', policy: 'KEEP_SHARED', quanta: ['Q1'] },
       { id: 'D3', policy: 'SPLITTABLE', quanta: ['Q1'] }, { id: 'D4', policy: 'SPLITTABLE', quanta: ['Q2'] }, { id: 'D5', policy: 'SPLITTABLE', quanta: ['Q2'] },
     ]);
-    // Only architectural needs count; the gold gives them no priority, so no importance is set.
-    expect(p.characteristics).toEqual([{ name: 'data_integrity' }, { name: 'security' }]);
-    expect(p.quanta.map((q) => q.characteristics.map((c) => c.name))).toEqual([['data_integrity', 'security'], ['security']]);
+    // Only architectural needs count, each quantum's with equal weights until stage 4.5 has reviewed ones.
+    expect(p.quanta.map((q) => q.characteristics)).toEqual([
+      [{ name: 'data_integrity', weight: 0.5 }, { name: 'security', weight: 0.5 }],
+      [{ name: 'security', weight: 1 }],
+    ]);
     expect(StyleInput.safeParse(p).success).toBe(true);
     expect(recommendStyles(p, loadKnowledge()).ok).toBe(true);
   });
 
-  it('turns must/should/could into H/M/L when every need has a priority', async () => {
+  it('gives equal weights whatever the priorities, so stage 4.6 derives none of its own', async () => {
     const run = await clinicRun();
     const characteristics = gold('6-characteristics').output;
     characteristics.characteristics = characteristics.characteristics.map((c: { id: string }) => ({ ...c, priority: c.id === 'CH1' ? 'should' : 'must' }));
     await run.writeJson('6-characteristics/rev-0/output.json', characteristics);
     const p = (await styleProfile(run, [['C1', 'C2', 'C3']])).input as StyleInput;
-    expect(p.characteristics).toEqual([{ name: 'data_integrity', importance: 'M' }, { name: 'security', importance: 'H' }]);
+    expect(p.quanta[0]!.characteristics).toEqual([{ name: 'data_integrity', weight: 0.5 }, { name: 'security', weight: 0.5 }]);
   });
 
   it('names what it leaves out instead of guessing', async () => {
@@ -69,6 +73,7 @@ describe('style profile from a run (4.5 → 4.6)', () => {
       'Q1: C9 is not a component of revision 0; left out.',
       'Q2: C1 is already in Q1; left out here.',
       expect.stringMatching(/^C2 .* is in no quantum/),
+      EQUAL_WEIGHTS,
     ]);
     const p = profile.input as StyleInput;
     expect(p.edges).toEqual([{ from: 'Q2', to: 'Q1', mode: 'UNKNOWN' }]);
@@ -79,7 +84,7 @@ describe('style profile from a run (4.5 → 4.6)', () => {
     await withSelection(run, [['C1', 'C2'], ['C3']], { keepShared: { D1: true }, modes: { REL3: 'ASYNC' } });
     const profile = await styleProfile(run);
     expect(profile.groupsFrom).toBe('stage_4_5');
-    expect(profile.notes).toEqual([]);
+    expect(profile.notes).toEqual([EQUAL_WEIGHTS]);
     const p = profile.input as StyleInput;
     expect(p.quanta.map((q) => q.id)).toEqual(['Q1', 'Q2']);
     // REL1 C3→C2 crosses, REL2 C1→C2 stays in Q1, REL3 C3→C1 is ASYNC as reviewed.

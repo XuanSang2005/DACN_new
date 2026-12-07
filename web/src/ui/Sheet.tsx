@@ -17,7 +17,7 @@ export function Sheet({ strip, className, children }: SheetProps) {
       {strip && (
         <div className="flex items-center justify-between gap-3 bg-ink px-3.5 py-1.5 font-mono text-tag uppercase tracking-[0.07em] text-white">
           <span className="min-w-0 truncate">{strip[0]}</span>
-          {strip[1] && <span className="flex-none">{strip[1]}</span>}
+          {strip[1] && <span className="max-w-4/5 flex-none text-right wrap-anywhere">{strip[1]}</span>}
         </div>
       )}
       {children}

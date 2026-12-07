@@ -21,3 +21,4 @@ Three places could supply the fields: the architect at 4.6, Quantum Studio at 4.
 - Step 2 makes one more LLM call per run when the input names data.
 - Requirements rarely say whether a caller waits, so many relationships will be `unknown`; 4.6 treats `UNKNOWN` edges and stores as no observation, as before.
 - The adapter from a run and its 4.5 selection to the 4.6 profile (`src/pipeline/style-profile.ts`, `pnpm style --run`) maps `sync`/`async`/`unknown` and `keep_shared`/`splittable`/`unknown` one to one, and a data item to the quanta whose components hold an operation that reads or writes it.
+- Update 2026-12-06 (ADR 0009): 4.6 no longer computes the structure signals or a structural fit; mode and policy now feed stage 4.5 and the 4.6 structure flags only.

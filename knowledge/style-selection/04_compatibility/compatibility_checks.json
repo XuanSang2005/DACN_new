@@ -1,468 +1,45 @@
 {
- "microservices|layered": {
-  "C": 1,
-  "checks": [
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "call \u00d7 layering; spawn \u00d7 layering",
-    "question": "Is layered strictly layered, so microservices must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; spawn \u00d7 distribution",
-    "question": "Does layered run on a single node while microservices reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "microservices treats each quantum as one deployable service. Does layered split the quantum over several nodes?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does layered bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "microservices|modular_monolith": {
-  "C": 1,
-  "checks": [
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "call \u00d7 layering; spawn \u00d7 layering",
-    "question": "Is modular monolith strictly layered, so microservices must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; spawn \u00d7 distribution",
-    "question": "Does modular monolith run on a single node while microservices reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "microservices treats each quantum as one deployable service. Does modular monolith split the quantum over several nodes?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does modular monolith bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "microservices|pipeline": {
-  "C": 1,
-  "checks": [
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "call \u00d7 layering; spawn \u00d7 layering",
-    "question": "Is pipeline strictly layered, so microservices must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; spawn \u00d7 distribution",
-    "question": "Does pipeline run on a single node while microservices reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "microservices treats each quantum as one deployable service. Does pipeline split the quantum over several nodes?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does pipeline bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "microservices|microkernel": {
-  "C": 1,
-  "checks": [
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "call \u00d7 layering; spawn \u00d7 layering",
-    "question": "Is microkernel strictly layered, so microservices must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; spawn \u00d7 distribution",
-    "question": "Does microkernel run on a single node while microservices reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "microservices treats each quantum as one deployable service. Does microkernel split the quantum over several nodes?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does microkernel bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "microservices|service_based": {
-  "C": 0.5,
-  "checks": [
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "call \u00d7 layering; spawn \u00d7 layering",
-    "question": "Is service-based strictly layered, so microservices must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; spawn \u00d7 distribution",
-    "question": "Does service-based run on a single node while microservices reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "microservices treats each quantum as one deployable service. Does service-based split the quantum over several nodes?",
-    "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does service-based bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "microservices|event_driven": {
-  "C": 0.5,
-  "checks": [
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "call \u00d7 layering; spawn \u00d7 layering",
-    "question": "Is event-driven strictly layered, so microservices must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; spawn \u00d7 distribution",
-    "question": "Does event-driven run on a single node while microservices reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "microservices treats each quantum as one deployable service. Does event-driven split the quantum over several nodes?",
-    "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does event-driven bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "microservices|space_based": {
-  "C": 0.5,
-  "checks": [
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "call \u00d7 layering; spawn \u00d7 layering",
-    "question": "Is space-based strictly layered, so microservices must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; spawn \u00d7 distribution",
-    "question": "Does space-based run on a single node while microservices reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "microservices treats each quantum as one deployable service. Does space-based split the quantum over several nodes?",
-    "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does space-based bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "microservices|orchestration_soa": {
-  "C": 0.15,
-  "checks": [
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "call \u00d7 layering; spawn \u00d7 layering",
-    "question": "Is orchestration-driven SOA strictly layered, so microservices must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; spawn \u00d7 distribution",
-    "question": "Does orchestration-driven SOA run on a single node while microservices reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "microservices treats each quantum as one deployable service. Does orchestration-driven SOA split the quantum over several nodes?",
-    "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does orchestration-driven SOA bring its own central orchestrator into the quantum?",
-    "status": "fail",
-    "answer": "Conflict G1: Not in Table 8: global control (Garlan, Allen & Ockerbloom 1995)."
-   }
-  ]
- },
  "service_based|layered": {
   "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under service-based?",
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does layered run on a single node while service based reaches it remotely?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is layered strictly layered, so service-based must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is layered strictly layered, so service based must enter through the top layer?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "service-based shares data between quanta. Does layered keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "service based shares data. Does layered keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does layered run on a single node while service-based reaches it remotely?",
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under service based?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "service-based treats each quantum as one deployable service. Does layered split the quantum over several nodes?",
+    "question": "service based treats each unit as one deployable service. Does layered split that unit over several nodes?",
     "status": "pass",
     "answer": "No"
    },
@@ -470,7 +47,7 @@
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does layered bring its own central orchestrator into the quantum?",
+    "question": "Does layered bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
@@ -478,44 +55,45 @@
  },
  "service_based|modular_monolith": {
   "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under service-based?",
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does modular monolith run on a single node while service based reaches it remotely?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is modular monolith strictly layered, so service-based must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is modular monolith strictly layered, so service based must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "service-based shares data between quanta. Does modular monolith keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "service based shares data. Does modular monolith keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does modular monolith run on a single node while service-based reaches it remotely?",
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under service based?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "service-based treats each quantum as one deployable service. Does modular monolith split the quantum over several nodes?",
+    "question": "service based treats each unit as one deployable service. Does modular monolith split that unit over several nodes?",
     "status": "pass",
     "answer": "No"
    },
@@ -523,52 +101,53 @@
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does modular monolith bring its own central orchestrator into the quantum?",
+    "question": "Does modular monolith bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "service_based|pipeline": {
-  "C": 0.8,
+  "C": 0.7,
+  "level": "extra_effort",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under service-based?",
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does pipeline run on a single node while service based reaches it remotely?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is pipeline strictly layered, so service-based must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is pipeline strictly layered, so service based must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "service-based shares data between quanta. Does pipeline keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "service based shares data. Does pipeline keep its data private (pipes only)?",
     "status": "fail",
-    "answer": "Conflict #11: The quantum's style keeps its data private (pipes or events only); a shared database breaks that."
+    "answer": "Yes: The lower style keeps its data private; a shared database reaches inside the unit rather than ending at a port, so it must be wrapped or replicated."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does pipeline run on a single node while service-based reaches it remotely?",
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under service based?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "service-based treats each quantum as one deployable service. Does pipeline split the quantum over several nodes?",
+    "question": "service based treats each unit as one deployable service. Does pipeline split that unit over several nodes?",
     "status": "pass",
     "answer": "No"
    },
@@ -576,7 +155,7 @@
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does pipeline bring its own central orchestrator into the quantum?",
+    "question": "Does pipeline bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
@@ -584,44 +163,45 @@
  },
  "service_based|microkernel": {
   "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under service-based?",
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does microkernel run on a single node while service based reaches it remotely?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is microkernel strictly layered, so service-based must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is microkernel strictly layered, so service based must enter through the top layer?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "service-based shares data between quanta. Does microkernel keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "service based shares data. Does microkernel keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does microkernel run on a single node while service-based reaches it remotely?",
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under service based?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "service-based treats each quantum as one deployable service. Does microkernel split the quantum over several nodes?",
+    "question": "service based treats each unit as one deployable service. Does microkernel split that unit over several nodes?",
     "status": "pass",
     "answer": "No"
    },
@@ -629,1496 +209,1517 @@
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does microkernel bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "service_based|service_based": {
-  "C": 0.5,
-  "checks": [
-   {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under service-based?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
-   },
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is service-based strictly layered, so service-based must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
-   },
-   {
-    "id": "#11",
-    "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "service-based shares data between quanta. Does service-based keep its data private (pipes or events only)?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does service-based run on a single node while service-based reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "service-based treats each quantum as one deployable service. Does service-based split the quantum over several nodes?",
-    "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does service-based bring its own central orchestrator into the quantum?",
+    "question": "Does microkernel bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "service_based|event_driven": {
-  "C": 0.3,
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under service-based?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does event driven run on a single node while service based reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is event-driven strictly layered, so service-based must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is event driven strictly layered, so service based must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "service-based shares data between quanta. Does event-driven keep its data private (pipes or events only)?",
-    "status": "fail",
-    "answer": "Conflict #11: The quantum's style keeps its data private (pipes or events only); a shared database breaks that."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does event-driven run on a single node while service-based reaches it remotely?",
+    "via": "shared data x data_transfers",
+    "question": "service based shares data. Does event driven keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
+   },
+   {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under service based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "service-based treats each quantum as one deployable service. Does event-driven split the quantum over several nodes?",
+    "question": "service based treats each unit as one deployable service. Does event driven split that unit over several nodes?",
     "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does event-driven bring its own central orchestrator into the quantum?",
+    "question": "Does event driven bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "service_based|space_based": {
-  "C": 0.5,
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under service-based?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does space based run on a single node while service based reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is space-based strictly layered, so service-based must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is space based strictly layered, so service based must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "service-based shares data between quanta. Does space-based keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "service based shares data. Does space based keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does space-based run on a single node while service-based reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under service based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "service-based treats each quantum as one deployable service. Does space-based split the quantum over several nodes?",
+    "question": "service based treats each unit as one deployable service. Does space based split that unit over several nodes?",
     "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does space-based bring its own central orchestrator into the quantum?",
+    "question": "Does space based bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "service_based|orchestration_soa": {
-  "C": 0.15,
+  "C": 0.1,
+  "level": "should_not",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under service-based?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does orchestration soa run on a single node while service based reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is orchestration-driven SOA strictly layered, so service-based must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is orchestration soa strictly layered, so service based must enter through the top layer?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "service-based shares data between quanta. Does orchestration-driven SOA keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "service based shares data. Does orchestration soa keep its data private (pipes only)?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under service based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "service based treats each unit as one deployable service. Does orchestration soa split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does orchestration soa bring its own central orchestrator?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (global control, Garlan, Allen & Ockerbloom 1995): the orchestrator assumes it owns control of the units."
+   }
+  ]
+ },
+ "service_based|microservices": {
+  "C": 0.45,
+  "level": "risky",
+  "checks": [
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does microservices run on a single node while service based reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "call x layering",
+    "question": "Is microservices strictly layered, so service based must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#11",
+    "family": "#11",
+    "via": "shared data x data_transfers",
+    "question": "service based shares data. Does microservices keep its data private (pipes only)?",
+    "status": "fail",
+    "answer": "Yes: The lower style keeps its data private; a shared database reaches inside the unit rather than ending at a port, so it must be wrapped or replicated."
+   },
+   {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under service based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "service based treats each unit as one deployable service. Does microservices split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does microservices bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
+   }
+  ]
+ },
+ "event_driven|layered": {
+  "C": 1,
+  "level": "fits_naturally",
+  "checks": [
+   {
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered call x data_transfers; triggered call x triggered; triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
+    "status": "note",
+    "answer": "Yes, handled by design: Counted once together with #9."
+   },
+   {
+    "id": "#5/#7",
+    "family": "#5/#7",
+    "via": "triggered call x triggered; triggered data transfer x triggered",
+    "question": "Does layered run its own event system, with messages different from event driven's?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#15",
     "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does orchestration-driven SOA run on a single node while service-based reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
+    "via": "triggered call x distribution; triggered data transfer x distribution; spawn x distribution",
+    "question": "Does layered run on a single node while event driven reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "service-based treats each quantum as one deployable service. Does orchestration-driven SOA split the quantum over several nodes?",
-    "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does orchestration-driven SOA bring its own central orchestrator into the quantum?",
-    "status": "fail",
-    "answer": "Conflict G1: Not in Table 8: global control (Garlan, Allen & Ockerbloom 1995)."
-   }
-  ]
- },
- "event_driven|layered": {
-  "C": 0.75,
-  "checks": [
    {
     "id": "#4",
     "family": "#4",
-    "via": "spawn \u00d7 layering; triggered call \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is layered strictly layered, so event-driven must enter through the top layer?",
+    "via": "triggered call x layering; triggered data transfer x layering; spawn x layering",
+    "question": "Is layered strictly layered, so event driven must enter through the top layer?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
-   },
-   {
-    "id": "#5/#7",
-    "family": "#5/#7",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "Does layered run its own event system, with messages different from event-driven's?",
-    "status": "pass",
-    "answer": "No"
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#6",
     "family": "#6",
-    "via": "spawn \u00d7 dynamism",
+    "via": "spawn x dynamism",
     "question": "spawn into a subsystem that forbids spawns",
     "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "event-driven drives quanta with events. Can layered be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
    },
    {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "spawn \u00d7 distribution; triggered call \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does layered run on a single node while event-driven reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: event-driven does not require one deployable unit per quantum"
+    "question": "event driven treats each unit as one deployable service. Does layered split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does layered bring its own central orchestrator into the quantum?",
+    "question": "Does layered bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "event_driven|modular_monolith": {
-  "C": 0.75,
+  "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered call \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is modular monolith strictly layered, so event-driven must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered call x data_transfers; triggered call x triggered; triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
+    "status": "note",
+    "answer": "Yes, handled by design: Counted once together with #9."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "Does modular monolith run its own event system, with messages different from event-driven's?",
+    "via": "triggered call x triggered; triggered data transfer x triggered",
+    "question": "Does modular monolith run its own event system, with messages different from event driven's?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered call x distribution; triggered data transfer x distribution; spawn x distribution",
+    "question": "Does modular monolith run on a single node while event driven reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered call x layering; triggered data transfer x layering; spawn x layering",
+    "question": "Is modular monolith strictly layered, so event driven must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#6",
     "family": "#6",
-    "via": "spawn \u00d7 dynamism",
+    "via": "spawn x dynamism",
     "question": "spawn into a subsystem that forbids spawns",
     "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "event-driven drives quanta with events. Can modular monolith be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
    },
    {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "spawn \u00d7 distribution; triggered call \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does modular monolith run on a single node while event-driven reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: event-driven does not require one deployable unit per quantum"
+    "question": "event driven treats each unit as one deployable service. Does modular monolith split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does modular monolith bring its own central orchestrator into the quantum?",
+    "question": "Does modular monolith bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "event_driven|pipeline": {
-  "C": 0.75,
+  "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered call \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is pipeline strictly layered, so event-driven must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered call x data_transfers; triggered call x triggered; triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "event driven sends events. Can pipeline be triggered by events?",
+    "status": "note",
+    "answer": "Yes, handled by design: An event consumer at the unit's boundary turns events into calls, the same boundary adapter that resolves #15 (v3 charged 0.25 here and 0 for #15)."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "Does pipeline run its own event system, with messages different from event-driven's?",
+    "via": "triggered call x triggered; triggered data transfer x triggered",
+    "question": "Does pipeline run its own event system, with messages different from event driven's?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered call x distribution; triggered data transfer x distribution; spawn x distribution",
+    "question": "Does pipeline run on a single node while event driven reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered call x layering; triggered data transfer x layering; spawn x layering",
+    "question": "Is pipeline strictly layered, so event driven must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#6",
     "family": "#6",
-    "via": "spawn \u00d7 dynamism",
+    "via": "spawn x dynamism",
     "question": "spawn into a subsystem that forbids spawns",
     "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "event-driven drives quanta with events. Can pipeline be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
    },
    {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "spawn \u00d7 distribution; triggered call \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does pipeline run on a single node while event-driven reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: event-driven does not require one deployable unit per quantum"
+    "question": "event driven treats each unit as one deployable service. Does pipeline split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does pipeline bring its own central orchestrator into the quantum?",
+    "question": "Does pipeline bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "event_driven|microkernel": {
-  "C": 0.75,
+  "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered call \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is microkernel strictly layered, so event-driven must enter through the top layer?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered call x data_transfers; triggered call x triggered; triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: Counted once together with #9."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "Does microkernel run its own event system, with messages different from event-driven's?",
+    "via": "triggered call x triggered; triggered data transfer x triggered",
+    "question": "Does microkernel run its own event system, with messages different from event driven's?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered call x distribution; triggered data transfer x distribution; spawn x distribution",
+    "question": "Does microkernel run on a single node while event driven reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "event-driven drives quanta with events. Can microkernel be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered call x layering; triggered data transfer x layering; spawn x layering",
+    "question": "Is microkernel strictly layered, so event driven must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
    },
    {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "spawn \u00d7 distribution; triggered call \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does microkernel run on a single node while event-driven reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: event-driven does not require one deployable unit per quantum"
+    "question": "event driven treats each unit as one deployable service. Does microkernel split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does microkernel bring its own central orchestrator into the quantum?",
+    "question": "Does microkernel bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "event_driven|service_based": {
-  "C": 0.75,
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered call \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is service-based strictly layered, so event-driven must enter through the top layer?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered call x data_transfers; triggered call x triggered; triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "event driven sends events. Can service based be triggered by events?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: An event consumer at the unit's boundary turns events into calls, the same boundary adapter that resolves #15 (v3 charged 0.25 here and 0 for #15)."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "Does service-based run its own event system, with messages different from event-driven's?",
+    "via": "triggered call x triggered; triggered data transfer x triggered",
+    "question": "Does service based run its own event system, with messages different from event driven's?",
     "status": "pass",
     "answer": "No"
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "event-driven drives quanta with events. Can service-based be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
    },
    {
     "id": "#15",
     "family": "#15",
-    "via": "spawn \u00d7 distribution; triggered call \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does service-based run on a single node while event-driven reaches it remotely?",
+    "via": "triggered call x distribution; triggered data transfer x distribution; spawn x distribution",
+    "question": "Does service based run on a single node while event driven reaches it remotely?",
     "status": "pass",
     "answer": "No"
    },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: event-driven does not require one deployable unit per quantum"
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does service-based bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "event_driven|event_driven": {
-  "C": 1,
-  "checks": [
    {
     "id": "#4",
     "family": "#4",
-    "via": "spawn \u00d7 layering; triggered call \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is event-driven strictly layered, so event-driven must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "#5/#7",
-    "family": "#5/#7",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "Does event-driven run its own event system, with messages different from event-driven's?",
-    "status": "pass",
-    "answer": "No"
+    "via": "triggered call x layering; triggered data transfer x layering; spawn x layering",
+    "question": "Is service based strictly layered, so event driven must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#6",
     "family": "#6",
-    "via": "spawn \u00d7 dynamism",
+    "via": "spawn x dynamism",
     "question": "spawn into a subsystem that forbids spawns",
     "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "event-driven drives quanta with events. Can event-driven be triggered by events?",
-    "status": "pass",
-    "answer": "No"
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
    },
    {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "spawn \u00d7 distribution; triggered call \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does event-driven run on a single node while event-driven reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: event-driven does not require one deployable unit per quantum"
+    "question": "event driven treats each unit as one deployable service. Does service based split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does event-driven bring its own central orchestrator into the quantum?",
+    "question": "Does service based bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "event_driven|space_based": {
-  "C": 0.85,
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered call \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is space-based strictly layered, so event-driven must enter through the top layer?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered call x data_transfers; triggered call x triggered; triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "Does space-based run its own event system, with messages different from event-driven's?",
+    "via": "triggered call x triggered; triggered data transfer x triggered",
+    "question": "Does space based run its own event system, with messages different from event driven's?",
     "status": "fail",
-    "answer": "Conflict #5/#7: Two different event systems (system and quantum) need message translation."
+    "answer": "Yes: Two event systems (upper and lower) need message translation."
    },
    {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "event-driven drives quanta with events. Can space-based be triggered by events?",
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered call x distribution; triggered data transfer x distribution; spawn x distribution",
+    "question": "Does space based run on a single node while event driven reaches it remotely?",
     "status": "pass",
     "answer": "No"
    },
    {
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered call x layering; triggered data transfer x layering; spawn x layering",
+    "question": "Is space based strictly layered, so event driven must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "spawn \u00d7 distribution; triggered call \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does space-based run on a single node while event-driven reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: event-driven does not require one deployable unit per quantum"
+    "question": "event driven treats each unit as one deployable service. Does space based split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does space-based bring its own central orchestrator into the quantum?",
+    "question": "Does space based bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "event_driven|orchestration_soa": {
-  "C": 0.4,
+  "C": 0.1,
+  "level": "should_not",
   "checks": [
    {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered call \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is orchestration-driven SOA strictly layered, so event-driven must enter through the top layer?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered call x data_transfers; triggered call x triggered; triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "event driven sends events. Can orchestration soa be triggered by events?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: An event consumer at the unit's boundary turns events into calls, the same boundary adapter that resolves #15 (v3 charged 0.25 here and 0 for #15)."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "Does orchestration-driven SOA run its own event system, with messages different from event-driven's?",
+    "via": "triggered call x triggered; triggered data transfer x triggered",
+    "question": "Does orchestration soa run its own event system, with messages different from event driven's?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered call x distribution; triggered data transfer x distribution; spawn x distribution",
+    "question": "Does orchestration soa run on a single node while event driven reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered call x layering; triggered data transfer x layering; spawn x layering",
+    "question": "Is orchestration soa strictly layered, so event driven must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "event driven treats each unit as one deployable service. Does orchestration soa split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does orchestration soa bring its own central orchestrator?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (global control, Garlan, Allen & Ockerbloom 1995): the orchestrator assumes it owns control of the units."
+   }
+  ]
+ },
+ "event_driven|microservices": {
+  "C": 0.45,
+  "level": "risky",
+  "checks": [
+   {
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered call x data_transfers; triggered call x triggered; triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#5/#7",
+    "family": "#5/#7",
+    "via": "triggered call x triggered; triggered data transfer x triggered",
+    "question": "Does microservices run its own event system, with messages different from event driven's?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered call x distribution; triggered data transfer x distribution; spawn x distribution",
+    "question": "Does microservices run on a single node while event driven reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered call x layering; triggered data transfer x layering; spawn x layering",
+    "question": "Is microservices strictly layered, so event driven must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#6",
     "family": "#6",
-    "via": "spawn \u00d7 dynamism",
+    "via": "spawn x dynamism",
     "question": "spawn into a subsystem that forbids spawns",
     "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered call \u00d7 triggered; triggered data transfer \u00d7 triggered",
-    "question": "event-driven drives quanta with events. Can orchestration-driven SOA be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
    },
    {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "spawn \u00d7 distribution; triggered call \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does orchestration-driven SOA run on a single node while event-driven reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: event-driven does not require one deployable unit per quantum"
+    "question": "event driven treats each unit as one deployable service. Does microservices split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does orchestration-driven SOA bring its own central orchestrator into the quantum?",
-    "status": "fail",
-    "answer": "Conflict G1: Not in Table 8: global control (Garlan, Allen & Ockerbloom 1995)."
+    "question": "Does microservices bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
    }
   ]
  },
  "space_based|layered": {
-  "C": 0.75,
+  "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under space-based?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
-   },
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is layered strictly layered, so space-based must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: Counted once together with #9."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "Does layered run its own event system, with messages different from space-based's?",
+    "via": "triggered data transfer x triggered",
+    "question": "Does layered run its own event system, with messages different from space based's?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered data transfer x distribution; shared data x distribution; spawn x distribution",
+    "question": "Does layered run on a single node while space based reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "space-based drives quanta with events. Can layered be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered data transfer x layering; spawn x layering",
+    "question": "Is layered strictly layered, so space based must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "space-based shares data between quanta. Does layered keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "space based shares data. Does layered keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under space based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "shared data \u00d7 distribution; spawn \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does layered run on a single node while space-based reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: space-based does not require one deployable unit per quantum"
+    "question": "space based treats each unit as one deployable service. Does layered split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does layered bring its own central orchestrator into the quantum?",
+    "question": "Does layered bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "space_based|modular_monolith": {
-  "C": 0.75,
+  "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under space-based?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
-   },
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is modular monolith strictly layered, so space-based must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
+    "answer": "Yes, handled by design: Counted once together with #9."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "Does modular monolith run its own event system, with messages different from space-based's?",
+    "via": "triggered data transfer x triggered",
+    "question": "Does modular monolith run its own event system, with messages different from space based's?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered data transfer x distribution; shared data x distribution; spawn x distribution",
+    "question": "Does modular monolith run on a single node while space based reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "space-based drives quanta with events. Can modular monolith be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered data transfer x layering; spawn x layering",
+    "question": "Is modular monolith strictly layered, so space based must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "space-based shares data between quanta. Does modular monolith keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "space based shares data. Does modular monolith keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under space based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "shared data \u00d7 distribution; spawn \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does modular monolith run on a single node while space-based reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: space-based does not require one deployable unit per quantum"
+    "question": "space based treats each unit as one deployable service. Does modular monolith split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does modular monolith bring its own central orchestrator into the quantum?",
+    "question": "Does modular monolith bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "space_based|pipeline": {
-  "C": 0.55,
+  "C": 0.7,
+  "level": "extra_effort",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under space-based?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "space based sends events. Can pipeline be triggered by events?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
-   },
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is pipeline strictly layered, so space-based must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
+    "answer": "Yes, handled by design: An event consumer at the unit's boundary turns events into calls, the same boundary adapter that resolves #15 (v3 charged 0.25 here and 0 for #15)."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "Does pipeline run its own event system, with messages different from space-based's?",
+    "via": "triggered data transfer x triggered",
+    "question": "Does pipeline run its own event system, with messages different from space based's?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered data transfer x distribution; shared data x distribution; spawn x distribution",
+    "question": "Does pipeline run on a single node while space based reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "space-based drives quanta with events. Can pipeline be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered data transfer x layering; spawn x layering",
+    "question": "Is pipeline strictly layered, so space based must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "space-based shares data between quanta. Does pipeline keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "space based shares data. Does pipeline keep its data private (pipes only)?",
     "status": "fail",
-    "answer": "Conflict #11: The quantum's style keeps its data private (pipes or events only); a shared database breaks that."
+    "answer": "Yes: The lower style keeps its data private; a shared database reaches inside the unit rather than ending at a port, so it must be wrapped or replicated."
+   },
+   {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under space based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
    },
    {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "shared data \u00d7 distribution; spawn \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does pipeline run on a single node while space-based reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: space-based does not require one deployable unit per quantum"
+    "question": "space based treats each unit as one deployable service. Does pipeline split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does pipeline bring its own central orchestrator into the quantum?",
+    "question": "Does pipeline bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "space_based|microkernel": {
-  "C": 0.75,
+  "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under space-based?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
-   },
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is microkernel strictly layered, so space-based must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: Counted once together with #9."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "Does microkernel run its own event system, with messages different from space-based's?",
+    "via": "triggered data transfer x triggered",
+    "question": "Does microkernel run its own event system, with messages different from space based's?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered data transfer x distribution; shared data x distribution; spawn x distribution",
+    "question": "Does microkernel run on a single node while space based reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "space-based drives quanta with events. Can microkernel be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered data transfer x layering; spawn x layering",
+    "question": "Is microkernel strictly layered, so space based must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "space-based shares data between quanta. Does microkernel keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "space based shares data. Does microkernel keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under space based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "shared data \u00d7 distribution; spawn \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does microkernel run on a single node while space-based reaches it remotely?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: space-based does not require one deployable unit per quantum"
+    "question": "space based treats each unit as one deployable service. Does microkernel split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does microkernel bring its own central orchestrator into the quantum?",
+    "question": "Does microkernel bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "space_based|service_based": {
-  "C": 0.75,
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under space-based?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "space based sends events. Can service based be triggered by events?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
-   },
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is service-based strictly layered, so space-based must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: An event consumer at the unit's boundary turns events into calls, the same boundary adapter that resolves #15 (v3 charged 0.25 here and 0 for #15)."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "Does service-based run its own event system, with messages different from space-based's?",
+    "via": "triggered data transfer x triggered",
+    "question": "Does service based run its own event system, with messages different from space based's?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered data transfer x distribution; shared data x distribution; spawn x distribution",
+    "question": "Does service based run on a single node while space based reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
    },
    {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "space-based drives quanta with events. Can service-based be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered data transfer x layering; spawn x layering",
+    "question": "Is service based strictly layered, so space based must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "space-based shares data between quanta. Does service-based keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "space based shares data. Does service based keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under space based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "shared data \u00d7 distribution; spawn \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does service-based run on a single node while space-based reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: space-based does not require one deployable unit per quantum"
+    "question": "space based treats each unit as one deployable service. Does service based split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does service-based bring its own central orchestrator into the quantum?",
+    "question": "Does service based bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "space_based|event_driven": {
-  "C": 0.65,
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under space-based?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
-   },
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is event-driven strictly layered, so space-based must enter through the top layer?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "Does event-driven run its own event system, with messages different from space-based's?",
+    "via": "triggered data transfer x triggered",
+    "question": "Does event driven run its own event system, with messages different from space based's?",
     "status": "fail",
-    "answer": "Conflict #5/#7: Two different event systems (system and quantum) need message translation."
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "space-based drives quanta with events. Can event-driven be triggered by events?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "#11",
-    "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "space-based shares data between quanta. Does event-driven keep its data private (pipes or events only)?",
-    "status": "fail",
-    "answer": "Conflict #11: The quantum's style keeps its data private (pipes or events only); a shared database breaks that."
-   },
-   {
-    "id": "#13",
-    "family": "#13",
-    "via": "spawn \u00d7 concurrency",
-    "question": "spawn into a non-concurrent subsystem",
-    "status": "n/a",
-    "answer": "Not used at style level: Same reason as #6."
+    "answer": "Yes: Two event systems (upper and lower) need message translation."
    },
    {
     "id": "#15",
     "family": "#15",
-    "via": "shared data \u00d7 distribution; spawn \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does event-driven run on a single node while space-based reaches it remotely?",
+    "via": "triggered data transfer x distribution; shared data x distribution; spawn x distribution",
+    "question": "Does event driven run on a single node while space based reaches it remotely?",
     "status": "pass",
     "answer": "No"
-   },
-   {
-    "id": "D1",
-    "family": "D1",
-    "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: space-based does not require one deployable unit per quantum"
-   },
-   {
-    "id": "G1",
-    "family": "G1",
-    "via": "supplementary (not in Table 8)",
-    "question": "Does event-driven bring its own central orchestrator into the quantum?",
-    "status": "pass",
-    "answer": "No"
-   }
-  ]
- },
- "space_based|space_based": {
-  "C": 1,
-  "checks": [
-   {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under space-based?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "spawn \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is space-based strictly layered, so space-based must enter through the top layer?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "#5/#7",
-    "family": "#5/#7",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "Does space-based run its own event system, with messages different from space-based's?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
-   },
-   {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "space-based drives quanta with events. Can space-based be triggered by events?",
+    "via": "triggered data transfer x layering; spawn x layering",
+    "question": "Is event driven strictly layered, so space based must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "space-based shares data between quanta. Does space-based keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "space based shares data. Does event driven keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under space based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "shared data \u00d7 distribution; spawn \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does space-based run on a single node while space-based reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: space-based does not require one deployable unit per quantum"
+    "question": "space based treats each unit as one deployable service. Does event driven split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does space-based bring its own central orchestrator into the quantum?",
+    "question": "Does event driven bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "space_based|orchestration_soa": {
-  "C": 0.4,
+  "C": 0.1,
+  "level": "should_not",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under space-based?",
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "space based sends events. Can orchestration soa be triggered by events?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
-   },
-   {
-    "id": "#4",
-    "family": "#4",
-    "via": "spawn \u00d7 layering; triggered data transfer \u00d7 layering",
-    "question": "Is orchestration-driven SOA strictly layered, so space-based must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: An event consumer at the unit's boundary turns events into calls, the same boundary adapter that resolves #15 (v3 charged 0.25 here and 0 for #15)."
    },
    {
     "id": "#5/#7",
     "family": "#5/#7",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "Does orchestration-driven SOA run its own event system, with messages different from space-based's?",
+    "via": "triggered data transfer x triggered",
+    "question": "Does orchestration soa run its own event system, with messages different from space based's?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#6",
-    "family": "#6",
-    "via": "spawn \u00d7 dynamism",
-    "question": "spawn into a subsystem that forbids spawns",
-    "status": "n/a",
-    "answer": "Not used at style level: At style level a spawn starts a new instance of the whole quantum, not a thread inside it."
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered data transfer x distribution; shared data x distribution; spawn x distribution",
+    "question": "Does orchestration soa run on a single node while space based reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
    },
    {
-    "id": "#9/#12",
-    "family": "#9/#12",
-    "via": "triggered data transfer \u00d7 triggered",
-    "question": "space-based drives quanta with events. Can orchestration-driven SOA be triggered by events?",
-    "status": "fail",
-    "answer": "Conflict #9/#12: An event adapter is needed at the quantum boundary."
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered data transfer x layering; spawn x layering",
+    "question": "Is orchestration soa strictly layered, so space based must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "space-based shares data between quanta. Does orchestration-driven SOA keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "space based shares data. Does orchestration soa keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under space based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
     "id": "#13",
     "family": "#13",
-    "via": "spawn \u00d7 concurrency",
+    "via": "spawn x concurrency",
     "question": "spawn into a non-concurrent subsystem",
     "status": "n/a",
     "answer": "Not used at style level: Same reason as #6."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "shared data \u00d7 distribution; spawn \u00d7 distribution; triggered data transfer \u00d7 distribution",
-    "question": "Does orchestration-driven SOA run on a single node while space-based reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
-   },
-   {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "each quantum is one service, but the L2 style runs on several nodes",
-    "status": "n/a",
-    "answer": "Not applicable: space-based does not require one deployable unit per quantum"
+    "question": "space based treats each unit as one deployable service. Does orchestration soa split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does orchestration-driven SOA bring its own central orchestrator into the quantum?",
+    "question": "Does orchestration soa bring its own central orchestrator?",
     "status": "fail",
-    "answer": "Conflict G1: Not in Table 8: global control (Garlan, Allen & Ockerbloom 1995)."
+    "answer": "Yes: Supplementary (global control, Garlan, Allen & Ockerbloom 1995): the orchestrator assumes it owns control of the units."
+   }
+  ]
+ },
+ "space_based|microservices": {
+  "C": 0.45,
+  "level": "risky",
+  "checks": [
+   {
+    "id": "#9/#12",
+    "family": "#9/#12",
+    "via": "triggered data transfer x data_transfers; triggered data transfer x triggered",
+    "question": "—",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#5/#7",
+    "family": "#5/#7",
+    "via": "triggered data transfer x triggered",
+    "question": "Does microservices run its own event system, with messages different from space based's?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "triggered data transfer x distribution; shared data x distribution; spawn x distribution",
+    "question": "Does microservices run on a single node while space based reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "triggered data transfer x layering; spawn x layering",
+    "question": "Is microservices strictly layered, so space based must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#11",
+    "family": "#11",
+    "via": "shared data x data_transfers",
+    "question": "space based shares data. Does microservices keep its data private (pipes only)?",
+    "status": "fail",
+    "answer": "Yes: The lower style keeps its data private; a shared database reaches inside the unit rather than ending at a port, so it must be wrapped or replicated."
+   },
+   {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under space based?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "space based treats each unit as one deployable service. Does microservices split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does microservices bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
    }
   ]
  },
  "orchestration_soa|layered": {
   "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under orchestration-driven SOA?",
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does layered run on a single node while orchestration soa reaches it remotely?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is layered strictly layered, so orchestration-driven SOA must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is layered strictly layered, so orchestration soa must enter through the top layer?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "orchestration-driven SOA shares data between quanta. Does layered keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "orchestration soa shares data. Does layered keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does layered run on a single node while orchestration-driven SOA reaches it remotely?",
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under orchestration soa?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "orchestration-driven SOA treats each quantum as one deployable service. Does layered split the quantum over several nodes?",
+    "question": "orchestration soa treats each unit as one deployable service. Does layered split that unit over several nodes?",
     "status": "pass",
     "answer": "No"
    },
@@ -2126,7 +1727,7 @@
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does layered bring its own central orchestrator into the quantum?",
+    "question": "Does layered bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
@@ -2134,44 +1735,45 @@
  },
  "orchestration_soa|modular_monolith": {
   "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under orchestration-driven SOA?",
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does modular monolith run on a single node while orchestration soa reaches it remotely?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is modular monolith strictly layered, so orchestration-driven SOA must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is modular monolith strictly layered, so orchestration soa must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "orchestration-driven SOA shares data between quanta. Does modular monolith keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "orchestration soa shares data. Does modular monolith keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does modular monolith run on a single node while orchestration-driven SOA reaches it remotely?",
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under orchestration soa?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "orchestration-driven SOA treats each quantum as one deployable service. Does modular monolith split the quantum over several nodes?",
+    "question": "orchestration soa treats each unit as one deployable service. Does modular monolith split that unit over several nodes?",
     "status": "pass",
     "answer": "No"
    },
@@ -2179,52 +1781,53 @@
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does modular monolith bring its own central orchestrator into the quantum?",
+    "question": "Does modular monolith bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "orchestration_soa|pipeline": {
-  "C": 0.8,
+  "C": 0.7,
+  "level": "extra_effort",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under orchestration-driven SOA?",
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does pipeline run on a single node while orchestration soa reaches it remotely?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is pipeline strictly layered, so orchestration-driven SOA must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is pipeline strictly layered, so orchestration soa must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "orchestration-driven SOA shares data between quanta. Does pipeline keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "orchestration soa shares data. Does pipeline keep its data private (pipes only)?",
     "status": "fail",
-    "answer": "Conflict #11: The quantum's style keeps its data private (pipes or events only); a shared database breaks that."
+    "answer": "Yes: The lower style keeps its data private; a shared database reaches inside the unit rather than ending at a port, so it must be wrapped or replicated."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does pipeline run on a single node while orchestration-driven SOA reaches it remotely?",
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under orchestration soa?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "orchestration-driven SOA treats each quantum as one deployable service. Does pipeline split the quantum over several nodes?",
+    "question": "orchestration soa treats each unit as one deployable service. Does pipeline split that unit over several nodes?",
     "status": "pass",
     "answer": "No"
    },
@@ -2232,7 +1835,7 @@
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does pipeline bring its own central orchestrator into the quantum?",
+    "question": "Does pipeline bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
@@ -2240,44 +1843,45 @@
  },
  "orchestration_soa|microkernel": {
   "C": 1,
+  "level": "fits_naturally",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under orchestration-driven SOA?",
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does microkernel run on a single node while orchestration soa reaches it remotely?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is microkernel strictly layered, so orchestration-driven SOA must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is microkernel strictly layered, so orchestration soa must enter through the top layer?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "orchestration-driven SOA shares data between quanta. Does microkernel keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "orchestration soa shares data. Does microkernel keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does microkernel run on a single node while orchestration-driven SOA reaches it remotely?",
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under orchestration soa?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Every quantum is a deployment unit reached over the network; its own endpoint (API, consumer) resolves this. Same for every single-node option."
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "orchestration-driven SOA treats each quantum as one deployable service. Does microkernel split the quantum over several nodes?",
+    "question": "orchestration soa treats each unit as one deployable service. Does microkernel split that unit over several nodes?",
     "status": "pass",
     "answer": "No"
    },
@@ -2285,221 +1889,657 @@
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does microkernel bring its own central orchestrator into the quantum?",
+    "question": "Does microkernel bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "orchestration_soa|service_based": {
-  "C": 0.5,
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under orchestration-driven SOA?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does service based run on a single node while orchestration soa reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is service-based strictly layered, so orchestration-driven SOA must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is service based strictly layered, so orchestration soa must enter through the top layer?",
     "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "orchestration-driven SOA shares data between quanta. Does service-based keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "orchestration soa shares data. Does service based keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does service-based run on a single node while orchestration-driven SOA reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under orchestration soa?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "orchestration-driven SOA treats each quantum as one deployable service. Does service-based split the quantum over several nodes?",
+    "question": "orchestration soa treats each unit as one deployable service. Does service based split that unit over several nodes?",
     "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does service-based bring its own central orchestrator into the quantum?",
+    "question": "Does service based bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "orchestration_soa|event_driven": {
-  "C": 0.3,
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under orchestration-driven SOA?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does event driven run on a single node while orchestration soa reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is event-driven strictly layered, so orchestration-driven SOA must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is event driven strictly layered, so orchestration soa must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "orchestration-driven SOA shares data between quanta. Does event-driven keep its data private (pipes or events only)?",
-    "status": "fail",
-    "answer": "Conflict #11: The quantum's style keeps its data private (pipes or events only); a shared database breaks that."
-   },
-   {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does event-driven run on a single node while orchestration-driven SOA reaches it remotely?",
+    "via": "shared data x data_transfers",
+    "question": "orchestration soa shares data. Does event driven keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
+   },
+   {
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under orchestration soa?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "orchestration-driven SOA treats each quantum as one deployable service. Does event-driven split the quantum over several nodes?",
+    "question": "orchestration soa treats each unit as one deployable service. Does event driven split that unit over several nodes?",
     "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does event-driven bring its own central orchestrator into the quantum?",
+    "question": "Does event driven bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
  "orchestration_soa|space_based": {
-  "C": 0.5,
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under orchestration-driven SOA?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does space based run on a single node while orchestration soa reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is space-based strictly layered, so orchestration-driven SOA must enter through the top layer?",
+    "via": "call x layering",
+    "question": "Is space based strictly layered, so orchestration soa must enter through the top layer?",
     "status": "pass",
     "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "orchestration-driven SOA shares data between quanta. Does space-based keep its data private (pipes or events only)?",
+    "via": "shared data x data_transfers",
+    "question": "orchestration soa shares data. Does space based keep its data private (pipes only)?",
     "status": "pass",
     "answer": "No"
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does space-based run on a single node while orchestration-driven SOA reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under orchestration soa?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "orchestration-driven SOA treats each quantum as one deployable service. Does space-based split the quantum over several nodes?",
+    "question": "orchestration soa treats each unit as one deployable service. Does space based split that unit over several nodes?",
     "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does space-based bring its own central orchestrator into the quantum?",
+    "question": "Does space based bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
    }
   ]
  },
- "orchestration_soa|orchestration_soa": {
-  "C": 0.5,
+ "orchestration_soa|microservices": {
+  "C": 0.45,
+  "level": "risky",
   "checks": [
    {
-    "id": "#1",
-    "family": "#1",
-    "via": "shared data \u00d7 concurrency",
-    "question": "Do quanta share data under orchestration-driven SOA?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Quanta sharing a database need transactions; true for every option under this system style."
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; shared data x distribution",
+    "question": "Does microservices run on a single node while orchestration soa reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#4",
     "family": "#4",
-    "via": "call \u00d7 layering",
-    "question": "Is orchestration-driven SOA strictly layered, so orchestration-driven SOA must enter through the top layer?",
-    "status": "note",
-    "answer": "Yes \u2014 handled at the quantum boundary: Bridging connectors must enter a layered quantum at its top layer (its API): a design rule, not a style conflict."
+    "via": "call x layering",
+    "question": "Is microservices strictly layered, so orchestration soa must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
    },
    {
     "id": "#11",
     "family": "#11",
-    "via": "shared data \u00d7 data transfers",
-    "question": "orchestration-driven SOA shares data between quanta. Does orchestration-driven SOA keep its data private (pipes or events only)?",
-    "status": "pass",
-    "answer": "No"
+    "via": "shared data x data_transfers",
+    "question": "orchestration soa shares data. Does microservices keep its data private (pipes only)?",
+    "status": "fail",
+    "answer": "Yes: The lower style keeps its data private; a shared database reaches inside the unit rather than ending at a port, so it must be wrapped or replicated."
    },
    {
-    "id": "#15",
-    "family": "#15",
-    "via": "call \u00d7 distribution; shared data \u00d7 distribution",
-    "question": "Does orchestration-driven SOA run on a single node while orchestration-driven SOA reaches it remotely?",
-    "status": "pass",
-    "answer": "No"
+    "id": "#1",
+    "family": "#1",
+    "via": "shared data x concurrency",
+    "question": "Do units share data under orchestration soa?",
+    "status": "note",
+    "answer": "Yes, handled by design: Units sharing a database need transactions; a design note."
    },
    {
     "id": "D1",
     "family": "D1",
     "via": "supplementary (not in Table 8)",
-    "question": "orchestration-driven SOA treats each quantum as one deployable service. Does orchestration-driven SOA split the quantum over several nodes?",
+    "question": "orchestration soa treats each unit as one deployable service. Does microservices split that unit over several nodes?",
     "status": "fail",
-    "answer": "Conflict D1: Not in Table 8: service granularity (Richards & Ford)."
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
    },
    {
     "id": "G1",
     "family": "G1",
     "via": "supplementary (not in Table 8)",
-    "question": "Does orchestration-driven SOA bring its own central orchestrator into the quantum?",
+    "question": "Does microservices bring its own central orchestrator?",
     "status": "pass",
     "answer": "No"
+   }
+  ]
+ },
+ "microservices|layered": {
+  "C": 1,
+  "level": "fits_naturally",
+  "checks": [
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; spawn x distribution",
+    "question": "Does layered run on a single node while microservices reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "call x layering; spawn x layering",
+    "question": "Is layered strictly layered, so microservices must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "microservices treats each unit as one deployable service. Does layered split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does layered bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
+   }
+  ]
+ },
+ "microservices|modular_monolith": {
+  "C": 1,
+  "level": "fits_naturally",
+  "checks": [
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; spawn x distribution",
+    "question": "Does modular monolith run on a single node while microservices reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "call x layering; spawn x layering",
+    "question": "Is modular monolith strictly layered, so microservices must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "microservices treats each unit as one deployable service. Does modular monolith split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does modular monolith bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
+   }
+  ]
+ },
+ "microservices|pipeline": {
+  "C": 1,
+  "level": "fits_naturally",
+  "checks": [
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; spawn x distribution",
+    "question": "Does pipeline run on a single node while microservices reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "call x layering; spawn x layering",
+    "question": "Is pipeline strictly layered, so microservices must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "microservices treats each unit as one deployable service. Does pipeline split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does pipeline bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
+   }
+  ]
+ },
+ "microservices|microkernel": {
+  "C": 1,
+  "level": "fits_naturally",
+  "checks": [
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; spawn x distribution",
+    "question": "Does microkernel run on a single node while microservices reaches it remotely?",
+    "status": "note",
+    "answer": "Yes, handled by design: Across levels the lower style lives inside one unit of the upper style; the unit's endpoint (API, consumer) takes the remote connector (Garlan & Shaw 1994 s.3.8, hierarchical heterogeneity)."
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "call x layering; spawn x layering",
+    "question": "Is microkernel strictly layered, so microservices must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "microservices treats each unit as one deployable service. Does microkernel split that unit over several nodes?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does microkernel bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
+   }
+  ]
+ },
+ "microservices|service_based": {
+  "C": 0.45,
+  "level": "risky",
+  "checks": [
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; spawn x distribution",
+    "question": "Does service based run on a single node while microservices reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "call x layering; spawn x layering",
+    "question": "Is service based strictly layered, so microservices must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "microservices treats each unit as one deployable service. Does service based split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does service based bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
+   }
+  ]
+ },
+ "microservices|event_driven": {
+  "C": 0.45,
+  "level": "risky",
+  "checks": [
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; spawn x distribution",
+    "question": "Does event driven run on a single node while microservices reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "call x layering; spawn x layering",
+    "question": "Is event driven strictly layered, so microservices must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "microservices treats each unit as one deployable service. Does event driven split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does event driven bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
+   }
+  ]
+ },
+ "microservices|space_based": {
+  "C": 0.45,
+  "level": "risky",
+  "checks": [
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; spawn x distribution",
+    "question": "Does space based run on a single node while microservices reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "call x layering; spawn x layering",
+    "question": "Is space based strictly layered, so microservices must enter through the top layer?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "microservices treats each unit as one deployable service. Does space based split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does space based bring its own central orchestrator?",
+    "status": "pass",
+    "answer": "No"
+   }
+  ]
+ },
+ "microservices|orchestration_soa": {
+  "C": 0.1,
+  "level": "should_not",
+  "checks": [
+   {
+    "id": "#15",
+    "family": "#15",
+    "via": "call x distribution; spawn x distribution",
+    "question": "Does orchestration soa run on a single node while microservices reaches it remotely?",
+    "status": "pass",
+    "answer": "No"
+   },
+   {
+    "id": "#4",
+    "family": "#4",
+    "via": "call x layering; spawn x layering",
+    "question": "Is orchestration soa strictly layered, so microservices must enter through the top layer?",
+    "status": "note",
+    "answer": "Yes, handled by design: Connectors must enter a layered unit at its top layer (its API): a design rule, not a style conflict."
+   },
+   {
+    "id": "#6",
+    "family": "#6",
+    "via": "spawn x dynamism",
+    "question": "spawn into a subsystem that forbids spawns",
+    "status": "n/a",
+    "answer": "Not used at style level: At style level a spawn starts a new instance of a whole unit, not a thread inside it."
+   },
+   {
+    "id": "#13",
+    "family": "#13",
+    "via": "spawn x concurrency",
+    "question": "spawn into a non-concurrent subsystem",
+    "status": "n/a",
+    "answer": "Not used at style level: Same reason as #6."
+   },
+   {
+    "id": "D1",
+    "family": "D1",
+    "via": "supplementary (not in Table 8)",
+    "question": "microservices treats each unit as one deployable service. Does orchestration soa split that unit over several nodes?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (service granularity, Richards & Ford): the upper style already fixes the deployment unit; splitting it again over several nodes contradicts that unit. Combine the two styles at one level instead."
+   },
+   {
+    "id": "G1",
+    "family": "G1",
+    "via": "supplementary (not in Table 8)",
+    "question": "Does orchestration soa bring its own central orchestrator?",
+    "status": "fail",
+    "answer": "Yes: Supplementary (global control, Garlan, Allen & Ockerbloom 1995): the orchestrator assumes it owns control of the units."
    }
   ]
  }

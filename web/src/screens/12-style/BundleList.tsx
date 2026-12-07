@@ -39,7 +39,7 @@ export function BundleList({ bundles, groups, names }: Props) {
                     <span className="ml-2 font-mono text-tag text-ink-2">
                       fit {fmt3(c.best.fit)} · <span title="C: compatibility with the system style">compat.</span> {fmt3(c.best.c)} · final {fmt3(c.best.final)}
                     </span>
-                    {c.flags.length > 0 && <span className="ml-2"><Flags flags={c.flags} /></span>}
+                    {c.flags.length > 0 && <span className="ml-2 wrap-anywhere"><Flags flags={c.flags} /></span>}
                   </span>
                 ) : <span className="text-wait">→ no style fits this quantum under this system style</span>}
               </li>

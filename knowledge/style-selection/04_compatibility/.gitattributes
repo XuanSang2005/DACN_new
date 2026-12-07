@@ -1,0 +1,5 @@
+# Match the serialized output of compat:build on all checkouts.
+compatibility_checks.json text eol=lf
+compatibility_v3_vs_v4.csv text eol=lf
+style_pair_affinity.csv text eol=lf
+style_compatibility.csv -text

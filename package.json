@@ -21,6 +21,7 @@
     "style": "tsx src/cli/style.ts",
     "eval:stability": "tsx eval/stability.ts",
     "eval:style": "tsx eval/style-parity.ts",
+    "compat:build": "tsx eval/compat-build.ts",
     "run-case": "tsx src/cli/run-case.ts",
     "db": "tsx src/cli/db.ts",
     "user": "tsx src/cli/user.ts",

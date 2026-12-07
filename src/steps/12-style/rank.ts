@@ -2,10 +2,9 @@ import { DISTRIBUTED_L1, L2_STYLES, STYLES, type Bundle, type L1Row, type L2Cand
 import { cellScore, type BuiltPool, type CharRow, type ScopeContext } from './evidence.js';
 import { BOOK_ROWS, lambda, normName, pairKey, type Knowledge } from './knowledge.js';
 
-// S1 hard gate, S2 book filter, L1 rank with structural fit, L2 per quantum and the bundle score
-// (report 3.2–3.6). Everything here is a pure function of the prepared scopes and the datasets.
-
-export interface Signal { value: number; n: number }
+// S1 hard gate, S2 book filter, L1 rank, L2 per quantum and the bundle score (report 3.2–3.6).
+// Everything here is a pure function of the prepared scopes and the datasets. The L1 score has no
+// structural fit term: stage 4.5 already grouped the components on edges, stores and must-links.
 
 /** One quantum that gets an L2 recommendation. */
 export interface PreparedQuantum {
@@ -30,7 +29,6 @@ export interface Prepared {
   l1Candidates: Style[];
   /** U_char per L1 candidate, ranked. */
   charRows: CharRow[];
-  signals: Record<string, Signal>;
   quanta: PreparedQuantum[];
   /** N_q = 1: L2 = L1 for the only quantum. */
   single: boolean;
@@ -46,7 +44,7 @@ export function overrideFor(overrides: Overrides, S: Style, quantumId: string): 
   return o ? new Map([[o.l2, o.c]]) : new Map();
 }
 
-export interface Settings { piRaw: number; eta: number; mu: number }
+export interface Settings { piRaw: number; mu: number }
 
 // S1 ---------------------------------------------------------------------------------------------
 
@@ -96,36 +94,15 @@ export function bookFilter(k: Knowledge, chars: { name: string; weight: number; 
   return { coverage, advisory, rows };
 }
 
-// S3 structural fit -----------------------------------------------------------------------------
+// L1 -------------------------------------------------------------------------------------------
 
-/**
- * SF(s) = mean over the signals of E8 (structural_fit_directions.csv) of f' = (n·f + 1)/(n + 2), where
- * f = v, 1 − v or 0.5 by the style's direction. The mean always runs over every signal in E8, with
- * equal weights (E9): a signal that is missing or has n = 0 counts as f' = 0.5 (see structureSignals
- * in step.ts). No structure data at all therefore gives SF = 0.5 for every style.
- */
-export function structuralFit(k: Knowledge, style: Style, signals: Record<string, Signal>): { sf: number; parts: Record<string, number> } {
-  const parts: Record<string, number> = {};
-  for (const name of Object.keys(k.directions)) {
-    const { value, n } = signals[name] ?? { value: 0.5, n: 0 };
-    const d = k.directions[name]?.[style] ?? 0;
-    const f = d === 1 ? value : d === -1 ? 1 - value : 0.5;
-    parts[name] = (n * f + 1) / (n + 2);
-  }
-  const values = Object.values(parts);
-  return { sf: values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0.5, parts };
-}
-
-/** U_L1 = (1 − η)·U_char + η·SF, ranked (ties: N, then id); flags LOW_EVIDENCE and TOSS_UP. */
-export function rankL1(p: Prepared, eta: number): L1Row[] {
+/** U_L1 = U_char, ranked (ties: N, then id); flags LOW_EVIDENCE and TOSS_UP. */
+export function rankL1(p: Prepared): L1Row[] {
   const P = p.k.params;
-  const rows: L1Row[] = p.charRows.map((r) => {
-    const { sf, parts } = structuralFit(p.k, r.style, p.signals);
-    return {
-      style: r.style, rank: 0, uChar: r.u, n: r.n, sf, sfParts: parts, uL1: (1 - eta) * r.u + eta * sf,
-      flags: r.n < P.nMin - EPS ? ['LOW_EVIDENCE'] : [], contributions: r.contributions,
-    };
-  });
+  const rows: L1Row[] = p.charRows.map((r) => ({
+    style: r.style, rank: 0, uL1: r.u, n: r.n,
+    flags: r.n < P.nMin - EPS ? ['LOW_EVIDENCE'] : [], contributions: r.contributions,
+  }));
   rows.sort((a, b) => b.uL1 - a.uL1 || b.n - a.n || a.style.localeCompare(b.style));
   rows.forEach((r, i) => (r.rank = i + 1));
   const third = rows[2];
@@ -223,7 +200,7 @@ function singleChoice(p: Prepared, S: Style, q: PreparedQuantum): QuantumChoice 
 
 /** Q = mean_q max Final; B = μ·U_L1 + (1 − μ)·Q; coherence = mean C; heterogeneity = distinct L2 styles. */
 export function buildBundles(p: Prepared, settings: Settings, overrides: Overrides): { l1: L1Row[]; bundles: Bundle[] } {
-  const l1 = rankL1(p, settings.eta);
+  const l1 = rankL1(p);
   const bundles: Bundle[] = l1.slice(0, 3).map((row) => {
     const S = row.style;
     const quanta = p.quanta.map((q) => (p.single ? singleChoice(p, S, q) : chooseL2(p, S, q, settings.piRaw, overrides)));
@@ -247,19 +224,17 @@ export function buildBundles(p: Prepared, settings: Settings, overrides: Overrid
   return { l1, bundles };
 }
 
-/** Share of the (π, η, μ) sweep (report 3.6) that keeps the bundle order. */
+/** Share of the (π, μ) sweep (report 3.6) that keeps the bundle order. */
 export function bundleOrderStability(p: Prepared, overrides: Overrides, order: Style[]): number | null {
   if (order.length < 2) return null;
   let same = 0;
   let total = 0;
   const { sweep } = p.k.params;
   for (const piRaw of sweep.piRaw) {
-    for (const eta of sweep.eta) {
-      for (const mu of sweep.mu) {
-        const { bundles } = buildBundles(p, { piRaw, eta, mu }, overrides);
-        if (bundles.map((b) => b.l1).join() === order.join()) same++;
-        total++;
-      }
+    for (const mu of sweep.mu) {
+      const { bundles } = buildBundles(p, { piRaw, mu }, overrides);
+      if (bundles.map((b) => b.l1).join() === order.join()) same++;
+      total++;
     }
   }
   return Math.round((same / total) * 1000) / 1000;

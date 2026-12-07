@@ -1,4 +1,4 @@
 L1,U_L1,Q_mean_final,B,coherence,distinct_L2_styles
-event_driven,0.694,0.645,0.67,0.838,4
-microservices,0.614,0.647,0.631,0.875,4
-space_based,0.581,0.633,0.607,0.738,4
+event_driven,0.556,0.645,0.601,0.838,4
+microservices,0.515,0.648,0.581,0.875,4
+service_based,0.548,0.596,0.572,0.7,4

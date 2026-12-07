@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { Finding } from '../../contracts/finding.js';
 import {
-  DecisionRequest, MULTI_UNIT_L2, REVIEW_ANSWERS, ReviewAnswers, StyleInput, L2_STYLES,
-  type CharacteristicInput, type DecisionRecord, type ReviewAnswer, type ReviewAnswerValue, type ReviewCard,
+  DecisionRequest, MULTI_UNIT_L2, REVIEW_ANSWERS, ReviewAnswers, StyleInput, L2_STYLES, STYLES,
+  type CharacteristicInput, type DecisionRecord, type QuantumInput, type ReviewAnswer, type ReviewAnswerValue, type ReviewCard,
   type ScopeWeights, type Style, type StyleRecommendation,
 } from './contract.js';
-import { buildPool, kendallTau, rankByCharacteristics, rocWeights, type ScopeContext, type SourceName } from './evidence.js';
+import { buildPool, kendallTau, rankByCharacteristics, type ScopeContext, type SourceName } from './evidence.js';
 import { knownCharacteristic, lambda, normName, pairKey, type Knowledge } from './knowledge.js';
-import { bookFilter, buildBundles, bundleOrderStability, l1Range, overrideFor, scoreL2, type Overrides, type Prepared, type PreparedQuantum, type Signal } from './rank.js';
+import { bookFilter, buildBundles, bundleOrderStability, l1Range, overrideFor, scoreL2, type Overrides, type Prepared, type PreparedQuantum } from './rank.js';
 import { finding, flagFinding, RULES } from './rules.js';
+import { nodesOf, searchCombinations } from './combine.js';
 
 export interface StyleResult {
   /**
@@ -25,7 +26,8 @@ const schemaFindings = (issues: { path: PropertyKey[]; message: string }[], what
 
 /**
  * Stage 4.6: architecture style selection (style report v0.13). No LLM.
- * `rawInput` is the quantum profile with the architect's S0 form; `rawReview` the L2-V answers so far.
+ * `rawInput` is the stage 4.5 hand-off (quanta with reviewed weights w_q,c); `rawReview` the L2-V answers so far.
+ * The system weights for S2 and L1 are the mean of the quanta's weights; there is no S0 form and no structural fit.
  * Project-scope answers rerun L2 with their compatibility value; shared-scope answers are queued.
  */
 export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unknown = { answers: [] }): StyleResult {
@@ -60,39 +62,41 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
     return bad.length ? { ...g, quanta: g.quanta.filter((r) => ids.has(r)) } : g;
   });
 
-  // S0: weights per scope. A characteristic no source rates keeps its weight but scores 0.5 for every style.
+  // Weights: each quantum's w_q,c from the hand-off; the system's, for S2 and L1, the mean over the quanta.
+  // A characteristic no source rates keeps its weight but scores 0.5 for every style.
   const weights: ScopeWeights[] = [];
-  const system = scopeWeights('system', input.characteristics, findings);
-  weights.push(system);
-  const systemKnown = unknownCharacteristics(k, system, l1Range(quanta.length), '/characteristics', findings);
   const insufficient: string[] = [];
   const quantumWeights = new Map<string, ScopeWeights>();
+  const weighted: ScopeWeights[] = [];
   for (const q of quanta) {
     if (q.characteristics.length === 0) {
       insufficient.push(q.id);
       findings.push(finding(RULES.INSUFFICIENT_EVIDENCE, 'warning', `/quanta/${q.id}`, `quantum ${q.id} has no characteristic, so it gets no L2 recommendation.`, q.id));
       continue;
     }
-    const sw = scopeWeights(q.id, q.characteristics, findings);
+    const sw = handoffWeights(q, findings);
+    weighted.push(sw);
     if (!unknownCharacteristics(k, sw, L2_STYLES, `/quanta/${q.id}/characteristics`, findings)) {
       insufficient.push(q.id);
       findings.push(finding(RULES.INSUFFICIENT_EVIDENCE, 'warning', `/quanta/${q.id}`, `no source rates any characteristic of quantum ${q.id}, so it gets no L2 recommendation.`, q.id));
       continue;
     }
-    weights.push(sw);
     quantumWeights.set(q.id, sw);
   }
+  const system = systemWeights(weighted);
+  weights.push(system, ...quantumWeights.values());
+  const systemKnown = system.characteristics.length > 0
+    && unknownCharacteristics(k, system, l1Range(quanta.length), '/system/characteristics', findings);
 
-  const signals = structureSignals(edges, stores, mustLinks);
   const base: Omit<StyleRecommendation, 'state'> = {
     system: { id: input.system.id, name: input.system.name },
     assumptions: ['QUANTUM_IS_DEPLOYMENT_UNIT'],
-    weights, insufficientQuanta: insufficient, signals,
+    weights, insufficientQuanta: insufficient,
     s1: { l1Candidates: [], l2Excluded: {} },
     s2: { coverage: 0, advisory: false, rows: [] },
-    l1: [], top3: [], bundles: [], cards: [], proposals: [],
+    l1: [], top3: [], bundles: [], combinations: [], cards: [], proposals: [],
     diagnostics: { sourceAgreement: {}, weightSensitivity: null, bundleOrderStability: null, guidelinesNotEvaluated: 0 },
-    params: { lambda: lambda(P), piBeta: lambda(P) * P.piRaw, eta: P.eta, mu: P.mu, alpha: P.alpha, cMin: P.cMin },
+    params: { lambda: lambda(P), piBeta: lambda(P) * P.piRaw, mu: P.mu, alpha: P.alpha, cMin: P.cMin },
   };
 
   // S1.3: a blocking gap stops the stage.
@@ -102,9 +106,9 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
     return { ok: true, recommendation: { state: 'INCOMPATIBLE', ...base }, findings };
   }
 
-  // S0: with no characteristic any source rates, every style scores the same and the order is meaningless.
+  // With no characteristic any source rates, every style scores the same and the order is meaningless.
   if (!systemKnown) {
-    findings.push(finding(RULES.INSUFFICIENT_EVIDENCE, 'blocking', '/characteristics', 'no source rates any system characteristic, so every style scores the same; the result is INCOMPATIBLE.'));
+    findings.push(finding(RULES.INSUFFICIENT_EVIDENCE, 'blocking', '/system/characteristics', 'no source rates any characteristic of any quantum for the system styles, so every style scores the same; the result is INCOMPATIBLE.'));
     return { ok: true, recommendation: { state: 'INCOMPATIBLE', ...base }, findings };
   }
 
@@ -156,11 +160,11 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   }
 
   const p: Prepared = {
-    k, systemWeights: systemW, systemCtx, systemPool, l1Candidates, charRows, signals, quanta: prepared,
+    k, systemWeights: systemW, systemCtx, systemPool, l1Candidates, charRows, quanta: prepared,
     single: quanta.length === 1,
     syncCrossing: edges.filter((e) => e.from !== e.to && e.mode === 'SYNC').length,
   };
-  const settings = { piRaw: P.piRaw, eta: P.eta, mu: P.mu };
+  const settings = { piRaw: P.piRaw, mu: P.mu };
 
   // L2-V answers: project scope becomes an override; shared scope a proposal.
   const firstPass = buildBundles(p, settings, new Map());
@@ -230,6 +234,20 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   const usesPlaceholder = top3.includes('modular_monolith') || bundles.some((b) => b.quanta.some((c) => c.best?.style === 'modular_monolith'));
   if (usesPlaceholder) findings.push(finding(RULES.PLACEHOLDER_DATA, 'info', '/', k.notes[0] ?? 'placeholder data used.'));
 
+  // Style combinations per level (ADR 0011), next to the single-style bundles.
+  const vetoed = new Set(bookFilter(k, system.characteristics, [...STYLES]).rows.filter((r) => r.vetoedBy).map((r) => r.style));
+  const combinations = searchCombinations(k, {
+    system: { id: 'system', weights: systemPool.weights, pooled: systemPool.pooled, excluded: new Set() },
+    quanta: prepared.map((q) => ({ id: q.id, weights: q.pool.weights, pooled: q.pool.pooled, excluded: q.gateExcluded })),
+    vetoed,
+  });
+  if (!k.pairAffinity) findings.push(finding(RULES.AFFINITY_PLACEHOLDER, 'info', '/combinations', 'style_pair_affinity.csv is missing, so the affinity of two styles at one level is min(C(a,b), C(b,a)) of the nesting table.'));
+  combinations.forEach((plan, pi) => {
+    for (const node of nodesOf(plan.root)) {
+      if (!node.chosen) findings.push(finding(RULES.NO_COMBINATION, 'warning', `/combinations/${pi}`, `plan ${plan.id}: no admissible style combination for ${node.scopeId} at level ${node.level}.`, `${plan.id}:${node.scopeId}`));
+    }
+  });
+
   const cards = p.single ? [] : reviewCards(p, bundles, settings.piRaw, overrides, answered);
   const open = cards.filter((c) => c.required && !c.answered);
   if (open.length > 0) findings.push(finding(RULES.REQUIRED_CARDS_OPEN, 'info', '/cards', `${open.length} of ${cards.length} review cards are required and still unanswered.`));
@@ -237,7 +255,7 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   const recommendation: StyleRecommendation = {
     state: 'RECOMMENDED',
     ...base,
-    l1, top3, bundles, cards,
+    l1, top3, bundles, combinations, cards,
     diagnostics: {
       sourceAgreement: sourceAgreement(k, systemW, systemCtx, l1Candidates),
       weightSensitivity: weightSensitivity(k, systemW, systemCtx, l1Candidates, charRows.slice(0, 3).map((r) => r.style)),
@@ -248,7 +266,7 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   return { ok: true, recommendation, findings };
 }
 
-// S0 -------------------------------------------------------------------------------------------
+// Weights ---------------------------------------------------------------------------------------
 
 /**
  * One warning per characteristic no source rates for the styles the scope chooses from (L1 or L2);
@@ -262,61 +280,47 @@ function unknownCharacteristics(k: Knowledge, scope: ScopeWeights, styles: reado
   return unknown.length < scope.characteristics.length;
 }
 
-function scopeWeights(scope: string, chars: CharacteristicInput[], findings: Finding[]): ScopeWeights {
-  const seen = new Set<string>();
-  const items = chars.flatMap((c) => {
+/** w_q,c of one quantum as the hand-off gives it; a name given twice is summed, a sum other than 1 is rescaled with a warning. */
+function handoffWeights(q: QuantumInput, findings: Finding[]): ScopeWeights {
+  const byName = new Map<string, { weight: number; mandatory: boolean }>();
+  for (const c of q.characteristics) {
     const name = normName(c.name);
-    if (seen.has(name)) return [];
-    seen.add(name);
-    return [{ ...c, name }];
-  });
-  let provenance: ScopeWeights['provenance'];
-  let w: Record<string, number>;
-  if (items.every((c) => c.weight !== undefined)) {
-    const total = items.reduce((s, c) => s + c.weight!, 0);
-    w = Object.fromEntries(items.map((c) => [c.name, c.weight! / total]));
-    provenance = 'given';
-  } else if (items.every((c) => c.importance !== undefined)) {
-    const tiers = (['H', 'M', 'L'] as const).map((t) => items.filter((c) => c.importance === t).map((c) => c.name)).filter((t) => t.length > 0);
-    w = rocWeights(tiers);
-    provenance = 'roc';
-  } else {
-    w = Object.fromEntries(items.map((c) => [c.name, 1 / items.length]));
-    provenance = 'equal';
-    findings.push(finding(RULES.WEIGHTS_EQUAL, 'warning', `/weights/${scope}`, `scope ${scope} has neither a weight nor an importance on every characteristic, so all get equal weight.`, scope));
+    const prev = byName.get(name);
+    byName.set(name, { weight: (prev?.weight ?? 0) + c.weight, mandatory: (prev?.mandatory ?? false) || c.mandatory });
   }
-  if (items.length > 1 && items.every((c) => c.importance === 'H') && provenance !== 'given') {
-    findings.push(finding(RULES.ALL_HIGH, 'warning', `/weights/${scope}`, `every characteristic of ${scope} is H, so the ratings do not discriminate; rank them instead.`, scope));
+  const total = [...byName.values()].reduce((s, c) => s + c.weight, 0);
+  if (Math.abs(total - 1) > 1e-6) {
+    findings.push(finding(RULES.WEIGHTS_NOT_NORMALISED, 'warning', `/quanta/${q.id}/characteristics`, `the weights of quantum ${q.id} sum to ${total.toFixed(3)}, not 1; they are rescaled to sum 1.`, q.id));
   }
   return {
-    scope, provenance,
-    characteristics: items
-      .map((c) => ({ name: c.name, importance: c.importance ?? null, mandatory: c.mandatory, weight: w[c.name]! }))
-      .sort((a, b) => b.weight - a.weight),
+    scope: q.id, provenance: 'handoff',
+    characteristics: [...byName.entries()]
+      .map(([name, c]) => ({ name, mandatory: c.mandatory, weight: c.weight / total }))
+      .sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name)),
+  };
+}
+
+/**
+ * The system scope for S2 and L1: w_c = (1/|Q|)·Σ_q w_q,c over the quanta that have characteristics (each
+ * quantum counts the same), so it sums to 1. A must-have of any quantum is a must-have of the system.
+ */
+function systemWeights(quanta: ScopeWeights[]): ScopeWeights {
+  const acc = new Map<string, { weight: number; mandatory: boolean }>();
+  for (const q of quanta) {
+    for (const c of q.characteristics) {
+      const prev = acc.get(c.name);
+      acc.set(c.name, { weight: (prev?.weight ?? 0) + c.weight / quanta.length, mandatory: (prev?.mandatory ?? false) || c.mandatory });
+    }
+  }
+  return {
+    scope: 'system', provenance: 'quanta_mean',
+    characteristics: [...acc.entries()]
+      .map(([name, c]) => ({ name, mandatory: c.mandatory, weight: c.weight }))
+      .sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name)),
   };
 }
 
 const toRecord = (sw: ScopeWeights): Record<string, number> => Object.fromEntries(sw.characteristics.map((c) => [c.name, c.weight]));
-
-// Structure signals (report 3.4.2), over relations that cross quanta ------------------------------
-
-/**
- * The three structure signals of report 3.4.2, always all three. Convention: a signal with no
- * observations (no crossing edge of known mode, no store, no must-link) is n = 0 with value 0.5, so
- * it scores f' = (0·f + 1)/(0 + 2) = 0.5 for every style. It stays in the mean of SF as a neutral
- * term and is never dropped: dropping it would give the remaining signals all the weight of SF.
- */
-function structureSignals(
-  edges: StyleInput['edges'], stores: StyleInput['stores'], mustLinks: StyleInput['mustLinks'],
-): Record<string, Signal> {
-  const share = (hits: number, n: number): Signal => ({ value: n > 0 ? hits / n : 0.5, n });
-  const crossing = edges.filter((e) => e.from !== e.to && e.mode !== 'UNKNOWN');
-  return {
-    async_share: share(crossing.filter((e) => e.mode === 'ASYNC').length, crossing.length),
-    shared_store_share: share(stores.filter((s) => s.policy === 'KEEP_SHARED' && new Set(s.quanta).size > 1).length, stores.length),
-    crossing_atomic_share: share(mustLinks.filter((m) => m.quanta[0] !== m.quanta[1]).length, mustLinks.length),
-  };
-}
 
 // Diagnostics -----------------------------------------------------------------------------------
 

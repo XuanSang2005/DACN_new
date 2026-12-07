@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 // Stage 4.6, architecture style selection (style report v0.13, compatibility v3, Beta scale).
-// Input: a quantum profile (built from the confirmed stage 4.5 selection, or by hand) plus the architect's S0 form.
+// Input: the stage 4.5 hand-off (report 4.5, Figure 4.5): quanta with their characteristic sets S_q and reviewed
+// weights w_q,c, plus edges, stores and must-links. Stage 4.6 derives no weight of its own (no S0) and computes no
+// structural fit: stage 4.5 already grouped the components on that structure.
 // Output: the top 3 system styles (L1), one style per quantum (L2) for each, ranked as bundles,
 // L2-V review cards, and the architect's decision. No LLM: every number is computed from the
 // datasets in knowledge/style-selection/. Numbered 12: artefacts 10-llm-review (4.4) and 11-quantum (4.5)
@@ -21,16 +23,13 @@ export const L2_STYLES: readonly Style[] = STYLES.filter((s) => s !== 'microserv
 /** S1 deployment-unit gate: the styles that deploy one quantum as several units. */
 export const MULTI_UNIT_L2: readonly Style[] = ['service_based', 'event_driven', 'space_based', 'orchestration_soa'];
 
-export const Importance = z.enum(['H', 'M', 'L']);
-export type Importance = z.infer<typeof Importance>;
-
-/** One characteristic in the S0 form [Architect: A1 importance, A2 must-have, A3 split labels]. */
+/** One characteristic c ∈ S_q of a quantum, as the stage 4.5 hand-off gives it (report 4.5 steps 6–7). */
 export const CharacteristicInput = z.object({
   /** ISO 25010 sub-characteristic, a book row or a custom name; normalised to snake_case. */
   name: z.string().min(1),
-  importance: Importance.optional(),
-  /** An explicit weight. Used only when every characteristic of the scope has one; then normalised to sum 1. */
-  weight: z.number().positive().optional(),
+  /** The reviewed weight w_q,c. Gate B requires Σ_c w_q,c = 1; a scope that does not sum to 1 is rescaled with a warning. */
+  weight: z.number().positive(),
+  /** Must-have: cannot be traded away by a weighted score (S2 veto). */
   mandatory: z.boolean().default(false),
 });
 export type CharacteristicInput = z.infer<typeof CharacteristicInput>;
@@ -53,8 +52,6 @@ export type QuantumInput = z.infer<typeof QuantumInput>;
 
 export const StyleInput = z.object({
   system: z.object({ id: z.string().min(1), name: z.string().default('') }),
-  /** System-level S0 form, used for L1. */
-  characteristics: z.array(CharacteristicInput).min(1),
   /** `q.*` facts at system scope. */
   profile: Facts,
   /** `org.*` facts [Architect: A5]: recorded, and read only by practice guidelines. */
@@ -62,7 +59,7 @@ export const StyleInput = z.object({
   /** `system.*` facts (greenfield, current_style). */
   facts: Facts,
   quanta: z.array(QuantumInput).min(1),
-  /** Runtime edges. from = to is an edge inside one quantum; from ≠ to crosses quanta. */
+  /** Runtime edges, for the structure flags. from = to is an edge inside one quantum; from ≠ to crosses quanta. */
   edges: z.array(z.object({ from: z.string(), to: z.string(), mode: z.enum(['SYNC', 'ASYNC', 'UNKNOWN']) })).default([]),
   /** Data stores and the quanta that use them. */
   stores: z.array(z.object({ id: z.string(), policy: z.enum(['KEEP_SHARED', 'SPLITTABLE', 'UNKNOWN']), quanta: z.array(z.string()).min(1) })).default([]),
@@ -123,11 +120,11 @@ export interface DecisionRecord {
 
 // Output records.
 
-export type WeightProvenance = 'given' | 'roc' | 'equal';
+/** handoff: w_q,c of one quantum as stage 4.5 gave it. quanta_mean: the system scope, the mean of the quanta's weights. */
+export type WeightProvenance = 'handoff' | 'quanta_mean';
 
 export interface WeightedCharacteristic {
   name: string;
-  importance: Importance | null;
   mandatory: boolean;
   weight: number;
 }
@@ -151,11 +148,9 @@ export interface S2Row { style: Style; fit: number; vetoedBy: string | null; kep
 export interface L1Row {
   style: Style;
   rank: number;
-  uChar: number;
-  n: number;
-  sf: number;
-  sfParts: Record<string, number>;
+  /** U_L1 = U_char on the system weights: no structural fit term. */
   uL1: number;
+  n: number;
   flags: string[];
   contributions: Contribution[];
 }
@@ -209,26 +204,68 @@ export interface ReviewCard {
   answered: boolean;
 }
 
+// Style combinations per level (ADR 0011) ---------------------------------------------------------
+
+/** 1 = the system, 2 = one quantum, 3+ = inside one deployment unit of the level above. */
+export type LevelScope = 'system' | 'quantum' | 'unit';
+
+export interface StyleCombination {
+  /** 1 to E24 K_max styles, sorted by id. */
+  styles: Style[];
+  /** Σ_c w_c · aggregate over members of score(s, c). */
+  fit: number;
+  /** Intra-level fit: how well the members work together (1 for one style). */
+  cohesion: number;
+  /** Inter-level fit with the combination one level up (1 at level 1). */
+  cross: number;
+  final: number;
+  /** For each characteristic, the member that serves it best and its score. */
+  servedBy: { char: string; w: number; style: Style; score: number }[];
+}
+
+export interface LevelNode {
+  level: number;
+  scope: LevelScope;
+  /** 'system', a quantum id, or `${quantumId}/unit`. */
+  scopeId: string;
+  /** Null when no combination is admissible here (finding STEP12-NO-COMBINATION). */
+  chosen: StyleCombination | null;
+  /** The next best admissible combinations, best first. */
+  alternatives: StyleCombination[];
+  /** Why the descent stops below this node; null when it has children. */
+  stop: 'atomic' | 'max_depth' | 'no_combination' | null;
+  children: LevelNode[];
+}
+
+export interface CombinationPlan {
+  id: string;
+  rank: number;
+  /** B = μ·Final(level 1) + (1 − μ)·mean over quanta of the mean Final along the quantum's path. */
+  b: number;
+  root: LevelNode;
+}
+
 export interface StyleRecommendation {
   state: 'RECOMMENDED' | 'INCOMPATIBLE';
   system: { id: string; name: string };
   assumptions: string[];
-  /** S0 output (architect_input.json): weights per scope. */
+  /** The weights each scope used: the quanta's from the hand-off, the system's derived from them. */
   weights: ScopeWeights[];
   insufficientQuanta: string[];
-  signals: Record<string, { value: number; n: number }>;
   s1: { l1Candidates: Style[]; l2Excluded: Record<string, Style[]> };
   s2: { coverage: number; advisory: boolean; rows: S2Row[] };
   l1: L1Row[];
   top3: Style[];
   bundles: Bundle[];
+  /** Plans of style combinations per level, from distributed down to atomic (ADR 0011). */
+  combinations: CombinationPlan[];
   cards: ReviewCard[];
   /** Shared-scope review answers queued for the expert panel. */
   proposals: ReviewAnswer[];
   diagnostics: {
     sourceAgreement: Record<string, number | null>;
     weightSensitivity: number | null;
-    /** Share of (π, η, μ) sweep settings that keep the bundle order. */
+    /** Share of (π, μ) sweep settings that keep the bundle order. */
     bundleOrderStability: number | null;
     guidelinesNotEvaluated: number;
   };

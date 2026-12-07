@@ -249,24 +249,6 @@ export function kendallTau(a: Map<string, number>, b: Map<string, number>): numb
   return total ? round((conc - disc) / total, 3) : null;
 }
 
-/** ROC weights (Barron & Barrett 1996) over tiers, most important first; a tier shares the mean of its ranks' weights. */
-export function rocWeights(tiers: string[][]): Record<string, number> {
-  const n = tiers.reduce((s, t) => s + t.length, 0);
-  const roc = Array.from({ length: n }, (_, i) => {
-    let s = 0;
-    for (let k = i + 1; k <= n; k++) s += 1 / k;
-    return s / n;
-  });
-  const out: Record<string, number> = {};
-  let pos = 0;
-  for (const tier of tiers) {
-    const share = roc.slice(pos, pos + tier.length).reduce((a, b) => a + b, 0) / tier.length;
-    for (const c of tier) out[c] = share;
-    pos += tier.length;
-  }
-  return out;
-}
-
 export const round = (x: number, digits: number): number => {
   const f = 10 ** digits;
   return Math.round(x * f) / f;

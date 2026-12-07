@@ -34,7 +34,7 @@ describe('stage 4.6 on a run', () => {
   it('computes, takes answers on the cards, and records a decision with what it was made on', async () => {
     const run = await clinicRun();
     const first = await computeStyle(run, GROUPS, NOW);
-    expect(first.profile).toEqual({ groupsFrom: 'given', groups: GROUPS, notes: [], computedAt: NOW.toISOString() });
+    expect(first.profile).toEqual({ groupsFrom: 'given', groups: GROUPS, notes: [expect.stringMatching(/no reviewed weights w_q,c yet/)], computedAt: NOW.toISOString() });
     expect(first.recommendation?.state).toBe('RECOMMENDED');
     expect(first.answers).toEqual([]);
 

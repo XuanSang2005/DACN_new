@@ -3,24 +3,6 @@
     "id": "worked-example",
     "name": "Style report §5 worked example (4 quanta, scenario A)"
   },
-  "characteristics": [
-    {
-      "name": "scalability",
-      "weight": 0.35
-    },
-    {
-      "name": "evolutionary",
-      "weight": 0.25
-    },
-    {
-      "name": "fault_tolerance",
-      "weight": 0.2
-    },
-    {
-      "name": "overall_cost",
-      "weight": 0.2
-    }
-  ],
   "quanta": [
     {
       "id": "Q1",

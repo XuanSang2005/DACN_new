@@ -49,7 +49,7 @@ export function QuantaPanel({ status, names, style, quantum }: Props) {
       <div className="grid gap-2.5 px-3.5 py-3">
         {profile && profile.notes.length > 0 && (
           <details>
-            <summary className="cursor-pointer text-meta font-semibold text-wait">Left out ({profile.notes.length})</summary>
+            <summary className="cursor-pointer text-meta font-semibold text-wait">Left out or assumed ({profile.notes.length})</summary>
             <ul className="m-0 mt-1 grid list-disc gap-0.5 pl-4 text-meta text-ink-2">{profile.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
           </details>
         )}

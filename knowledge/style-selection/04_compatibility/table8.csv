@@ -1,0 +1,9 @@
+bridging_connector,dynamism,data_transfers,triggered,concurrency,distribution,layering,encapsulation
+call,,,,,15,4,
+spawn,6,,,13,15,4,
+data connector,,10,,2;3,15,4,
+shared data,,11,,1,15,,
+triggered call,,12,5;7;9,,15,4,
+triggered spawn,8,12,5;7;9,14,15,4,
+triggered data transfer,,12,5;7;9,,15,4,
+shared machine,,,,16,,,

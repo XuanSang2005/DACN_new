@@ -32,7 +32,7 @@ export interface ReviewAnswer {
   explanation: string;
 }
 
-export interface L1Row { style: Style; rank: number; uChar: number; n: number; sf: number; uL1: number; flags: string[] }
+export interface L1Row { style: Style; rank: number; uL1: number; n: number; flags: string[] }
 export interface L2Candidate { style: Style; fit: number; c: number; final: number; cOverridden: boolean }
 
 export interface QuantumChoice {

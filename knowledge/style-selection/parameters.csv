@@ -11,10 +11,6 @@ E4,k_min,5,minimum styles kept by S2
 E5,cov_min,0.5,coverage below which S2 is advisory only
 E6,n_min,2,LOW_EVIDENCE when N is below this
 E6,toss_up,0.02,TOSS_UP gap between rank 3 and 4 (star scale)
-E7,eta,0.2,share of structural fit in U_L1
-E7,sweep_eta,0,sensitivity sweep value
-E7,sweep_eta,0.2,sensitivity sweep value
-E7,sweep_eta,0.35,sensitivity sweep value
 E11,inherited,scalability,characteristic a quantum inherits from L1
 E11,inherited,elasticity,characteristic a quantum inherits from L1
 E11,inherited,deployability,characteristic a quantum inherits from L1
@@ -39,3 +35,7 @@ E19,answer_extra_effort,0.7,C for the answer Works with extra effort
 E19,answer_risky,0.45,C for the answer Risky
 E19,answer_should_not,0.1,C for the answer Should not be done
 E21,alternatives_shown,5,alternatives shown per review card
+E24,combo_max_size,3,most styles mixed at one level (ADR 0011)
+E24,combo_size_penalty,0.02,score subtracted per style beyond the first in a combination (parsimony)
+E24,combo_max_depth,3,"deepest level: 1 system, 2 quantum, 3 inside a deployment unit; the last level takes atomic styles only"
+E24,combo_orness,1,"OWA orness of the combination score per characteristic: 1 = best member (max), 0.5 = mean of members"

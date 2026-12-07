@@ -1,13 +1,13 @@
-L1,quantum,style,fit,compat,final,runner_up,flags,report_style
-event_driven,Q1 Catalog/Search,event_driven,0.65,1.0,0.65,space_based (0.633),,event_driven
-event_driven,Q2 Order/Payment,service_based,0.656,0.75,0.625,microkernel (0.531),,service_based
-event_driven,Q3 Notification,space_based,0.656,0.85,0.637,layered (0.620),,space_based
-event_driven,Q4 Reporting/ETL,pipeline,0.7,0.75,0.669,layered (0.638),,pipeline
-microservices,Q1 Catalog/Search,microkernel,0.61,1.0,0.61,pipeline (0.596),,microkernel
-microservices,Q2 Order/Payment,service_based,0.628,0.5,0.565,microkernel (0.534),WEAK_COMPAT,service_based
-microservices,Q3 Notification,layered,0.713,1.0,0.713,microkernel (0.712),L2_TOSS_UP,pipeline
-microservices,Q4 Reporting/ETL,pipeline,0.7,1.0,0.7,layered (0.669),,pipeline
-space_based,Q1 Catalog/Search,space_based,0.65,1.0,0.65,event_driven (0.606),,space_based
-space_based,Q2 Order/Payment,service_based,0.625,0.75,0.594,event_driven (0.481),,service_based
-space_based,Q3 Notification,event_driven,0.688,0.65,0.644,service_based (0.644),L2_TOSS_UP;WEAK_COMPAT,event_driven
-space_based,Q4 Reporting/ETL,pipeline,0.7,0.55,0.644,layered (0.638),L2_TOSS_UP;WEAK_COMPAT,pipeline
+L1,quantum,style,fit,compat,final,runner_up,flags
+event_driven,Q1 Catalog/Search,event_driven,0.65,1.0,0.65,space_based (0.633),
+event_driven,Q2 Order/Payment,service_based,0.656,0.75,0.625,microkernel (0.531),
+event_driven,Q3 Notification,space_based,0.656,0.85,0.637,layered (0.620),
+event_driven,Q4 Reporting/ETL,pipeline,0.7,0.75,0.669,layered (0.638),
+microservices,Q1 Catalog/Search,microkernel,0.616,1.0,0.616,pipeline (0.602),
+microservices,Q2 Order/Payment,service_based,0.626,0.5,0.564,microkernel (0.533),WEAK_COMPAT
+microservices,Q3 Notification,layered,0.713,1.0,0.713,microkernel (0.712),L2_TOSS_UP
+microservices,Q4 Reporting/ETL,pipeline,0.7,1.0,0.7,layered (0.669),
+service_based,Q1 Catalog/Search,space_based,0.65,0.5,0.588,microkernel (0.528),WEAK_COMPAT
+service_based,Q2 Order/Payment,service_based,0.625,0.5,0.562,microkernel (0.531),WEAK_COMPAT
+service_based,Q3 Notification,layered,0.557,1.0,0.557,microkernel (0.556),L2_TOSS_UP
+service_based,Q4 Reporting/ETL,pipeline,0.7,0.8,0.675,layered (0.669),L2_TOSS_UP

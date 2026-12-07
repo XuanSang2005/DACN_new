@@ -6,14 +6,15 @@ import { list, object, operationHolders, revisionCharacteristics, revisionCompon
 // a run and its quantum groups (ADR 0005, ADR 0006). Code only, no LLM:
 // - quanta: the selection the reviewer confirmed in stage 4.5 (11-quantum/rev-<n>/selection.json), only while its
 //   recheck is CURRENT; or groups given by hand;
-// - characteristics: the architectural needs of step 6 on the model's revision, per quantum through their
-//   componentIds; importance from the requirements' priority (must/should/could → H/M/L) when every need has one;
+// - characteristics: the qualities of step 6's architectural needs on the model's revision, per quantum through
+//   their componentIds, with weights w_q,c. Report 4.5 step 7 (reviewed weights) is not implemented in stage 4.5
+//   yet, so every quantum gets equal weights 1/|S_q| until it is; a note says so (decision of 2026-12-06);
 // - edges: with a 4.5 selection, the edges of the selection round's reviewed problem with the reviewed mode; by
 //   hand, every relationship of the model with its mode; each between the quanta of its two ends;
 // - stores: with a 4.5 selection, the reviewed stores (KEEP_SHARED when the reviewer confirmed it, else SPLITTABLE
 //   for `splittable` data and UNKNOWN otherwise); by hand, every step 2 data item with its policy; each on the
 //   quanta whose components read or write it.
-// What cannot be placed is left out and named in `notes`; nothing is invented.
+// What cannot be placed is left out and named in `notes`, as is the equal-weight placeholder; nothing else is assumed.
 
 export class StyleProfileRefused extends Error {}
 
@@ -24,14 +25,12 @@ export interface StyleProfile {
   groupsFrom: 'stage_4_5' | 'given';
   /** The component ids of Q1..Qk as used, after what was left out. */
   groups: string[][];
-  /** Everything left out, one sentence each. */
+  /** Everything left out or assumed, one sentence each. */
   notes: string[];
 }
 
 const MODE: Record<string, string> = { sync: 'SYNC', async: 'ASYNC' };
 const POLICY: Record<string, string> = { keep_shared: 'KEEP_SHARED', splittable: 'SPLITTABLE' };
-const IMPORTANCE: Record<string, 'H' | 'M' | 'L'> = { must: 'H', should: 'M', could: 'L' };
-const RANK = { H: 3, M: 2, L: 1 } as const;
 
 /** The confirmed stage 4.5 selection of the revision, or a refusal that says why there is none. */
 async function confirmed(run: RunHandle, revision: number): Promise<ConfirmedQuantum> {
@@ -116,25 +115,23 @@ export async function styleProfile(run: RunHandle, given?: string[][]): Promise<
     if (!quantumOf.has(id) && !(reviewed && external.has(id))) notes.push(`${id} ${names.get(id)} is in no quantum; its relationships and data are left out.`);
   }
 
-  // Characteristics: the qualities of step 6's architectural needs.
+  // Characteristics: the qualities of step 6's architectural needs, with equal weights per quantum (placeholder
+  // for the reviewed weights of report 4.5 step 7).
   const needs = list(characteristics.characteristics).filter((c) => c.architectural === true && typeof c.quality === 'string');
   const scope = (picked: Record<string, any>[]) => {
-    const byQuality = new Map<string, ('H' | 'M' | 'L' | undefined)[]>();
-    for (const n of picked) byQuality.set(n.quality, [...(byQuality.get(n.quality) ?? []), IMPORTANCE[n.priority]]);
-    const rated = [...byQuality.values()].every((ps) => ps.some((p) => p !== undefined));
-    return [...byQuality.entries()].map(([name, ps]) => {
-      if (!rated) return { name };
-      const top = ps.filter((p): p is 'H' | 'M' | 'L' => p !== undefined).sort((a, b) => RANK[b] - RANK[a])[0];
-      return { name, importance: top };
-    });
+    const qualities = [...new Set(picked.map((n) => String(n.quality)))];
+    return qualities.map((name) => ({ name, weight: 1 / qualities.length }));
   };
-  if (needs.length === 0) notes.push(`Step 6 has no architectural need on revision ${revision}, so the system has no characteristic.`);
+  if (needs.length === 0) notes.push(`Step 6 has no architectural need on revision ${revision}, so no quantum has a characteristic.`);
 
   const quanta = members.map((m, i) => ({
     id: `Q${i + 1}`,
     label: m.map((c) => names.get(c)).join(' + '),
     characteristics: scope(needs.filter((n) => strings(n.componentIds).some((c) => m.includes(c)))),
   }));
+  if (quanta.some((q) => q.characteristics.length > 0)) {
+    notes.push('Stage 4.5 has no reviewed weights w_q,c yet (report 4.5 step 7), so each quantum\'s characteristics get equal weights.');
+  }
 
   const { edges, stores } = reviewed ? fromStage45(reviewed, quantumOf, notes) : await fromModel(run, revision, model, quantumOf, notes);
 
@@ -142,7 +139,6 @@ export async function styleProfile(run: RunHandle, given?: string[][]): Promise<
   return {
     input: {
       system: { id: `${run.caseName}-${run.runId}`.replace(/[^\w.-]/g, '-'), name: typeof title === 'string' ? title : run.caseName },
-      characteristics: scope(needs),
       quanta, edges, stores, mustLinks: [], gaps: [],
     },
     groupsFrom: given ? 'given' : 'stage_4_5',

@@ -98,7 +98,7 @@ flowchart LR
 | `8-render` | Model → PlantUML → SVG; checks the drawing against the model | – | 4.3.6 |
 | `9-review` | Accept / reject a revision with a comment, appended per revision | – | 4.3.6 |
 | `11-quantum` | Groups the accepted revision's components into quanta: reviewed rounds, five-axis solver, LLM partitions and quantum count, guard, confirmed selection ([ADR 0006](docs/adr/0006-quantum-stage-in-repo.md)) | ✓ | 4.5 |
-| `12-style` | From a quantum profile: top 3 system styles (L1), one style per quantum (L2) each, ranked bundles, review cards, decision | – | 4.6 |
+| `12-style` | From the 4.5 hand-off (quanta with weights w_q,c): top 3 system styles (L1), one style per quantum (L2) each, ranked bundles, review cards, decision ([ADR 0009](docs/adr/0009-style-weights-from-quantum-handoff.md)) | – | 4.6 |
 | `13-integration` | From the confirmed quanta: connectors with the saga cell, obligations, scenario checks, reflexion / mismatch / quality findings in ATAM vocabulary, resolutions and decision | – | 4.7 |
 | `14-deployment` | One call for sourced deployment facts; code derives environment, nodes, artifacts (UML manifest → deploy), paths from 4.7 connectors; three check tiers; nested-node PlantUML ([ADR 0007](docs/adr/0007-integration-and-deployment-stages.md)) | ✓ | 4.8 |
 
@@ -163,8 +163,10 @@ Three cases ship with the repo: `clinic` (5 requirements, Vietnamese, hand-writt
 `mama-crm` (51 requirements) and `biking2` (34 requirements), both converted from the public
 [arc42 examples](https://github.com/arc42/examples.arc42.org-site) with their reference architectures for comparison.
 
-Stage 4.6 (architecture style selection) runs on a quantum profile — quanta with their characteristics, the edges,
-stores and local-transaction must-links between them — without an LLM:
+Stage 4.6 (architecture style selection) runs on the stage 4.5 hand-off — quanta with their characteristics and
+reviewed weights w_q,c, the edges, stores and local-transaction must-links between them — without an LLM. It derives
+no weight of its own (the system weights are the mean of the quanta's) and has no structural-fit term, since stage 4.5
+already grouped the components on that structure:
 
 ```bash
 pnpm style knowledge/style-selection/worked-example/quanta.json                    # report §5, 4 quanta
@@ -286,8 +288,8 @@ pnpm tsx eval/pipeline-report.ts [<case>/<id> ...]       # the table above, also
 ```
 
 The style stage (4.6) is checked against the reference engine of its design (the Python engine behind the style
-report, v0.13) on 60 seeded random quantum profiles of 2–6 quanta, stored with the engine's results in
-`knowledge/style-selection/parity/cases.json`:
+report, v0.13, run with η = 0 and the mean of the quanta's weights as system weights) on 60 seeded random quantum
+profiles of 2–6 quanta, stored with the engine's results in `knowledge/style-selection/parity/cases.json`:
 
 ```bash
 pnpm eval:style      # agreement per level and run time; the same check runs in pnpm test
@@ -297,33 +299,28 @@ pnpm eval:style      # agreement per level and run time; the same check runs in 
 |---|:---:|
 | Profiles where every number agrees with the engine to 1e-9 | 60 / 60 |
 | Same L1 order · same bundle order | 60 / 60 · 60 / 60 |
-| Same L2 style per quantum and system style | 696 / 696 |
-| Report §5 worked example and §3.4.2 scenario B | reproduced |
-| Time per run, with the 27-setting sensitivity sweep and review cards | 2–4 ms (4 quanta), 18 ms (40 quanta) |
+| Same L2 style per quantum and system style | 654 / 654 |
+| Report §5 worked example (engine with η = 0, system weights the mean of the quanta's) | reproduced |
+| Time per run, with the 9-setting sensitivity sweep and review cards | median 8 ms, p95 18 ms (2–6 quanta) |
 
-The one difference is deliberate: with book evidence only, N is 2 exactly, but the engine's float sum gives
-1.9999999999999998 and raises `LOW_EVIDENCE` (5 times in the 60 profiles); the TS stage compares thresholds with a
-1e-9 margin.
+The one difference is deliberate: a value exactly on a threshold in theory (N = 2 with book evidence only, Fit = 0.5)
+can come out of the engine's float sum as 1.9999999999999998 or 0.49999999999999994 and raise `LOW_EVIDENCE` or
+`LOW_FIT` (once in the 60 profiles); the TS stage compares thresholds with a 1e-9 margin.
 
 What the parity covers, and what it does not:
 
 | Checked against the engine | Checked only by `src/steps/12-style/step.test.ts` |
 |---|---|
-| Evidence pooling (book, Model A, practice cases, guidelines), U_char and N | Extracting the structure signals from edges, stores and must-links: the generator computes them with the same formula as `structureSignals` and passes them to the engine |
-| Structural fit SF from given signals, U_L1, L1 order | The S1 deployment-unit gate (`deploymentUnits`) and `gaps`, which the generator never produces |
-| L2 Fit, C, Final, exclusions, the L2_TOSS_UP / WEAK_COMPAT / LOW_FIT flags | S0 weights from H/M/L, S2 veto and filter, the interface and structure flags the engine does not have |
+| Evidence pooling (book, Model A, practice cases, guidelines), U_L1 = U_char and N, L1 order | The S1 deployment-unit gate (`deploymentUnits`) and `gaps`, which the generator never produces |
+| L2 Fit, C, Final, exclusions, the L2_TOSS_UP / WEAK_COMPAT / LOW_FIT flags | Reading and rescaling the hand-off weights, S2 veto and filter, the interface and structure flags the engine does not have |
 | Bundles: Q, B, coherence, distinct L2 styles | L2-V review cards and answers, and the architect's decision |
 
 The engine is not in this repo: it lives in the stage's deliverables (`style_selection/engine`). The fixture was
 produced with `l2_bundle.py` sha256 `e18717207be1…` and `s3_pooling.py` sha256 `7396200b0ea5…`, reading this repo's
 `knowledge/style-selection/` rather than the engine's own copy of the data, and rerunning
 `knowledge/style-selection/parity/parity_oracle.py <engine dir> cases.json 60 20261202` reproduces it byte for byte.
-
-One convention fills a gap in the design: the structural fit SF averages **all three** structure signals, and a
-signal with no observations (no crossing edge of known mode, no store or no must-link) counts as n = 0, value 0.5,
-so f' = 0.5 for every style. It is never dropped from the mean, since that would hand its share of SF to the other
-signals. The generator applies the same rule when it computes the signals, so the parity does not test this
-convention; `step.test.ts` does. 30 of the 60 profiles have at least one empty signal.
+The engine still has S0 and the structural fit; the oracle sets η = 0 (U_L1 is then U_char exactly), gives it no
+structure signals, and passes the mean of the quanta's weights as system weights, as `step.ts` computes them.
 
 ## Project structure
 
@@ -339,7 +336,7 @@ src/          Pipeline and API (Node, TypeScript)
   cli/          Entry points: run-case, render, style, db, user
 web/          UI (Vite + React + Tailwind CSS v4), one folder per screen
 cases/        Inputs, gold fixtures and reference models per case
-knowledge/    Read-only data of stage 4.6: book stars, Model A, practice cases and guidelines, compatibility v3,
+knowledge/    Read-only data of stage 4.6: book stars, Model A, practice cases and guidelines, compatibility v4,
               expert parameters, and the report §5 worked example with the reference engine's numbers
 eval/         Measurement scripts
 docs/         report.pdf (the design), adr/ (architecture decisions, one page each) and
@@ -375,7 +372,8 @@ only; inside `web/src`, screens never import each other (shared parts live in `r
 Steps without an LLM (0, 8, 9, 12, 13) have no `prompt.ts`, and only 13 has a `normalize.ts` (its reference checks). `8-render` uses `contracts/model.ts` and adds
 `generate.ts` (model → PlantUML, pure) and `render.ts` (the only file that shells out to `plantuml.jar`).
 `12-style` adds `knowledge.ts` (reads `knowledge/style-selection/`), `evidence.ts` (Beta pooling of the evidence per
-style and characteristic) and `rank.ts` (S1 gate, S2 book filter, L1 with structural fit, L2, bundles).
+style and characteristic), `rank.ts` (S1 gate, S2 book filter, L1, L2, bundles) and `combine.ts`
+(style combinations per level, from distributed down to atomic; ADR 0011).
 `13-integration` (no LLM) adds `knowledge.ts` (style features and pair checks), `connectors.ts` (quanta, connectors,
 scenario checks), one file per check family (`reflexion.ts`, `mismatch.ts`, `quality.ts`), `review.ts` (resolutions, decision) and
 `diagram.ts` (the system architecture PlantUML, one package per quantum).
@@ -439,7 +437,7 @@ the directory it is given; the pipeline stores them after every step under the s
 | Timeouts, retries, provider errors | `request.json`, `attempts.jsonl` | `llm/` |
 | Missing options, or the wrong question assumed | `1-clarify/output.json`, then `model.json` | `steps/1-clarify/`; which questions are assumed: `pipeline/answers.ts` |
 | Review blocked or recorded wrongly | `9-review/<time>/findings.json` | `steps/9-review/rules.ts` |
-| A style score differs from the report's engine | `out/style/<system>/output.json` (`l1[].contributions`) | data or parameter: `knowledge/style-selection/`; pooling: `steps/12-style/evidence.ts`; gate, L1, L2, bundle: `steps/12-style/rank.ts` |
+| A style score differs from the report's engine | `out/style/<system>/output.json` (`l1[].contributions`) | data or parameter: `knowledge/style-selection/`; pooling: `steps/12-style/evidence.ts`; gate, L1, L2, bundle: `steps/12-style/rank.ts`; combination plans: `steps/12-style/combine.ts` |
 | Weights, review cards or the decision wrong | `out/style/<system>/output.json`, `findings.json` | `steps/12-style/step.ts`, by `STEP12-` rule ID |
 | Stage 4.5 proposal wrong (an edge, store or label missing, a wrong mode or ISO characteristic) | `11-quantum/rev-<n>/proposal.json`, then `round-<r>/review.json` | `pipeline/quantum-proposal.ts` (from the run's artefacts, the ISO/IEC 25010 table, applying a review) |
 | Stage 4.5 round refused, or options, guard or selection wrong | `/api/cases/<case>/runs/<run>/quantum`, then `round-<r>/problem.json`, `analysis.json`, `options.json`, `guard.json` | rounds, LLM calls, selection: `pipeline/quantum-run.ts`; problem clean-up: `steps/11-quantum/normalize.ts`; solver: `steps/11-quantum/solver.ts`; count options: `steps/11-quantum/count.ts`; guard and recheck: `steps/11-quantum/guard.ts` |
@@ -515,8 +513,9 @@ replay is how a run is made repeatable.
   connectors, obligations, three check families, per-finding resolution and decision) and 4.8 (deployment facts,
   derived deployment model, placement edits and decision) run as unreleased previews. 4.8 never lets the LLM choose
   placement; with no fact separating them, every artifact shares one node of unstated kind. 4.6 also runs from the command line. Its profile
-  takes the quanta of the confirmed 4.5 selection (only while it is CURRENT), step 6's needs per quantum, and the
-  edge modes and confirmed stores of that round's reviewed problem (ADR 0005, ADR 0006). Step 6 qualities such as security or data_integrity are not in the style
+  takes the quanta of the confirmed 4.5 selection (only while it is CURRENT), step 6's needs per quantum with equal
+  weights (stage 4.5 has no reviewed weights w_q,c yet, ADR 0009), and the edge modes and confirmed stores of that
+  round's reviewed problem (ADR 0005, ADR 0006). Step 6 qualities such as security or data_integrity are not in the style
   vocabulary; 4.6 reports them as `STEP12-UNKNOWN-CHARACTERISTIC`.
 - Clarification blocks downstream work by batch of questions rather than by scope; resume works per step, not per
   record; review accepts or rejects a whole revision with a comment rather than conditionally.

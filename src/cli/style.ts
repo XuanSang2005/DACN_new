@@ -96,7 +96,7 @@ async function main(): Promise<number> {
   } else {
     console.log(`${rec.state} — ${rec.system.name || rec.system.id}`);
     for (const r of rec.l1) {
-      console.log(`  L1 ${r.rank}. ${r.style.padEnd(18)} U_L1 ${r.uL1.toFixed(3)}  U_char ${r.uChar.toFixed(3)}  SF ${r.sf.toFixed(3)}  N ${r.n.toFixed(2)}  ${r.flags.join(' ')}`);
+      console.log(`  L1 ${r.rank}. ${r.style.padEnd(18)} U_L1 ${r.uL1.toFixed(3)}  N ${r.n.toFixed(2)}  ${r.flags.join(' ')}`);
     }
     for (const b of rec.bundles) {
       console.log(`  ${b.id} ${b.l1.padEnd(16)} B ${b.b.toFixed(3)}  Q ${b.q?.toFixed(3) ?? '—'}  coherence ${b.coherence.toFixed(3)}  distinct L2 ${b.distinctL2}  ${b.flags.join(' ')}`);
@@ -107,6 +107,17 @@ async function main(): Promise<number> {
     }
     const required = rec.cards.filter((c) => c.required && !c.answered).length;
     console.log(`  review cards: ${rec.cards.length}, required and open: ${required}`);
+    // Style combinations per level (ADR 0011).
+    const show = (n: (typeof rec.combinations)[number]['root'], indent: string): void => {
+      const c = n.chosen;
+      const text = c ? `${c.styles.join(' + ').padEnd(34)} Final ${c.final.toFixed(3)}  fit ${c.fit.toFixed(3)}  cohesion ${c.cohesion.toFixed(2)}  cross ${c.cross.toFixed(2)}` : 'no combination';
+      console.log(`${indent}L${n.level} ${n.scopeId.padEnd(10)} ${text}${n.stop ? `  [${n.stop}]` : ''}`);
+      for (const child of n.children) show(child, indent + '  ');
+    };
+    for (const plan of rec.combinations) {
+      console.log(`  ${plan.id} combination plan  B ${plan.b.toFixed(3)}`);
+      show(plan.root, '      ');
+    }
   }
   console.log(`${findings.length} findings → ${outDir}`);
   for (const f of findings.filter((x) => x.severity !== 'info')) console.log(`  [${f.severity}] ${f.ruleId} ${f.path}: ${f.message}`);

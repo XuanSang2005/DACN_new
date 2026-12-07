@@ -1,0 +1,78 @@
+system_style_L1,quantum_style_L2,v3_value,v3_rules,v4_value,v4_level,v4_rules,change
+layered,layered,1.0,R0,1,same_style,none,same value
+layered,modular_monolith,0.0,R0,0,n/a,none,same value
+layered,pipeline,0.0,R0,0,n/a,none,same value
+layered,microkernel,0.0,R0,0,n/a,none,same value
+layered,service_based,0.0,R0,0,n/a,none,same value
+layered,event_driven,0.0,R0,0,n/a,none,same value
+layered,space_based,0.0,R0,0,n/a,none,same value
+layered,orchestration_soa,0.0,R0,0,n/a,none,same value
+modular_monolith,layered,0.0,R0,0,n/a,none,same value
+modular_monolith,modular_monolith,1.0,R0,1,same_style,none,same value
+modular_monolith,pipeline,0.0,R0,0,n/a,none,same value
+modular_monolith,microkernel,0.0,R0,0,n/a,none,same value
+modular_monolith,service_based,0.0,R0,0,n/a,none,same value
+modular_monolith,event_driven,0.0,R0,0,n/a,none,same value
+modular_monolith,space_based,0.0,R0,0,n/a,none,same value
+modular_monolith,orchestration_soa,0.0,R0,0,n/a,none,same value
+pipeline,layered,0.0,R0,0,n/a,none,same value
+pipeline,modular_monolith,0.0,R0,0,n/a,none,same value
+pipeline,pipeline,1.0,R0,1,same_style,none,same value
+pipeline,microkernel,0.0,R0,0,n/a,none,same value
+pipeline,service_based,0.0,R0,0,n/a,none,same value
+pipeline,event_driven,0.0,R0,0,n/a,none,same value
+pipeline,space_based,0.0,R0,0,n/a,none,same value
+pipeline,orchestration_soa,0.0,R0,0,n/a,none,same value
+microkernel,layered,0.0,R0,0,n/a,none,same value
+microkernel,modular_monolith,0.0,R0,0,n/a,none,same value
+microkernel,pipeline,0.0,R0,0,n/a,none,same value
+microkernel,microkernel,1.0,R0,1,same_style,none,same value
+microkernel,service_based,0.0,R0,0,n/a,none,same value
+microkernel,event_driven,0.0,R0,0,n/a,none,same value
+microkernel,space_based,0.0,R0,0,n/a,none,same value
+microkernel,orchestration_soa,0.0,R0,0,n/a,none,same value
+service_based,layered,1,none,1,fits_naturally,none,same value
+service_based,modular_monolith,1,none,1,fits_naturally,none,same value
+service_based,pipeline,0.8,#11,0.7,extra_effort,#11,lowered
+service_based,microkernel,1,none,1,fits_naturally,none,same value
+service_based,service_based,0.5,D1,1,same_style,none,raised
+service_based,event_driven,0.3,#11;D1,0.45,risky,D1,raised
+service_based,space_based,0.5,D1,0.45,risky,D1,lowered
+service_based,orchestration_soa,0.15,D1;G1,0.1,should_not,D1;G1,lowered
+service_based,microservices,,,0.45,risky,#11;D1,new row
+event_driven,layered,0.75,#9/#12,1,fits_naturally,none,raised
+event_driven,modular_monolith,0.75,#9/#12,1,fits_naturally,none,raised
+event_driven,pipeline,0.75,#9/#12,1,fits_naturally,none,raised
+event_driven,microkernel,0.75,#9/#12,1,fits_naturally,none,raised
+event_driven,service_based,0.75,#9/#12,0.45,risky,D1,lowered
+event_driven,event_driven,1,none,1,same_style,none,same value
+event_driven,space_based,0.85,#5/#7,0.45,risky,#5/#7;D1,lowered
+event_driven,orchestration_soa,0.4,#9/#12;G1,0.1,should_not,D1;G1,lowered
+event_driven,microservices,,,0.45,risky,D1,new row
+space_based,layered,0.75,#9/#12,1,fits_naturally,none,raised
+space_based,modular_monolith,0.75,#9/#12,1,fits_naturally,none,raised
+space_based,pipeline,0.55,#9/#12;#11,0.7,extra_effort,#11,raised
+space_based,microkernel,0.75,#9/#12,1,fits_naturally,none,raised
+space_based,service_based,0.75,#9/#12,0.45,risky,D1,lowered
+space_based,event_driven,0.65,#5/#7;#11,0.45,risky,#5/#7;D1,lowered
+space_based,space_based,1,none,1,same_style,none,same value
+space_based,orchestration_soa,0.4,#9/#12;G1,0.1,should_not,D1;G1,lowered
+space_based,microservices,,,0.45,risky,#11;D1,new row
+orchestration_soa,layered,1,none,1,fits_naturally,none,same value
+orchestration_soa,modular_monolith,1,none,1,fits_naturally,none,same value
+orchestration_soa,pipeline,0.8,#11,0.7,extra_effort,#11,lowered
+orchestration_soa,microkernel,1,none,1,fits_naturally,none,same value
+orchestration_soa,service_based,0.5,D1,0.45,risky,D1,lowered
+orchestration_soa,event_driven,0.3,#11;D1,0.45,risky,D1,raised
+orchestration_soa,space_based,0.5,D1,0.45,risky,D1,lowered
+orchestration_soa,orchestration_soa,0.5,D1,1,same_style,none,raised
+orchestration_soa,microservices,,,0.45,risky,#11;D1,new row
+microservices,layered,1,none,1,fits_naturally,none,same value
+microservices,modular_monolith,1,none,1,fits_naturally,none,same value
+microservices,pipeline,1,none,1,fits_naturally,none,same value
+microservices,microkernel,1,none,1,fits_naturally,none,same value
+microservices,service_based,0.5,D1,0.45,risky,D1,lowered
+microservices,event_driven,0.5,D1,0.45,risky,D1,lowered
+microservices,space_based,0.5,D1,0.45,risky,D1,lowered
+microservices,orchestration_soa,0.15,D1;G1,0.1,should_not,D1;G1,lowered
+microservices,microservices,,,1,same_style,none,new row
