@@ -1,0 +1,11 @@
+node_modules
+out
+.cache
+dist
+.env
+*.log
+.runtime
+.git
+tools/plantuml.jar
+reports
+research_notes
