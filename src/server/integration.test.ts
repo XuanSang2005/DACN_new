@@ -383,13 +383,15 @@ describe('integration routes (stage 4.7)', () => {
 });
 
 describe('deployment routes (stage 4.8)', () => {
-  const INTEGRATION = {
-    quanta: [
-      { id: 'Q1', componentIds: ['C1'], name: 'Quản lý lịch hẹn', style: 'unknown', distribution: 'unknown' },
-      { id: 'Q2', componentIds: ['C2', 'C3'], name: 'Truy cập', style: 'unknown', distribution: 'unknown' },
-    ],
-    connectors: [{ id: 'X1', fromQuantum: 'Q2', toQuantum: 'Q1', communication: 'unknown', kind: 'call', relationshipIds: ['REL3'], storeIds: [], sourceRequirementIds: [] }],
-  };
+  const WHO = { actor: 'reviewer', rationale: 'Checked.' };
+  /** Stage 4.7 computed on a confirmed 4.5 selection, as 4.8 finds it on a run. */
+  async function integrate() {
+    const groups = [['C1'], ['C2', 'C3']];
+    await call(`${RUN}/quantum/rounds`, { body: { ...WHO, keepShared: { D1: true, D2: true } } });
+    await call(`${RUN}/quantum/guard`, { body: { groups } });
+    await call(`${RUN}/quantum/selection`, { body: { groups, ...WHO } });
+    expect((await call(`${RUN}/integration`, { body: {} })).status).toBe(201);
+  }
   const FACT = { id: 'F1', requirementId: 'R5', kind: 'location', appliesTo: 'system', statement: 'Chạy local.', basis: 'explicit', review: 'proposed' } as const;
 
   /** A fake facts call (`mode` switches to a provider failure or a crash) and a build that does not run PlantUML. */
@@ -409,14 +411,15 @@ describe('deployment routes (stage 4.8)', () => {
 
   it('refuses before the revision is accepted and before 4.7 exists; then computes, edits, reviews and decides', async () => {
     const { deps, state } = fakeDeps();
-    const run = await start({ deploymentDeps: deps });
+    await start({ deploymentDeps: deps });
+    expect((await call(`${RUN}/deployment.puml`)).status).toBe(404);
     expect(await (await call(`${RUN}/deployment`)).json()).toMatchObject({ revision: 0, accepted: false, model: null });
     expect((await call(`${RUN}/deployment`, { body: {} })).status).toBe(409);
     expect((await call(`${RUN}/reviews`, { body: { revision: 0, decision: 'accept', comment: 'ok' } })).status).toBe(201);
     const noIntegration = await call(`${RUN}/deployment`, { body: {} });
     expect(noIntegration.status).toBe(409);
     expect(await noIntegration.json()).toMatchObject({ error: expect.stringContaining('Stage 4.7 has not been computed') });
-    await run.writeJson('13-integration/rev-0/output.json', INTEGRATION);
+    await integrate();
 
     expect((await call(`${RUN}/deployment`, { body: { x: 1 } })).status).toBe(400);
     expect((await call(`${RUN}/deployment/placement`, { body: { artifactId: 'A1', nodeId: 'N1' } })).status).toBe(409);
@@ -438,6 +441,9 @@ describe('deployment routes (stage 4.8)', () => {
     expect(await svg.text()).toBe('<svg id="deployment"/>');
     expect(svg.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
     expect(svg.headers.get('x-content-type-options')).toBe('nosniff');
+    const puml = await call(`${RUN}/deployment.puml`);
+    expect(puml.status).toBe(200);
+    expect(await puml.text()).toContain('@startuml');
 
     for (const body of [{}, { artifactId: 'A1' }, { artifactId: 'A1', nodeId: 'N1', extra: 1 }, { nodeId: 'N1', kind: 'mainframe' }]) {
       expect((await call(`${RUN}/deployment/placement`, { body })).status, JSON.stringify(body)).toBe(400);
@@ -445,7 +451,7 @@ describe('deployment routes (stage 4.8)', () => {
     expect((await call(`${RUN}/deployment/placement`, { body: { artifactId: 'A9', nodeId: 'N1' } })).status).toBe(400);
     const moved = await call(`${RUN}/deployment/placement`, { body: { artifactId: 'A1', newNode: { name: 'Booking host', kind: 'physical_host' } } });
     expect(moved.status).toBe(201);
-    expect((await moved.json() as any).model.paths[0].connectorIds).toEqual(['X1']);
+    expect((await moved.json() as any).model.paths[0].connectorIds).toEqual(['X1', 'X2']);
 
     expect((await call(`${RUN}/deployment/facts`, { body: { factId: 'F1', action: 'maybe' } })).status).toBe(400);
     expect((await call(`${RUN}/deployment/facts`, { body: { factId: 'F7', action: 'accept' } })).status).toBe(400);
@@ -463,7 +469,7 @@ describe('deployment routes (stage 4.8)', () => {
     const { deps } = fakeDeps();
     const run = await start({ deploymentDeps: deps });
     await call(`${RUN}/reviews`, { body: { revision: 0, decision: 'accept', comment: 'ok' } });
-    await run.writeJson('13-integration/rev-0/output.json', INTEGRATION);
+    await integrate();
     expect((await call(`${RUN}/deployment`, { body: {} })).status).toBe(201);
 
     const edits = await Promise.all(['Host A', 'Host B', 'Host C'].map((name) =>

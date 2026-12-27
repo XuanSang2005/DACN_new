@@ -101,7 +101,8 @@ export const ReviewAnswers = z.object({ answers: z.array(ReviewAnswer) });
 // Architect decision [Architect: A6].
 
 export const DecisionRequest = z.object({
-  decision: z.enum(['HUMAN_APPROVED', 'HUMAN_REJECTED']),
+  /** HUMAN_NO_STYLE: the architect goes on without a style, which a result with no bundle leaves as the way forward. */
+  decision: z.enum(['HUMAN_APPROVED', 'HUMAN_REJECTED', 'HUMAN_NO_STYLE']),
   /** The L1 style of the chosen bundle; required for an approval. */
   l1: Style.nullable().default(null),
   comment: z.string().default(''),

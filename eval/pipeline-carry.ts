@@ -16,7 +16,7 @@ import { runOf, type RunHandle } from '../src/store/run-store.js';
 //   4.5  round 1 with the DACN prefill unchanged → LLM partitions → LLM count → guard → confirm the first option that is
 //        acceptable and passes the count guard (option A when there is none), else the leader.
 //   4.6  compute from the 4.5 selection; RECOMMENDED: answer every required card fits_naturally/AGREE and approve the
-//        top bundle; INCOMPATIBLE: reject with a comment.
+//        top bundle; INCOMPATIBLE: go on without a style.
 //   4.7  compute; keep every warning outstanding ("evaluation run"); approve.
 //   4.8  compute (live facts call); approve.
 // A stage that refuses is recorded with its reason; the stages after it are skipped. The outcome of every stage is
@@ -76,8 +76,8 @@ async function style(run: RunHandle): Promise<string> {
   const rec = status.recommendation;
   if (!rec) throw new Error('No recommendation.');
   if (rec.state !== 'RECOMMENDED') {
-    const r = await decideStyle(run, { decision: 'HUMAN_REJECTED', l1: null, comment: `${NOTE}; the result is ${rec.state}, so there is no bundle to approve.` });
-    return `${rec.state}: rejected (${r.record?.id ?? 'not recorded'})`;
+    const r = await decideStyle(run, { decision: 'HUMAN_NO_STYLE', l1: null, comment: `${NOTE}; the result is ${rec.state}, so there is no bundle to approve.` });
+    return `${rec.state}: went on without a style (${r.record?.id ?? 'not recorded'})`;
   }
   const required = rec.cards.filter((c) => c.required);
   if (required.length) {

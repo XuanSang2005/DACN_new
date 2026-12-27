@@ -433,6 +433,15 @@ describe('architect decision', () => {
     expect(second.findings.map((f) => f.ruleId)).toEqual([RULES.REJECT_NO_COMMENT]);
   });
 
+  it('goes on without a style, on a result with no bundle too; no comment is asked for', () => {
+    const incompatible: StyleRecommendation = { ...rec, state: 'INCOMPATIBLE', bundles: [], cards: [] };
+    for (const result of [rec, incompatible]) {
+      const without = decide(result, [], { decision: 'HUMAN_NO_STYLE', l1: 'event_driven' }, now);
+      expect(without).toMatchObject({ ok: true, findings: [], record: { decision: 'HUMAN_NO_STYLE', l1: null, comment: null } });
+    }
+    expect(decide(incompatible, [], { decision: 'HUMAN_APPROVED', l1: 'event_driven' }, now).ok).toBe(false);
+  });
+
   it('refuses an approval that names no bundle', () => {
     const result = decide(rec, [], { decision: 'HUMAN_APPROVED', l1: 'space_based' }, now);
     expect(result).toMatchObject({ ok: false, record: null, decisions: [] });

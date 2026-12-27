@@ -1,4 +1,5 @@
 import { dirname } from 'node:path';
+import { openIssues } from '../pipeline/open-issues.js';
 import { readReviews, reviewedPackage } from '../pipeline/review-run.js';
 import { runOf, type RunHandle, type RunStore } from '../store/run-store.js';
 import type { ActiveJob, JobRunner } from './jobs.js';
@@ -106,9 +107,9 @@ export function createRunView(store: RunStore, jobs: JobRunner) {
 
   /** Everything one run screen of the UI reads; `job` is the active job as this user may see it. */
   const detail = async (run: RunHandle, job: ActiveJob | null) => {
-    const [line, summary, clarify, answers, model, hasSvg, found, pkg, reviews, log] = await Promise.all([
+    const [line, summary, clarify, answers, model, hasSvg, found, pkg, issuesLeft, reviews, log] = await Promise.all([
       brief(run), run.summary(), run.json('1-clarify/output.json'), run.json('answers.json'), run.json('model.json'),
-      run.has('diagram.svg'), findings(run), reviewedPackage(run), readReviews(run), run.text('console.log'),
+      run.has('diagram.svg'), findings(run), reviewedPackage(run), openIssues(run), readReviews(run), run.text('console.log'),
     ]);
     const llmReview = model && Number.isInteger(model.revision)
       ? await run.json(`10-llm-review/rev-${model.revision}/output.json`)
@@ -122,6 +123,7 @@ export function createRunView(store: RunStore, jobs: JobRunner) {
       hasSvg,
       findings: found,
       package: pkg,
+      openIssues: issuesLeft,
       reviews,
       llmReview,
       log: (log ?? '').slice(-6000),
