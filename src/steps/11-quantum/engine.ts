@@ -1,9 +1,9 @@
-import { cmp, Fnv64 } from './costs.js';
+import { characteristicsOf, cmp, Fnv64 } from './costs.js';
 import type { QuantumProblem } from './contract.js';
 
 // Incremental cost vector for restricted-growth search over units (components or must-link blocks).
 // Placing unit u in group g adds exactly what the whole-partition formulas in costs.ts would add for
-// the pairs, stores, labels and groups u touches; unplace reverses it (LIFO only). Every axis only
+// the pairs, stores, characteristics and groups u touches; unplace reverses it (LIFO only). Every axis only
 // grows as units are placed, so the partial vector is a lower bound of any completion.
 
 /** Compressed adjacency: entries of unit u are `items[start[u] .. start[u+1])`. */
@@ -27,14 +27,14 @@ export class Engine {
   private readonly sync: Csr;
   private readonly async: Csr;
   private readonly storesOf: Csr;
-  private readonly labelsOf: Csr;
+  private readonly traitsOf: Csr;
   private readonly apart: Csr;
   private readonly storeWeight: Int32Array;
   private readonly baseAsync: number;
   private readonly storeCnt: Int32Array;
   private readonly storeDistinct: Int32Array;
-  private readonly labelCnt: Int32Array;
-  private readonly labelDistinct: Int32Array;
+  private readonly traitCnt: Int32Array;
+  private readonly traitDistinct: Int32Array;
   private readonly groupDistinct: Int32Array;
   readonly group: Int32Array;
   readonly v = [0, 0, 0, 0, 0];
@@ -88,9 +88,11 @@ export class Engine {
     this.storeWeight = Int32Array.from(stores.map((s) => s.weight));
     this.storesOf = csr(units.map((_, u) => stores.flatMap((s, i) => (s.members.some((c) => unitOf.get(c) === u) ? [i] : []))));
 
-    const labelNames = [...new Set(problem.components.flatMap((c) => problem.labels[c.id] ?? []))].sort(cmp);
-    const labelIndex = new Map(labelNames.map((l, i) => [l, i]));
-    this.labelsOf = csr(units.map((u) => [...new Set(u.flatMap((c) => (problem.labels[c] ?? []).map((l) => labelIndex.get(l)!)))]));
+    // Spread and mix count characteristics, as costs.ts `costDrivers` does.
+    const traits = characteristicsOf(problem);
+    const names = [...new Set([...traits.values()].flat())].sort(cmp);
+    const nameIndex = new Map(names.map((name, i) => [name, i]));
+    this.traitsOf = csr(units.map((u) => [...new Set(u.flatMap((c) => traits.get(c)!.map((name) => nameIndex.get(name)!)))]));
 
     const apart: number[][] = units.map(() => []);
     for (const [a, b] of apartPairs) {
@@ -102,8 +104,8 @@ export class Engine {
 
     this.storeCnt = new Int32Array(stores.length * m);
     this.storeDistinct = new Int32Array(stores.length);
-    this.labelCnt = new Int32Array(labelNames.length * m);
-    this.labelDistinct = new Int32Array(labelNames.length);
+    this.traitCnt = new Int32Array(names.length * m);
+    this.traitDistinct = new Int32Array(names.length);
     this.groupDistinct = new Int32Array(m);
     this.group = new Int32Array(m).fill(-1);
     this.v[2] = baseAsync;
@@ -147,17 +149,17 @@ export class Engine {
       }
       this.storeCnt[at] = this.storeCnt[at]! + 1;
     }
-    s = this.labelsOf;
+    s = this.traitsOf;
     for (let i = s.start[u]!; i < s.start[u + 1]!; i++) {
       const l = s.items[i]!;
       const at = l * m + g;
-      if (this.labelCnt[at] === 0) {
-        if (this.labelDistinct[l]! > 0) this.v[3] = this.v[3]! + 1;
-        this.labelDistinct[l] = this.labelDistinct[l]! + 1;
+      if (this.traitCnt[at] === 0) {
+        if (this.traitDistinct[l]! > 0) this.v[3] = this.v[3]! + 1;
+        this.traitDistinct[l] = this.traitDistinct[l]! + 1;
         if (this.groupDistinct[g]! > 0) this.v[4] = this.v[4]! + 1;
         this.groupDistinct[g] = this.groupDistinct[g]! + 1;
       }
-      this.labelCnt[at] = this.labelCnt[at]! + 1;
+      this.traitCnt[at] = this.traitCnt[at]! + 1;
     }
     grp[u] = g;
   }
@@ -183,14 +185,14 @@ export class Engine {
         if (this.storeDistinct[st]! > 0) this.v[1] = this.v[1]! - this.storeWeight[st]!;
       }
     }
-    s = this.labelsOf;
+    s = this.traitsOf;
     for (let i = s.start[u]!; i < s.start[u + 1]!; i++) {
       const l = s.items[i]!;
       const at = l * m + g;
-      this.labelCnt[at] = this.labelCnt[at]! - 1;
-      if (this.labelCnt[at] === 0) {
-        this.labelDistinct[l] = this.labelDistinct[l]! - 1;
-        if (this.labelDistinct[l]! > 0) this.v[3] = this.v[3]! - 1;
+      this.traitCnt[at] = this.traitCnt[at]! - 1;
+      if (this.traitCnt[at] === 0) {
+        this.traitDistinct[l] = this.traitDistinct[l]! - 1;
+        if (this.traitDistinct[l]! > 0) this.v[3] = this.v[3]! - 1;
         this.groupDistinct[g] = this.groupDistinct[g]! - 1;
         if (this.groupDistinct[g]! > 0) this.v[4] = this.v[4]! - 1;
       }

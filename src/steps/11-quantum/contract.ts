@@ -56,9 +56,10 @@ export const QuantumProblem = z.object({
   stores: z.array(QuantumStore).default([]),
   keepApart: z.array(KeepApart).default([]),
   /**
-   * The characteristic profile: component id → labels. Labels are compared as exact strings.
-   * ADR 0006 uses `"<ISO> · <characteristic id>"`; Studio uses `"<ISO> · <requirement id>"` and manual
-   * labels. The count signals drop the `" · …"` suffix.
+   * The characteristic profile: component id → labels. ADR 0006 uses `"<ISO> · <characteristic id>"`; Studio uses
+   * `"<ISO> · <requirement id>"` and manual labels. Two labels are the same characteristic when the part before
+   * `" · "` is: spread and mix, the characteristic sets and the count signals all drop the suffix (Studio's spread and
+   * mix compare whole labels, ADR 0019).
    */
   labels: z.record(z.string(), z.array(z.string())).default({}),
 });
@@ -280,11 +281,11 @@ export const CountOption = z.object({
   score: z.number().int(),
   vector: AxisVector,
   status: BestStatus,
+  /** Where the count comes from. What the LLM says of a count stays with its proposal: code picked these groups (ADR 0019). */
   sources: z.array(z.string()),
   /** The count passes the guard unchanged (ADR 0006: within both SYNC and cautious bounds and the KEEP_APART minimum). */
   guardOk: z.boolean(),
-  llmRationale: z.string().nullable(),
-  criteria: z.array(CountCriterion),
+  /** The checks of the LLM proposal with this very count; none when the LLM did not propose it. */
   checks: z.array(z.string()),
   tradeoff: z.string(),
   /** The revised ranking's verdict on this partition (`guardOk` is about the count only); absent in options recorded before it. */
@@ -411,6 +412,19 @@ export const TopOption = z.object({
 });
 export type TopOption = z.infer<typeof TopOption>;
 
+/**
+ * Which labels the leader's number of quanta rests on (ADR 0017; solver.ts `labelSensitivity`). `checked`: the (component,
+ * characteristic) pairs tried, each taken off alone. `changes`: the pairs without which the leader has another number of
+ * quanta, `k`, lowest first; `labelIds` are the ids of the labels taken off (`"<characteristic> · <id>"`).
+ */
+export const LabelSensitivity = z.object({
+  checked: z.number().int(),
+  changes: z.array(z.object({
+    componentId: z.string(), characteristic: z.string(), labelIds: z.array(z.string()), k: z.number().int(),
+  })),
+});
+export type LabelSensitivity = z.infer<typeof LabelSensitivity>;
+
 export interface Combined {
   analysis: Analysis;
   origins: Record<string, Origin>;
@@ -419,8 +433,8 @@ export interface Combined {
 
 // ---------------------------------------------------------------- the two LLM calls (step.ts)
 
-/** A requirement as the LLM calls see it: the components it is mapped to (step 4). */
-export interface QuantumRequirement { id: string; kind: 'FR' | 'NFR' | 'CONSTRAINT'; text: string; componentIds: string[] }
+/** A requirement as the LLM calls see it: the components it is mapped to, or that it is on the system as a whole (step 4). */
+export interface QuantumRequirement { id: string; kind: 'FR' | 'NFR' | 'CONSTRAINT'; text: string; componentIds: string[]; systemWide?: boolean }
 
 /** Everything the two LLM calls of a round read. */
 export interface QuantumContext {

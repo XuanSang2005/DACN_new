@@ -11,7 +11,10 @@ interface Props {
   onChange: (id: string, draft: LabelDraft) => void;
 }
 
-/** Step 4: each architectural characteristic of DACN step 6 as an ISO/IEC 25010 label on components, applied or deferred. */
+/**
+ * Step 4: each architectural characteristic of DACN step 6 as an ISO/IEC 25010 label on components, applied or deferred. A
+ * label suggested beyond the operations of its need (the whole system, a component without operations) says why.
+ */
 export function LabelsEditor({ labels, drafts, changed, components, readOnly, onChange }: Props) {
   const applied = labels.filter((l) => drafts[l.characteristicId]?.apply).length;
   return (
@@ -35,6 +38,7 @@ export function LabelsEditor({ labels, drafts, changed, components, readOnly, on
                   : <Segments label={`Apply ${l.characteristicId}`} value={d.apply ? 'apply' : 'defer'}
                     options={[{ id: 'apply', text: 'Apply' }, { id: 'defer', text: 'Defer' }]} onPick={(v) => set({ apply: v === 'apply' })} />}
               </div>
+              {l.note && <p className="m-0 text-tag text-ink-2">{l.note}{!readOnly && ' Take it off where it does not count.'}</p>}
               <div className="grid gap-2 sm:grid-cols-[220px_minmax(0,1fr)] sm:items-center">
                 <select aria-label={`ISO 25010 characteristic of ${l.characteristicId}`} className={cx(INPUT, 'py-1 text-meta')} disabled={readOnly}
                   value={d.iso ?? ''} onChange={(e) => set({ iso: (e.target.value || null) as Iso25010 | null })}>

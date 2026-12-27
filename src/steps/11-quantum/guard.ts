@@ -19,7 +19,8 @@ export const problemDigest = (problem: QuantumProblem): string => digestOf(probl
  * Blocking: a component missing, unknown or repeated, an empty quantum (returned at once, no score), a hard
  * constraint broken. Warnings: each cut SYNC edge (S69-DEFINITION), each cut UNKNOWN edge (S75), a store
  * split (S73), a mixed quantum (S69-SCOPE), an avoidable mix of characteristic sets and an unacceptable partition
- * when an acceptable option exists (revised Pareto), options at least as good on every axis.
+ * when an acceptable option exists (revised Pareto), options at least as good on every axis (an unacceptable one only
+ * when the partition is unacceptable too).
  */
 export function verifyPartition(
   problem: QuantumProblem, groups: readonly (readonly string[])[], prefs: Preferences = DEFAULT_PREFERENCES,
@@ -44,12 +45,14 @@ export function verifyPartition(
   const vector = vectorOf(costDrivers(problem, canonical));
   if (vector[1]) warnings.push(`Splits ${vector[1]} data store(s) across quantum boundaries (S73-SHARED-DB).`);
   if (vector[4]) warnings.push(`${vector[4]} mix(es) of different characteristics inside one quantum (S69-SCOPE).`);
+  const verdict = acceptability(problem, canonical, prefs, scoreOf(vector, prefs));
   const better = options.filter((row) => {
     const v = axisTuple(row.vector);
-    return v.join() !== vector.join() && v.every((x, i) => x <= vector[i]!);
+    // The five axes do not see a broken quantum rule: an option that breaks one is no better than a partition that breaks none.
+    const allowed = row.acceptability?.acceptable !== false || !verdict.acceptable;
+    return allowed && v.join() !== vector.join() && v.every((x, i) => x <= vector[i]!);
   }).map((row) => row.option);
   if (better.length) warnings.push(`Option ${better.join(', ')} is better than or equal on every cost axis.`);
-  const verdict = acceptability(problem, canonical, prefs, scoreOf(vector, prefs));
   for (const v of verdict.violations.filter((x) => x.kind === 'AVOIDABLE_MIX')) {
     warnings.push(`Unacceptable: Q${v.quanta[0]} joins SYNC clusters with different characteristic sets ${v.subject}; keeping them apart cuts no SYNC (S69-DIFFERING).`);
   }

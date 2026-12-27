@@ -50,11 +50,14 @@ export interface ProposalLabel {
   iso: Iso25010 | null;
   componentIds: string[];
   apply: boolean;
+  /** Why it is suggested on a component that holds no operation of the need; null when it is not, absent in older rounds. */
+  note?: string | null;
 }
 
 export interface KeepApartPair { left: string; right: string; basis: string }
 
-export interface QuantumRequirement { id: string; kind: 'FR' | 'NFR' | 'CONSTRAINT'; text: string; componentIds: string[] }
+/** `systemWide`: step 4 maps it to the system as a whole; absent otherwise, and in rounds recorded before 2026-12-27. */
+export interface QuantumRequirement { id: string; kind: 'FR' | 'NFR' | 'CONSTRAINT'; text: string; componentIds: string[]; systemWide?: boolean }
 
 /** The prefill of a round, and the reviewed state a recorded round keeps. */
 export interface QuantumProposal {
@@ -100,6 +103,15 @@ export interface LlmOrigin { id: string; origin: Origin; llmIds: string[]; title
 
 export interface Leader { id: string; k: number; groups: string[][]; groupNames: string[][]; score: number; origin: Origin }
 
+/**
+ * Which labels the leader's number of quanta rests on (src/steps/11-quantum/contract.ts): the (component, characteristic)
+ * pairs checked, and those without which the leader would have `k` quanta instead, lowest first.
+ */
+export interface LabelSensitivity {
+  checked: number;
+  changes: { componentId: string; characteristic: string; labelIds: string[]; k: number }[];
+}
+
 export interface CountCriterion { ruleId: string; assessment: string; evidenceIds: string[] }
 
 /** `raised`: characteristics-first warnings on this count (absent in counts recorded before QUANTUM-COUNT-CH4@3). */
@@ -120,7 +132,7 @@ export interface CountRecord { proposals: CountProposal[]; characteristics?: Cha
 
 export interface CountOption {
   option: OptionLabel; k: number; id: string; groups: string[][]; groupNames: string[][]; score: number; vector: AxisVector;
-  status: string; sources: string[]; guardOk: boolean; llmRationale: string | null; criteria: CountCriterion[]; checks: string[]; tradeoff: string;
+  status: string; sources: string[]; guardOk: boolean; checks: string[]; tradeoff: string;
   /** The revised ranking's verdict on the partition (`guardOk` is about the count only); absent in counts recorded before it was added. */
   acceptability?: Acceptability;
 }
@@ -163,7 +175,8 @@ export interface RoundView {
   startedAt: string | null;
   /** The feedback that started this round; null for round 1. */
   feedback: string | null;
-  review: { review: RoundReviewBody; state: QuantumProposal; recordedAt: string } | null;
+  /** `ranking`: the characteristics as they ranked when the round was recorded; absent in rounds recorded before it was kept. */
+  review: { review: RoundReviewBody; state: QuantumProposal; recordedAt: string; ranking?: RankedCharacteristic[] } | null;
   problem: { digest: string; findings: Finding[] } | null;
   analysis: {
     search: SearchStatus;
@@ -181,6 +194,8 @@ export interface RoundView {
      * the search kept were ranked, so the leader is the best found, not proven (absent in older rounds).
      */
     rejected: TopOption[]; acceptance: { acceptable: number; candidates: number; scope?: 'ALL' | 'FOUND_POOL' } | null;
+    /** Null when it was not worked out: no leader, a leader that is only the best found, or an older round. */
+    labelSensitivity: LabelSensitivity | null;
   } | null;
   partitions: { summary: { solverCandidates: number; llmProposed: number; llmValid: number; agreements: string[]; llmOnly: string[]; llmAgreesWithLeader: boolean }; findings: Finding[]; at: string } | null;
   count: { record: CountRecord; options: CountOption[]; leaderCount: number; findings: Finding[]; at: string } | null;
@@ -197,7 +212,7 @@ export interface QuantumStatus {
   maxRounds: number;
   currentRound: number;
   proposal: QuantumProposal | null;
-  /** Step 6 characteristics ranked from the requirements, most important first (src/pipeline/characteristic-ranking.ts). */
+  /** Step 6 characteristics ranked from the requirements as of now, most important first (src/pipeline/characteristic-ranking.ts). */
   characteristicRanking: RankedCharacteristic[];
   rounds: RoundView[];
   selection: QuantumSelection | null;

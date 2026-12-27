@@ -1,6 +1,6 @@
 import type { Preferences, QuantumProblem, Ranking } from './contract.js';
 import { DEFAULT_PREFERENCES } from './contract.js';
-import { compareNumbers, scoreOf } from './costs.js';
+import { characteristicsOf, compareNumbers, scoreOf } from './costs.js';
 import { Engine } from './engine.js';
 
 // Bounded search above the exact limit (ADR 0006 point 4). Never proves infeasibility: the closure test
@@ -159,7 +159,8 @@ export function seeds(problem: QuantumProblem, blocks: readonly (readonly string
     return labels;
   };
   out.push(firstFit(() => ''));
-  out.push(firstFit((i) => JSON.stringify([...new Set(blocks[i]!.flatMap((c) => problem.labels[c] ?? []))].sort())));
+  const traits = characteristicsOf(problem);
+  out.push(firstFit((i) => JSON.stringify([...new Set(blocks[i]!.flatMap((c) => traits.get(c)!))].sort())));
   const unitOf = new Map<string, number>();
   blocks.forEach((b, i) => b.forEach((c) => unitOf.set(c, i)));
   const merge = (pairsToMerge: [string, string][]) => {

@@ -58,7 +58,7 @@ export function CandidatesView({ step, status, round, names, q, onReview, onStyl
     <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_420px]">
       <div className="flex min-w-0 flex-col gap-3.5">
         {selectable && (
-          <SelectionEditor key={draftKey} draftKey={draftKey} round={round} components={round.review.state.components}
+          <SelectionEditor key={draftKey} draftKey={draftKey} round={round} components={round.review.state.components} names={names}
             actor={round.review.review.actor} q={q} />
         )}
         {!current && <p className="m-0 text-meta text-muted">Round {round.round} is closed: round {status.currentRound} is the current one.</p>}

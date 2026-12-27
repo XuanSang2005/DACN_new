@@ -46,7 +46,9 @@ export function RejectedOptions({ round, names }: { round: RoundView; names: Map
     <Sheet strip={['Rejected', `${options.rejected.length} unacceptable`]}>
       <div className="grid gap-2 px-3.5 py-3">
         <p className="m-0 text-meta text-ink-2">
-          These partitions sit on the plain cost frontier or were proposed by the LLM, but they break a quantum rule, so they are not offered.
+          These partitions sit on the plain cost frontier or were proposed by the LLM, but they break a quantum rule, so every acceptable
+          one ranks before them. A count option can still show one, marked unacceptable, when no acceptable partition with its number of
+          quanta was found.
         </p>
         {options.rejected.map((o) => (
           <div key={o.id} className="border-l-2 border-bad pl-2">

@@ -34,7 +34,7 @@ const readJson = (path: string): any => JSON.parse(readFileSync(new URL(`cases/$
 const ISO: Record<string, ISO25010> = {
   performance: 'Performance efficiency', scalability: 'Flexibility', availability: 'Reliability', reliability: 'Reliability',
   security: 'Security', privacy: 'Security', data_integrity: 'Reliability', auditability: 'Security', modifiability: 'Maintainability',
-  interoperability: 'Compatibility', deployment: 'Flexibility',
+  testability: 'Maintainability', simplicity: 'Maintainability', interoperability: 'Compatibility', deployment: 'Flexibility',
 };
 
 function clinicContext(): QuantumContext {

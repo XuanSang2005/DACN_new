@@ -16,7 +16,7 @@ import { normalizeCountAnswer, normalizePartitionCandidate, normalizeProblem, qu
 import { type Json, fixture, studioProfiles, toPrefs, toProblem, toSignals } from './parity-fixtures.js';
 import { buildCountMessages, buildPartitionMessages, buildSurfacesMessages, FOCI } from './prompt.js';
 import { RULES } from './rules.js';
-import { acceptableAnchors, analyze, bestByCount, closure, combine, conflictWitnesses, optimalOptions, partitionIssues, tiedWithLeader, topOptions } from './solver.js';
+import { acceptableAnchors, analyze, bestByCount, closure, combine, conflictWitnesses, labelFindings, labelGroups, labelSensitivity, optimalOptions, partitionIssues, tiedWithLeader, topOptions } from './solver.js';
 import { PARTITION_FOCI, proposeCounts, proposePartitions, proposeSurfaces } from './step.js';
 
 // Parity with Quantum Studio (knowledge/quantum/parity/*.json, produced by Studio's own code at
@@ -361,6 +361,55 @@ describe('timing', () => {
     expect(a.search.backend).toBe('EXHAUSTIVE_BLOCKS');
     expect(ms).toBeLessThan(5_000);
     console.log(`B11 exact over blocks: ${ms.toFixed(0)} ms (Studio enumeration 5.246 s)`);
+  });
+});
+
+describe('spread and mix compare characteristics, not labels (ADR 0019; Studio compares whole labels)', () => {
+  const edge = (id: string, source: string, target: string, mode: 'SYNC' | 'ASYNC' | 'UNKNOWN') => ({ id, source, target, mode, weight: 1, localTransaction: false, basis: '' });
+  /** Three needs on Security and one on Reliability: two characteristics. */
+  const problem: QuantumProblem = {
+    components: ['A', 'B', 'C'].map((id) => ({ id, name: id })), edges: [], stores: [], keepApart: [],
+    labels: { A: ['Security · CH1', 'Security · CH2'], B: ['Security · CH3'], C: ['Reliability · CH4'] },
+  };
+  const vector = (groups: string[][]) => vectorOf(costDrivers(problem, groups));
+
+  it('two needs of one characteristic are no mix, and one characteristic on two quanta is spread once', () => {
+    expect(vector([['A'], ['B'], ['C']])).toEqual([0, 0, 0, 1, 0]); // was: spread 0, mix 1
+    expect(vector([['A', 'B'], ['C']])).toEqual([0, 0, 0, 0, 0]); // was: mix 2
+    expect(vector([['A', 'B', 'C']])).toEqual([0, 0, 0, 0, 1]); // was: mix 3
+    // The drivers still name the needs behind it.
+    expect(costDrivers(problem, [['A'], ['B', 'C']])).toEqual([
+      { axis: 3, subject: 'Security · CH1, Security · CH2, Security · CH3', components: ['A', 'B'], quanta: [1, 2], units: 1 },
+      { axis: 4, subject: 'Reliability · CH4, Security · CH3', components: ['B', 'C'], quanta: [2], units: 1 },
+    ]);
+  });
+
+  it('the leader joins components that carry one characteristic through different needs', () => {
+    // As cmp-opus55-biking2-r2, where two needs of Security counted as a mix and made a third quantum.
+    const result = optimalOptions(problem, analyze(problem), DEFAULT_PREFERENCES, 'SYNC_FIRST');
+    expect(result.top[0]!.groups).toEqual([['A', 'B'], ['C']]);
+    expect(result.top[0]!.score).toBe(0);
+  });
+
+  it('the incremental vector of the engine is the one of the whole partition, on every partition of random problems', () => {
+    let seed = 20_261_228;
+    const upTo = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    const traits = ['Security', 'Reliability', 'Flexibility'];
+    let several = 0;
+    for (let round = 0; round < 40; round++) {
+      const components = Array.from({ length: 3 + upTo(3) }, (_, i) => ({ id: `C${i}`, name: `N${i}` }));
+      const any = () => components[upTo(components.length)]!.id;
+      const labels = Object.fromEntries(components.map((c) => [c.id, traits.flatMap((t) => Array.from({ length: upTo(3) }, (_, i) => `${t} · CH${i}`))]));
+      const edges = Array.from({ length: upTo(4) }, (_, i) => edge(`E${i}`, any(), any(), (['SYNC', 'ASYNC', 'UNKNOWN'] as const)[upTo(3)]!)).filter((e) => e.source !== e.target);
+      const p: QuantumProblem = { components, edges, stores: [{ id: 'S', name: 'S', members: [...new Set([any(), any()])], policy: 'SPLITTABLE', weight: 1, basis: '' }], keepApart: [], labels };
+      const ids = components.map((c) => c.id);
+      const engine = new Engine(p, ids.map((id) => [id]), []);
+      for (const c of analyze(p).feasible) {
+        expect(engine.evaluate(ids.map((id) => c.groups.findIndex((g) => g.includes(id)))), JSON.stringify([p, c.groups])).toEqual(c.vector);
+      }
+      several += Number(Object.values(labels).some((l) => l.length > new Set(l.map((x) => x.split(' · ')[0])).size));
+    }
+    expect(several).toBeGreaterThan(20);
   });
 });
 
@@ -1132,5 +1181,204 @@ describe('the revised ranking: leader ties, kept LLM partitions and what it is p
     const bounded = optimalOptions(big, analyze(big, prefs, 'SYNC_FIRST', { exactBlockLimit: 8, budget: { nodes: 20_000, ms: 1_000 } }), prefs, 'SYNC_FIRST');
     expect(bounded.scope).toBe('ALL');
     expect(bounded.top[0]).toMatchObject({ acceptability: { tax: 0, taxedScore: prefs.characteristics } });
+  });
+});
+
+describe('which labels the count of the leader rests on (labelSensitivity, ADR 0017)', () => {
+  const prefs = DEFAULT_PREFERENCES;
+  const edge = (id: string, source: string, target: string, mode: 'SYNC' | 'ASYNC' | 'UNKNOWN') => ({ id, source, target, mode, weight: 1, localTransaction: false, basis: '' });
+  const named = (names: string[]) => names.map((name, i) => ({ id: `C${i + 1}`, name }));
+  const rank = (p: QuantumProblem, ranking: Ranking = 'SYNC_FIRST') => optimalOptions(p, analyze(p, prefs, ranking), prefs, ranking);
+  const sensitivity = (p: QuantumProblem, ranking: Ranking = 'SYNC_FIRST') => labelSensitivity(p, rank(p, ranking), prefs, ranking);
+
+  // Two stored biking2 rounds without their stores (one component uses each, so they cost nothing).
+  /** cmp-sonnet56-biking2-r2: Security everywhere, Performance efficiency on Location Tracking only. */
+  const tracking: QuantumProblem = {
+    components: named(['Bicycle Mileage', 'Track Library', 'Activity Gallery', 'Location Tracking']),
+    edges: [edge('REL4', 'C3', 'C2', 'UNKNOWN')], stores: [], keepApart: [],
+    labels: {
+      C1: ['Security · CH10', 'Security · CH11'], C2: ['Security · CH10', 'Security · CH11'], C3: ['Security · CH10', 'Security · CH11'],
+      C4: ['Security · CH10', 'Security · CH11', 'Performance efficiency · CH12'],
+    },
+  };
+  /** cmp-opus55-biking2-r1: Compatibility and Security everywhere, Reliability on Activity Gallery only; no dependency. */
+  const gallery: QuantumProblem = {
+    components: named(['Bicycle and Mileage Management', 'Track Library', 'Activity Gallery', 'Live Location Tracking']),
+    edges: [], stores: [], keepApart: [],
+    labels: {
+      C1: ['Compatibility · CH5', 'Security · CH6'], C2: ['Compatibility · CH5', 'Security · CH6'],
+      C3: ['Compatibility · CH5', 'Security · CH6', 'Reliability · CH7'], C4: ['Compatibility · CH5', 'Security · CH6'],
+    },
+  };
+
+  it('names the one label that makes the split', () => {
+    expect(rank(tracking).top[0]!.groups).toEqual([['C1', 'C2', 'C3'], ['C4']]);
+    expect(sensitivity(tracking)).toEqual({
+      checked: 5, changes: [{ componentId: 'C4', characteristic: 'Performance efficiency', labelIds: ['CH12'], k: 1 }],
+    });
+  });
+
+  it('also names the labels that hold the count down, after those that make it (lowest count first)', () => {
+    expect(rank(gallery).top[0]!.groups).toEqual([['C1', 'C2', 'C4'], ['C3']]);
+    const { checked, changes } = sensitivity(gallery)!;
+    expect(checked).toBe(9);
+    expect(changes[0]).toEqual({ componentId: 'C3', characteristic: 'Reliability', labelIds: ['CH7'], k: 1 });
+    // Without one of the shared labels a component no longer has the set of its quantum.
+    expect(changes.slice(1).map((c) => [c.componentId, c.characteristic, c.k])).toEqual([
+      ['C1', 'Compatibility', 3], ['C1', 'Security', 3], ['C2', 'Compatibility', 3], ['C2', 'Security', 3], ['C4', 'Compatibility', 3], ['C4', 'Security', 3],
+    ]);
+  });
+
+  it('has no change when no single label matters: the sets still differ without any one of them', () => {
+    const apart: QuantumProblem = {
+      components: named(['Orders', 'Reports']), edges: [], stores: [], keepApart: [],
+      labels: { C1: ['Security · CH1', 'Reliability · CH2'], C2: ['Performance efficiency · CH3', 'Flexibility · CH4'] },
+    };
+    expect(rank(apart).top[0]!.groups).toHaveLength(2);
+    expect(sensitivity(apart)).toEqual({ checked: 4, changes: [] });
+  });
+
+  it('one SYNC cluster is one quantum whatever its labels say', () => {
+    const joined = { ...gallery, edges: [edge('E1', 'C1', 'C2', 'SYNC'), edge('E2', 'C2', 'C3', 'SYNC'), edge('E3', 'C3', 'C4', 'SYNC')] };
+    expect(rank(joined).top[0]!.groups).toHaveLength(1);
+    expect(sensitivity(joined)).toEqual({ checked: 9, changes: [] });
+  });
+
+  it('takes every label of one characteristic off a component at once and counts them as one pair', () => {
+    const twice: QuantumProblem = {
+      components: named(['Orders', 'Reports']), edges: [], stores: [], keepApart: [],
+      labels: { C1: ['Security · CH1', 'Security · CH2'], C2: ['Reliability · CH3'] },
+    };
+    expect(sensitivity(twice)).toEqual({
+      checked: 2,
+      changes: [
+        { componentId: 'C1', characteristic: 'Security', labelIds: ['CH1', 'CH2'], k: 1 },
+        { componentId: 'C2', characteristic: 'Reliability', labelIds: ['CH3'], k: 1 },
+      ],
+    });
+    // A label without an id (typed by hand in Studio) is named by its text.
+    expect(sensitivity({ ...twice, labels: { C1: ['fast'], C2: ['safe'] } })!.changes.map((c) => c.labelIds)).toEqual([['fast'], ['safe']]);
+  });
+
+  /** The definition word for word: take the labels off one pair at a time, analyse and rank again as the pipeline does. */
+  const again = (p: QuantumProblem, ranking: Ranking) => {
+    const count = (x: QuantumProblem) => rank(x, ranking).top[0]?.groups.length;
+    const trait = (label: string) => label.split(' · ')[0]!;
+    const pairs = p.components.flatMap((c) => [...new Set((p.labels[c.id] ?? []).map(trait))].map((t) => [c.id, t] as const));
+    const counts = pairs.map(([id, t]) => [id, t, count({ ...p, labels: { ...p.labels, [id]: p.labels[id]!.filter((l) => trait(l) !== t) } })] as const);
+    return { checked: pairs.length, changes: counts.filter(([, , k]) => k !== count(p)).map((row) => row.join('/')).sort() };
+  };
+  const shape = (p: QuantumProblem, ranking: Ranking) => {
+    const result = sensitivity(p, ranking);
+    return result && { checked: result.checked, changes: result.changes.map((c) => [c.componentId, c.characteristic, c.k].join('/')).sort() };
+  };
+
+  it('gives the same answer as analysing and ranking again without the label', () => {
+    let seed = 20_261_227;
+    const upTo = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    const seen = { changed: 0, unchanged: 0, nothingAcceptable: 0 };
+    for (let round = 0; round < 150; round++) {
+      const components = named(Array.from({ length: 2 + upTo(4) }, (_, i) => `N${i}`));
+      const any = () => components[upTo(components.length)]!.id;
+      const pair = () => { const a = any(); const b = any(); return a === b ? [] : [[a, b] as const]; };
+      const problem: QuantumProblem = {
+        components,
+        edges: Array.from({ length: upTo(5) }, pair).flat().map(([a, b], i) => edge(`E${i}`, a, b, (['SYNC', 'SYNC', 'ASYNC', 'UNKNOWN'] as const)[upTo(4)]!)),
+        stores: Array.from({ length: upTo(3) }, pair).flat().map((members, i) => ({ id: `S${i}`, name: `S${i}`, members: [...members], policy: upTo(3) ? 'SPLITTABLE' as const : 'KEEP_SHARED' as const, weight: 1, basis: '' })),
+        keepApart: (upTo(3) ? pair() : []).map(([left, right]) => ({ left, right, basis: '' })),
+        labels: Object.fromEntries(components.map((c) => [c.id, ['Security', 'Reliability', 'Flexibility'].flatMap((t) => [[], [`${t} · CH1`], [`${t} · CH1`, `${t} · CH2`]][upTo(3)]!)])),
+      };
+      const ranking = RANKINGS[round % 3]!;
+      const full = rank(problem, ranking);
+      if (!full.top.length) continue; // infeasible: null, tested below
+      const expected = again(problem, ranking);
+      expect(shape(problem, ranking), JSON.stringify(problem)).toEqual(expected);
+      seen[expected.changes.length ? 'changed' : 'unchanged']++;
+      if (!full.acceptableCount) seen.nothingAcceptable++;
+    }
+    // The sample holds every kind of problem: a KEEP_APART pair inside a SYNC cluster leaves nothing acceptable.
+    expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(5);
+  });
+
+  // Ten components in four SYNC clusters, two of them kept apart: U {Security}, V {Performance efficiency} and two chains.
+  const chains: QuantumProblem = {
+    components: ['U', 'V', 'W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8'].map((id) => ({ id, name: id })),
+    edges: [
+      edge('E1', 'W1', 'W3', 'SYNC'), edge('E2', 'W3', 'W4', 'SYNC'), edge('E3', 'W4', 'W5', 'SYNC'),
+      edge('E4', 'W2', 'W6', 'SYNC'), edge('E5', 'W6', 'W7', 'SYNC'), edge('E6', 'W7', 'W8', 'SYNC'),
+    ],
+    stores: [], keepApart: [{ left: 'W1', right: 'W2', basis: 'regulation' }],
+    labels: { U: ['Security · CH1'], V: ['Performance efficiency · CH2'], W1: ['Reliability · CH3'], W6: ['Security · CH1'] },
+  };
+
+  it('above 8 components it answers for every partition of the SYNC clusters, and an LLM partition that joins cannot change the count', () => {
+    expect(rank(chains)).toMatchObject({ scope: 'ALL' });
+    expect(shape(chains, 'SYNC_FIRST')).toEqual(again(chains, 'SYNC_FIRST'));
+    expect(sensitivity(chains)!.changes.length).toBeGreaterThan(0);
+    const k = rank(chains).top[0]!.groups.length;
+    const rules = hardConstraints(chains);
+    const proposals = enumerateUnits(chains, syncClusters(chains), [['W1', 'W2']], prefs).filter((c) => isFeasible(rules, c.groups));
+    for (const { groups } of proposals) {
+      const { analysis, origins } = combine(chains, prefs, 'SYNC_FIRST', analyze(chains), [{ id: 'LLM-01', groups, title: 't', rationale: 'r', tradeoff: 'x' }]);
+      expect(optimalOptions(chains, analysis, prefs, 'SYNC_FIRST', {}, origins).top[0]!.groups).toHaveLength(k);
+    }
+  });
+
+  it('is null when there is no leader, or the leader is only the best found: an LLM partition may still change that count', () => {
+    const infeasible = { ...tracking, keepApart: [{ left: 'C1', right: 'C2', basis: '' }], stores: [{ id: 'S1', name: 's', members: ['C1', 'C2'], policy: 'KEEP_SHARED' as const, weight: 1, basis: '' }] };
+    expect(sensitivity(infeasible)).toBeNull();
+    // Ten components without SYNC are ten clusters: too many to rank every partition (FOUND_POOL). The search drops the
+    // partitions that keep U and V together, so the leader leaves the other eight alone until the LLM proposes to join them.
+    const loose: QuantumProblem = {
+      ...chains, edges: [edge('E1', 'U', 'V', 'UNKNOWN'), edge('E2', 'W1', 'W2', 'ASYNC')], keepApart: [], labels: { U: chains.labels.U!, V: chains.labels.V! },
+    };
+    expect(rank(loose).scope).toBe('FOUND_POOL');
+    expect(rank(loose).top[0]!.groups).toHaveLength(9);
+    expect(sensitivity(loose)).toBeNull();
+    const groups = [loose.components.map((c) => c.id).filter((id) => id !== 'W2'), ['W2']];
+    const { analysis, origins } = combine(loose, prefs, 'SYNC_FIRST', analyze(loose), [{ id: 'LLM-01', groups, title: 't', rationale: 'r', tradeoff: 'x' }]);
+    expect(optimalOptions(loose, analysis, prefs, 'SYNC_FIRST', {}, origins).top[0]!.groups).toHaveLength(2);
+  });
+
+  it('stays cheap at its limit: 12 components in 8 SYNC clusters, 36 pairs', () => {
+    const traits = ['Security', 'Reliability', 'Flexibility', 'Compatibility', 'Maintainability'];
+    const wide: QuantumProblem = {
+      components: named(Array.from({ length: 12 }, (_, i) => `N${i}`)),
+      edges: [9, 10, 11, 12].map((n) => edge(`E${n}`, `C${n}`, `C${n - 8}`, 'SYNC')), stores: [], keepApart: [],
+      labels: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`C${i + 1}`, [0, 1, 2].map((d) => `${traits[(i + d) % 5]} · CH${d}`)])),
+    };
+    const full = rank(wide);
+    const started = performance.now();
+    const result = labelSensitivity(wide, full, prefs, 'SYNC_FIRST');
+    const ms = performance.now() - started;
+    expect(result!.checked).toBe(36);
+    expect(ms).toBeLessThan(2_000);
+    console.log(`label sensitivity, 8 SYNC clusters and 36 pairs: ${ms.toFixed(0)} ms`);
+  });
+
+  it('joins the changes that say the same into one warning: a need on the whole system is a label on every component', () => {
+    const on = (characteristic: string, labelId: string, k: number, ...ids: string[]) => ids.map((componentId) => ({ componentId, characteristic, labelIds: [labelId], k }));
+    const changes = [...on('Performance efficiency', 'CH12', 1, 'C4'), ...on('Flexibility', 'CH2', 3, 'C1', 'C4'), ...on('Maintainability', 'CH5', 3, 'C1', 'C4'), ...on('Security', 'CH6', 3, 'C1', 'C2')];
+    const name = (id: string) => tracking.components.find((c) => c.id === id)!.name;
+    expect(labelGroups(changes).map((g) => [g.k, g.characteristics.map((c) => c.name), g.componentIds])).toEqual([
+      [1, ['Performance efficiency'], ['C4']], [3, ['Flexibility', 'Maintainability'], ['C1', 'C4']], [3, ['Security'], ['C1', 'C2']],
+    ]);
+    const [, both, one] = labelFindings(tracking, 2, { checked: 12, changes });
+    expect(both).toEqual({
+      ruleId: 'STEP11-COUNT-RESTS-ON-LABEL', severity: 'warning', path: '/labels/C1',
+      message: `The number of quanta rests on the labels Flexibility (CH2), Maintainability (CH5) of ${name('C1')}, ${name('C4')}: without any one of them on any one of these components the leading partition has 3 quanta instead of 2.`,
+    });
+    expect(one!.message).toBe(`The number of quanta rests on the label Security (CH6) of ${name('C1')}, ${name('C2')}: without it on any one of these components the leading partition has 3 quanta instead of 2.`);
+  });
+
+  it('reports what the count rests on, with the names and both counts', () => {
+    expect(labelFindings(tracking, 2, sensitivity(tracking))).toEqual([{
+      ruleId: 'STEP11-COUNT-RESTS-ON-LABEL', severity: 'warning', path: '/labels/C4', recordId: 'C4',
+      message: 'The number of quanta rests on the label Performance efficiency (CH12) of Location Tracking: without it the leading partition has 1 quantum instead of 2.',
+    }]);
+    expect(labelFindings(gallery, 2, sensitivity(gallery)).map((f) => f.message).at(-1)).toBe(
+      'The number of quanta rests on the labels Compatibility (CH5), Security (CH6) of Bicycle and Mileage Management, Track Library, Live Location Tracking: without any one of them on any one of these components the leading partition has 3 quanta instead of 2.');
+    expect(labelFindings(gallery, 2, { checked: 9, changes: [] })).toEqual([]);
+    expect(labelFindings(gallery, 2, null)).toEqual([]);
   });
 });

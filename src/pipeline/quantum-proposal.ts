@@ -12,7 +12,7 @@ import {
 // Stage 4.5 (ADR 0006 points 2–3): the proposal a round starts from, built by code from the accepted
 // revision, and the reviewer's round review applied to it. The result of a review is again a proposal
 // (the next round's prefill) and the QuantumProblem the solver sees. Nothing is invented: what cannot be
-// placed is left out and named in `notes`.
+// placed is left out and named in `notes`; a label suggested beyond the operations of its need says why (ADR 0019).
 
 /** The request cannot be carried out in the run's present state (HTTP 409). */
 export class QuantumRefused extends Error {}
@@ -30,6 +30,8 @@ export const ISO_OF_QUALITY: Record<string, ISO25010 | null> = {
   data_integrity: 'Security',
   auditability: 'Security',
   modifiability: 'Maintainability',
+  testability: 'Maintainability',
+  simplicity: 'Maintainability',
   interoperability: 'Compatibility',
   deployment: 'Flexibility',
   other: null,
@@ -75,10 +77,12 @@ export interface ProposalLabel {
   name: string;
   /** ISO/IEC 25010 characteristic; null when the table has none and the reviewer has not picked one. */
   iso: ISO25010 | null;
-  /** Internal components the label is put on. */
+  /** Internal components the label is put on (`placeNeeds`). */
   componentIds: string[];
   /** Applied in this round; deferred otherwise. */
   apply: boolean;
+  /** Why it is suggested on a component that holds no operation of the need; null when it is not. Absent in rounds recorded before ADR 0019. */
+  note?: string | null;
 }
 
 /** The prefill of a round: round 1 from DACN, round r > 1 from round r − 1's review. */
@@ -97,6 +101,67 @@ export interface QuantumProposal {
   notes: string[];
 }
 
+const isExternal = (c: Record<string, any>): boolean => c.kind === 'external_system';
+const component = (c: Record<string, any>): QuantumComponent => ({ id: String(c.id), name: String(c.name ?? c.id) });
+
+/** Requirement id → the internal components step 4 maps it, or one of its acceptance criteria, to. */
+function mappedTo(mapping: Record<string, any>, internal: readonly QuantumComponent[]): Map<string, Set<string>> {
+  const ids = new Set(internal.map((c) => c.id));
+  const out = new Map<string, Set<string>>();
+  for (const m of list(mapping.mappings)) {
+    const id = object(m.target).requirementId;
+    if (typeof id !== 'string') continue;
+    const on = out.get(id) ?? new Set<string>();
+    for (const c of strings(m.componentIds)) if (ids.has(c)) on.add(c);
+    out.set(id, on);
+  }
+  return out;
+}
+
+const SYSTEM_WIDE = 'Step 6 names no operation for this need: it concerns the system as a whole, so it is suggested on every component.';
+/** Why components without operations carry a need: one sentence per set of requirements step 4 maps to them. */
+function takenFrom(taking: readonly { name: string; from: string[] }[]): string | null {
+  const byFrom = new Map<string, string[]>();
+  for (const { name, from } of taking) byFrom.set(from.join(', '), [...byFrom.get(from.join(', ')) ?? [], name]);
+  return [...byFrom].map(([from, names]) => (names.length > 1
+    ? `${names.join(', ')} hold no operation, so they take this need from ${from}, which step 4 maps to them.`
+    : `${names[0]} holds no operation, so it takes this need from ${from}, which step 4 maps to it.`)).join(' ') || null;
+}
+
+/** A step 6 need, the internal components it applies to in this stage (in component order), and the label's `note`. */
+interface PlacedNeed { need: Record<string, any>; componentIds: string[]; note: string | null }
+
+/**
+ * Where each step 6 need applies (ADR 0019). It reaches the components that hold its operations; every component when it
+ * names no operation, which is how step 6 says that it concerns the system as a whole; and, since nothing else can reach
+ * a component that holds no operation, such a component when step 4 maps to it a non-functional requirement or a
+ * constraint the need comes from.
+ */
+function placeNeeds(
+  characteristics: Record<string, any>, internal: readonly QuantumComponent[], components: readonly Record<string, any>[], mapped: Map<string, Set<string>>, input: SystemInput,
+): PlacedNeed[] {
+  const holding = new Set(operationHolders(components).values());
+  const idle = internal.filter((c) => !holding.has(c.id));
+  const stated = new Set([...input.non_functional_requirements, ...input.constraints].map((r) => r.id));
+  return list(characteristics.characteristics).map((need) => {
+    if (Array.isArray(need.operationIds) && !need.operationIds.length) return { need, componentIds: internal.map((c) => c.id), note: SYSTEM_WIDE };
+    const sources = strings(need.sourceRequirementIds).filter((id) => stated.has(id));
+    const taking = idle.map((c) => ({ ...c, from: sources.filter((id) => mapped.get(id)?.has(c.id)) })).filter((c) => c.from.length);
+    const on = new Set([...strings(need.componentIds), ...taking.map((c) => c.id)]);
+    return { need, componentIds: internal.map((c) => c.id).filter((id) => on.has(id)), note: takenFrom(taking) };
+  });
+}
+
+/** Step 6's output of the revision with each need on the components this stage puts it on, for the ranking next to the labels. */
+export async function placedCharacteristics(run: RunHandle, revision: number, input: SystemInput): Promise<{ characteristics: Record<string, any>[] }> {
+  const [model, components, mapping, characteristics] = await Promise.all([
+    run.json('model.json'), revisionComponents(run, revision), revisionMapping(run, revision), revisionCharacteristics(run, revision),
+  ]);
+  const internal = list(object(model).components).filter((c) => !isExternal(c)).map(component);
+  const needs = placeNeeds(characteristics, internal, components, mappedTo(mapping, internal), input);
+  return { characteristics: needs.map(({ need, componentIds }) => ({ ...need, componentIds })) };
+}
+
 /** The proposal of the revision's first round, from the run's artefacts. Throws QuantumRefused when a needed artefact is missing. */
 export async function buildProposal(run: RunHandle, revision: number): Promise<QuantumProposal> {
   const model = object(await run.json('model.json'));
@@ -109,9 +174,8 @@ export async function buildProposal(run: RunHandle, revision: number): Promise<Q
   if (!workflows) throw new QuantumRefused('The run has no step 2 output; finish the DACN pipeline first.');
   const notes: string[] = [];
 
-  const all = list(model.components).map((c) => ({ id: String(c.id), name: String(c.name ?? c.id), external: c.kind === 'external_system' }));
-  const internal = all.filter((c) => !c.external).map(({ id, name }) => ({ id, name }));
-  const externalSystems = all.filter((c) => c.external).map(({ id, name }) => ({ id, name }));
+  const internal = list(model.components).filter((c) => !isExternal(c)).map(component);
+  const externalSystems = list(model.components).filter(isExternal).map(component);
   if (!internal.length) throw new QuantumRefused(`Revision ${revision} has no internal component to group into quanta.`);
   const isInternal = new Set(internal.map((c) => c.id));
 
@@ -150,24 +214,18 @@ export async function buildProposal(run: RunHandle, revision: number): Promise<Q
     }];
   });
 
-  const labels: ProposalLabel[] = list(characteristics.characteristics).filter((c) => c.architectural === true).map((c) => {
-    const iso = ISO_OF_QUALITY[c.quality] ?? null;
-    const componentIds = strings(c.componentIds).filter((id) => isInternal.has(id));
-    if (!componentIds.length) notes.push(`Characteristic ${c.id} is on no internal component; its label applies nowhere until the reviewer places it.`);
-    return { characteristicId: String(c.id), quality: String(c.quality), name: String(c.name ?? c.id), iso, componentIds, apply: iso !== null && componentIds.length > 0 };
-  });
-
-  const byRequirement = new Map<string, Set<string>>();
-  for (const m of list(mapping.mappings)) {
-    const id = object(m.target).requirementId;
-    if (typeof id !== 'string') continue;
-    const set = byRequirement.get(id) ?? new Set<string>();
-    for (const c of strings(m.componentIds)) if (isInternal.has(c)) set.add(c);
-    byRequirement.set(id, set);
-  }
   const input = parsed.data;
+  const byRequirement = mappedTo(mapping, internal);
+  const labels: ProposalLabel[] = placeNeeds(characteristics, internal, components, byRequirement, input).filter(({ need }) => need.architectural === true)
+    .map(({ need, componentIds, note }) => {
+      const iso = ISO_OF_QUALITY[need.quality] ?? null;
+      if (!componentIds.length) notes.push(`Characteristic ${need.id} is on no internal component; its label applies nowhere until the reviewer places it.`);
+      return { characteristicId: String(need.id), quality: String(need.quality), name: String(need.name ?? need.id), iso, componentIds, apply: iso !== null && componentIds.length > 0, note };
+    });
+
+  const systemWide = new Set(list(mapping.mappings).filter((m) => m.status === 'system_wide').map((m) => object(m.target).requirementId));
   const requirement = (kind: QuantumRequirement['kind']) => (r: { id: string; text: string }): QuantumRequirement =>
-    ({ id: r.id, kind, text: r.text, componentIds: [...(byRequirement.get(r.id) ?? [])].sort() });
+    ({ id: r.id, kind, text: r.text, componentIds: [...(byRequirement.get(r.id) ?? [])].sort(), ...(systemWide.has(r.id) ? { systemWide: true } : {}) });
   const requirements = [
     ...input.functional_requirements.map(requirement('FR')),
     ...input.non_functional_requirements.map(requirement('NFR')),
@@ -252,6 +310,10 @@ const edgeBasis = (e: ProposalEdge): string =>
 /** The label a characteristic puts on its components (ADR 0006 point 2). */
 export const labelText = (iso: string, characteristicId: string): string => `${iso} · ${characteristicId}`;
 
+/** The reason for the policy of a store. An unknown one names the assumed answer that would keep it shared, which is no reason to split it. */
+const storeBasis = ({ policyReason, dacnPolicy, keepShared }: ProposalStore): string =>
+  (policyReason === null ? '' : dacnPolicy === 'unknown' && !keepShared ? `not known whether it must stay shared: ${policyReason}` : policyReason);
+
 /** The QuantumProblem of a reviewed round (before normalizeProblem). */
 export function problemOf(state: QuantumProposal): QuantumProblemInput {
   const labels: Record<string, string[]> = {};
@@ -263,7 +325,7 @@ export function problemOf(state: QuantumProposal): QuantumProblemInput {
     components: state.components,
     edges: state.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, mode: e.mode, weight: 1, localTransaction: false, basis: edgeBasis(e) })),
     stores: state.stores.map((s) => ({
-      id: s.id, name: s.name, members: s.members, policy: s.keepShared ? 'KEEP_SHARED' : 'SPLITTABLE', weight: 1, basis: s.policyReason ?? '',
+      id: s.id, name: s.name, members: s.members, policy: s.keepShared ? 'KEEP_SHARED' : 'SPLITTABLE', weight: 1, basis: storeBasis(s),
     })),
     keepApart: state.keepApart,
     labels,

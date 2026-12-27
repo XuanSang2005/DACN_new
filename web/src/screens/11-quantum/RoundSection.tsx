@@ -27,7 +27,7 @@ export function RoundSection({ step, proposal, ranking, draft, changed, names, r
   if (step === 'ranking') {
     return (
       <>
-        <CharacteristicRanking ranking={ranking} names={names} />
+        <CharacteristicRanking ranking={ranking} components={proposal.components} names={names} />
         <RequirementsList requirements={proposal.requirements} names={names} />
       </>
     );

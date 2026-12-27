@@ -91,7 +91,7 @@ const TEMPLATES: [RegExp, (...m: string[]) => string][] = [
   [/^k=1 nhưng các component có bộ đặc tính khác nhau \((.*)\); S69-DIFFERING: xem phương án nhiều quantum hơn\.$/,
     (_, sets) => `k=1 but the components have different characteristic sets (${sets.replaceAll(': không có', ': none')}); S69-DIFFERING: consider an option with more quanta.`],
   [/^Tiêu chí cần căn cứ từ input nhưng không trích ID nào: (.*)\.$/, (_, ids) => `Criteria that need evidence from the input cite no id: ${ids}.`],
-  [/^Rẻ nhất theo hàm chi phí trong ba phương án\.(.*)$/, (_, rest) => `Cheapest by the cost function among the three options.${translate(rest)}`],
+  [/^Rẻ nhất theo hàm chi phí trong ba phương án\.(.*)$/, (_, rest) => `Cheapest of the options by score + tax.${translate(rest)}`],
   [/^So với A: (.*?)\.( Không qua.*)?$/, (_, list, rest) => `Compared with A: ${deltas(list)}.${rest ? translate(rest) : ''}`],
   [/^Cùng chi phí với A; chỉ khác số quantum \(S40, S19\)\.(.*)$/, (_, rest) => `Same cost as A; only the number of quanta differs (S40, S19).${translate(rest)}`],
   [/^ Không qua guard số quantum: phải cắt lời gọi SYNC\/UNKNOWN \(S69, S75\)\.$/, () => ' Does not pass the quantum-count guard: it cuts a SYNC/UNKNOWN call (S69, S75).'],

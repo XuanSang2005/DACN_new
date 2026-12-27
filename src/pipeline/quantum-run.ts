@@ -1,23 +1,26 @@
 import { mkdirSync } from 'node:fs';
 import type { Finding } from '../contracts/finding.js';
 import {
-  type Analysis, type ConflictWitness, type CountOption, type CountRecord, DEFAULT_PREFERENCES, type GuardResult, type OptionLabel,
-  type Origin, type QuantumProblem, type Ranking, type Recheck, type SearchStatus, type Selection, type TopOption,
+  type Analysis, type ConflictWitness, type CountOption, type CountRecord, DEFAULT_PREFERENCES, type GuardResult, type LabelSensitivity,
+  type OptionLabel, type Origin, type QuantumProblem, type Ranking, type Recheck, type SearchStatus, type Selection, type TopOption,
 } from '../steps/11-quantum/contract.js';
+import { makeCandidate } from '../steps/11-quantum/costs.js';
 import { signals, threeOptions } from '../steps/11-quantum/count.js';
 import { confirmSelection, guardFindings, problemDigest, recheck, verifyPartition } from '../steps/11-quantum/guard.js';
 import { normalizeProblem } from '../steps/11-quantum/normalize.js';
 import { RULES } from '../steps/11-quantum/rules.js';
-import { analyze, combine, describeConflict, optimalOptions, type OptimalOptions } from '../steps/11-quantum/solver.js';
+import {
+  analyze, combine, describeConflict, labelFindings, labelSensitivity, optimalOptions, type OptimalOptions, revisedBestByCount,
+} from '../steps/11-quantum/solver.js';
 import { proposeCounts, proposePartitions, proposeSurfaces, type QuantumContext, type SurfacesRecord } from '../steps/11-quantum/step.js';
 import type { RunHandle } from '../store/run-store.js';
 import { Scratch } from '../store/scratch.js';
 import {
-  applyReview, buildProposal, problemOf, QuantumBadRequest, QuantumRefused, type QuantumProposal, RoundReview,
+  applyReview, buildProposal, placedCharacteristics, problemOf, QuantumBadRequest, QuantumRefused, type QuantumProposal, RoundReview,
 } from './quantum-proposal.js';
 import { rankCharacteristics, type RankedCharacteristic, rankingRecords } from './characteristic-ranking.js';
 import { SystemInput } from '../contracts/input.js';
-import { currentRevision, isAccepted, list, revisionCharacteristics, revisionComponents } from './revision-artefacts.js';
+import { currentRevision, isAccepted, list, revisionComponents } from './revision-artefacts.js';
 
 // Stage 4.5 on a run (ADR 0006): rounds of review → problem → solver, the two optional LLM calls
 // (partitions, quantum count), the guard on the reviewer's partition, the confirmed selection and its
@@ -46,7 +49,8 @@ const DEFAULT_DEPS: QuantumDeps = { proposePartitions, proposeCounts, proposeSur
 export interface LlmRunOptions { useCache?: boolean; deps?: Partial<QuantumDeps> }
 
 interface RoundEntry { round: number; startedAt: string; feedback: string | null }
-interface ReviewFile { review: RoundReview; state: QuantumProposal; recordedAt: string }
+/** `ranking`: the characteristics as they ranked then, so that a recorded round shows what its reviewer saw; absent in rounds recorded before 2026-12-27. */
+interface ReviewFile { review: RoundReview; state: QuantumProposal; recordedAt: string; ranking?: RankedCharacteristic[] }
 interface ProblemFile { problem: QuantumProblem; digest: string; findings: Finding[] }
 export interface Leader { id: string; k: number; groups: string[][]; groupNames: string[][]; score: number; origin: TopOption['origin'] }
 /** How many candidates are acceptable, and whether that holds over every partition or only the pool the search kept (`scope` absent in older rounds). */
@@ -59,6 +63,13 @@ interface OptionsFile {
   /** Revised Pareto: unacceptable partitions Studio or the LLM offered, and how many candidates are acceptable (absent in older rounds). */
   rejected?: TopOption[];
   acceptance?: Acceptance;
+  /**
+   * Which labels the leader's count rests on (ADR 0017): of the leader the search gave when the round was recorded, never
+   * computed again (absent in older rounds). It still holds after LLM partitions join: there is a value only when every
+   * partition that can lead was ranked (scope ALL), so a newcomer can at most tie with the leader, at the same count. With
+   * FOUND_POOL a newcomer can change the count, and the value is null.
+   */
+  labelSensitivity?: LabelSensitivity | null;
   origins: Record<string, Origin>;
   partitions: { summary: ReturnType<typeof combine>['summary']; findings: Finding[]; usage: unknown[]; at: string } | null;
   count: { record: CountRecord; options: CountOption[]; leaderCount: number; findings: Finding[]; usage: unknown[]; at: string } | null;
@@ -107,6 +118,12 @@ async function prefillOf(run: RunHandle, revision: number, round: number): Promi
   const previous = await run.json<ReviewFile>(`${roundDir(revision, round - 1)}/review.json`);
   if (!previous) throw new QuantumRefused(`Round ${round - 1} has no review.`);
   return previous.state;
+}
+
+/** The characteristics of step 6 ranked from the requirements; nothing when the run has no valid input. */
+async function rankingOf(run: RunHandle, revision: number): Promise<RankedCharacteristic[]> {
+  const input = SystemInput.safeParse(await run.json('0-input/output.json'));
+  return input.success ? rankCharacteristics(input.data, rankingRecords(await placedCharacteristics(run, revision, input.data))) : [];
 }
 
 interface Current { revision: number; rounds: RoundEntry[]; round: number; files: RoundFiles }
@@ -187,16 +204,20 @@ export async function recordRound(run: RunHandle, review: RoundReview, now = new
   const state = applyReview(prefill, review);
   const { problem, findings } = normalizeProblem(problemOf(state));
   const analysis = analyze(problem, PREFS, RANKING);
-  const options: OptionsFile = { ...ranked(problem, analysis, {}), origins: {}, partitions: null, count: null };
+  const lead = ranked(problem, analysis, {});
+  const ranking = await rankingOf(run, c.revision);
+  const sensitivity = labelSensitivity(problem, { top: lead.top, scope: lead.acceptance.scope }, PREFS, RANKING);
+  const options: OptionsFile = { ...lead, labelSensitivity: sensitivity, origins: {}, partitions: null, count: null };
+  const findingsOnCount = lead.leader ? labelFindings(problem, lead.leader.k, sensitivity) : [];
   const dir = roundDir(c.revision, c.round);
   await run.write([
     ...(c.round === 1 ? [{ path: `${dirOf(c.revision)}/proposal.json`, kind: 'json' as const, value: prefill }] : []),
     ...(c.round === 1 && !c.rounds[0]!.startedAt
       ? [{ path: `${dirOf(c.revision)}/rounds.json`, kind: 'json' as const, value: { rounds: [{ round: 1, startedAt: now.toISOString(), feedback: null }] } }]
       : []),
-    { path: `${dir}/review.json`, kind: 'json', value: { review, state, recordedAt: now.toISOString() } satisfies ReviewFile },
+    { path: `${dir}/review.json`, kind: 'json', value: { review, state, recordedAt: now.toISOString(), ranking } satisfies ReviewFile },
     { path: `${dir}/problem.json`, kind: 'json', value: { problem, digest: problemDigest(problem), findings } satisfies ProblemFile },
-    { path: `${dir}/analysis.json`, kind: 'json', value: stripped(analysis) },
+    { path: `${dir}/analysis.json`, kind: 'json', value: { ...stripped(analysis), findings: [...analysis.findings, ...findingsOnCount] } satisfies Analysis },
     { path: `${dir}/options.json`, kind: 'json', value: options },
   ]);
   return quantumStatus(run, now);
@@ -240,9 +261,10 @@ export async function runCount(run: RunHandle, options: LlmRunOptions = {}, now 
   const failed = providerFailure(result.findings, !result.record?.proposals.length);
   if (failed) throw failed;
   const record = result.record ?? { proposals: [], signals: signals(c.problem) };
-  const countOptions = threeOptions(c.problem, record, PREFS, namesOf(c.problem), RANKING, leaderCount, {
-    leaderGroups: c.options.leader?.groups, alternatives: c.analysis.feasible,
-  });
+  // The candidates the leader was chosen from: the stored analysis is the search's, without the partitions only the LLM found.
+  const llmOnly = [...c.options.top, ...c.options.rejected ?? []].filter((o) => o.origin === 'LLM').map((o) => makeCandidate(c.problem, o.id, o.groups, PREFS));
+  const best = revisedBestByCount(c.problem, { feasible: [...c.analysis.feasible, ...llmOnly], feasibleCount: c.analysis.feasibleCount }, PREFS, RANKING);
+  const countOptions = threeOptions(c.problem, record, PREFS, namesOf(c.problem), RANKING, leaderCount, { leaderGroups: c.options.leader?.groups, best });
   const next: OptionsFile = {
     ...c.options, count: { record, options: countOptions, leaderCount, findings: result.findings, usage: result.usage, at: now.toISOString() },
   };
@@ -363,10 +385,11 @@ export interface RoundView {
   /**
    * Top options (solver, LLM or both), the leader, how many candidates tie with it on the five axes and the tax, and
    * every kept LLM partition by candidate id with its title and text (each is also in `top` or `rejected`).
+   * `labelSensitivity`: which labels the leader's count rests on; null when not known, and in older rounds.
    */
   options: {
     top: TopOption[]; leader: Leader | null; tiedWithLeader: number; llm: (Origin & { id: string })[];
-    rejected: TopOption[]; acceptance: Acceptance | null;
+    rejected: TopOption[]; acceptance: Acceptance | null; labelSensitivity: LabelSensitivity | null;
   } | null;
   partitions: OptionsFile['partitions'];
   /** The count record and options A/B/C. */
@@ -387,7 +410,7 @@ export interface QuantumStatus {
   currentRound: number;
   /** The prefill of the current round. */
   proposal: QuantumProposal | null;
-  /** Step 6 characteristics ranked from the requirements (most important first), with the evidence of each rank. */
+  /** Step 6 characteristics ranked from the requirements (most important first), with the evidence of each rank, as of now. */
   characteristicRanking: RankedCharacteristic[];
   rounds: RoundView[];
   selection: StoredSelection | null;
@@ -406,7 +429,7 @@ function roundView(entry: RoundEntry, files: RoundFiles): RoundView {
     } : null,
     options: files.options ? {
       top: files.options.top, leader: files.options.leader, tiedWithLeader: files.options.tiedWithLeader,
-      rejected: files.options.rejected ?? [], acceptance: files.options.acceptance ?? null,
+      rejected: files.options.rejected ?? [], acceptance: files.options.acceptance ?? null, labelSensitivity: files.options.labelSensitivity ?? null,
       llm: Object.entries(files.options.origins).filter(([, o]) => o.origin !== 'SOLVER').map(([id, o]) => ({ id, ...o })),
     } : null,
     partitions: files.options?.partitions ?? null,
@@ -435,8 +458,7 @@ export async function quantumStatus(run: RunHandle, now = new Date()): Promise<Q
     if (!(error instanceof QuantumRefused)) throw error;
     reason = error.message;
   }
-  const input = SystemInput.safeParse(await run.json('0-input/output.json'));
-  const characteristicRanking = input.success ? rankCharacteristics(input.data, rankingRecords(await revisionCharacteristics(run, revision))) : [];
+  const characteristicRanking = await rankingOf(run, revision);
   const selection = await run.json<StoredSelection>(`${dirOf(revision)}/selection.json`);
   const latest = [...files].reverse().find((f) => f.problem);
   const checked = selection && latest?.problem ? recheck(latest.problem.problem, selection, PREFS, latest.options?.count?.options ?? [], now) : null;

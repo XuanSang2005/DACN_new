@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api/client';
+import { api, problemOf } from '../api/client';
 import type { QuantumStatus } from '../api/types';
 import { useLatest } from '../ui/latest';
+import { usePolling } from '../ui/usePolling';
 import { useRun } from './context';
 
 // GET .../quantum for the run on screen. The run detail does not carry stage 4.5, but the track (4.5 and 4.6
 // stations) and the 4.5 and 4.6 screens all read it, so app/RunScreen.tsx holds it once and passes it down.
 // Fetched when the run has a model and again when its revision or reviews change; the 4.5 screen replaces
 // it with the status every action answers with. Answers that come back out of order are dropped (ui/latest.ts),
-// so a slow GET never overwrites an action's answer.
+// so a slow GET never overwrites an action's answer. One that failed is sent again until it is answered.
+
+/** How often a status that could not be loaded is asked for again. */
+export const RETRY = { everyMs: 8000, maxMs: 30_000 };
 
 export interface QuantumData {
   status: QuantumStatus | null;
@@ -18,8 +22,6 @@ export interface QuantumData {
   set: (status: QuantumStatus) => void;
   refresh: () => Promise<void>;
 }
-
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 export function useQuantumStatus(): QuantumData {
   const { caseName, run, detail } = useRun();
@@ -39,7 +41,7 @@ export function useQuantumStatus(): QuantumData {
         setLoadError(null);
       });
     } catch (cause) {
-      apply(() => setLoadError(message(cause)));
+      apply(() => setLoadError(problemOf(cause)));
     }
   }, [caseName, run, latest]);
 
@@ -50,6 +52,8 @@ export function useQuantumStatus(): QuantumData {
     });
     if (ready) void refresh();
   }, [refresh, latest, ready, revision, reviews]);
+
+  usePolling(refresh, ready && loadError !== null, RETRY);
 
   const set = useCallback((next: QuantumStatus) => latest.now(() => {
     setStatus(next);

@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { CountOption, CountProposal, GuardResult, Preferences, QuantumProblem } from './contract.js';
 import { DEFAULT_PREFERENCES } from './contract.js';
-import { acceptability } from './costs.js';
-import { characteristicFacts, countChecks, preferredOption, reconcile, signals, threeOptions, validateCountProposals } from './count.js';
+import { acceptability, axisTuple, compareNumbers, makeCandidate, rankPrefix, taxedKey } from './costs.js';
+import {
+  characteristicFacts, conflictMessages, countChecks, preferredOption, reconcile, signals, threeOptions, type ThreeOptionsExtras, validateCountProposals,
+} from './count.js';
 import { normalizeCountAnswer } from './normalize.js';
 import { confirmSelection, guardFindings, problemDigest, recheck, recheckFindings, verifyPartition } from './guard.js';
 import { type Json, fixture, toCriteria, toPrefs, toProblem, toSignals, toVector, translate, translateAll } from './parity-fixtures.js';
 import { buildCountMessages } from './prompt.js';
 import { RULES } from './rules.js';
+import { analyze, optimalOptions, revisedBestByCount } from './solver.js';
 
 // Parity of the quantum count with Quantum Studio (`quantum_count.py`). Studio's texts are Vietnamese;
 // `translate` maps each Studio template onto this port's English template, so strings compare exactly.
@@ -19,11 +22,22 @@ const studioProposal = (p: Json): CountProposal => ({
   llmCount: p.llm_count, guardedCount: p.guarded_count, guardReason: translate(p.guard_reason), criteria: toCriteria(p.criteria),
   rationale: p.rationale, checks: translateAll(p.checks),
 });
+/**
+ * Studio's option without what the LLM said of its count (rationale, criteria) and without checks on another count, which
+ * Studio copies from the proposal the guard moved to this count: code picks the groups, so an option carries neither (ADR 0019).
+ */
 const studioOption = (o: Json): CountOption => ({
   option: o.option, k: o.k, id: o.id, groups: o.groups, groupNames: o.group_names, score: o.score, vector: toVector(o.vector),
-  status: o.status, sources: translateAll(o.sources), guardOk: o.guard_ok, llmRationale: o.llm_rationale, criteria: toCriteria(o.criteria),
-  checks: translateAll(o.checks), tradeoff: translate(o.tradeoff),
+  status: o.status, sources: translateAll(o.sources), guardOk: o.guard_ok,
+  checks: translateAll(o.checks).filter((c) => !/^k=\d+ /.test(c) || c.startsWith(`k=${o.k} `)), tradeoff: translate(o.tradeoff),
 });
+/**
+ * Studio's options in the order of its own `ranking_key`, lettered again. Studio lists the counts it adds when the guard
+ * collapses the others after them, in the LLM's order; here every option is in ranking order (ADR 0019).
+ */
+const inRankingOrder = (options: CountOption[], prefs: Preferences): CountOption[] =>
+  [...options].sort((a, b) => compareNumbers(rankPrefix(axisTuple(a.vector), a.k, prefs, 'SYNC_FIRST'), rankPrefix(axisTuple(b.vector), b.k, prefs, 'SYNC_FIRST')))
+    .map((o, i) => ({ ...o, option: (['A', 'B', 'C'] as const)[i]! }));
 /** Studio guard result without the volatile fields (digests, time). */
 const studioGuard = (g: Json) => ({
   groups: g.groups, k: g.k, status: g.status, blocking: translateAll(g.blocking), warnings: translateAll(g.warnings),
@@ -40,7 +54,7 @@ const stable = ({ inputDigest: _i, checkedAt: _c, digest: _d, acceptability: _a,
 const v2 = ({ raised: _r, ...rest }: CountProposal) => rest;
 /** Studio @2 projection: no characteristic-count source and no revised-Pareto verdict (field and tradeoff sentence). */
 const v2Option = ({ acceptability: _a, ...o }: CountOption) => ({
-  ...o, sources: o.sources.filter((x) => !x.includes('characteristic set')), tradeoff: o.tradeoff.replace(/ Unacceptable: .*$/, ''),
+  ...o, sources: o.sources.filter((x) => !x.includes('characteristic set')), tradeoff: o.tradeoff.replace(/ Unacceptable; .*$/, ''),
 });
 const v2All = (ps: CountProposal[]) => ps.map(v2);
 const v2Options = (os: CountOption[]) => os.map(v2Option);
@@ -64,13 +78,15 @@ describe.each(['count_chain4_all_sync_collapse', 'count_chain4_async1_guard', 'c
     expect(findings.filter((x) => x.ruleId.startsWith('STEP11-COUNT-') && x.ruleId !== RULES.COUNT_GUARDED && x.ruleId !== RULES.COUNT_CHECK && x.ruleId !== RULES.COUNT_RAISED)).toEqual([]);
   });
 
+  const studio: CountOption[] = f.expected.options.map(studioOption);
+
   it('builds the same options A/B/C', () => {
-    expect(v2Options(options)).toEqual(f.expected.options.map(studioOption));
+    expect(v2Options(options)).toEqual(inRankingOrder(studio, prefs));
   });
 
   it('guards every option the same way', () => {
-    options.forEach((o, i) => {
-      expect(stable(verifyPartition(problem, o.groups, prefs, options, o.option))).toEqual(studioGuard(f.expected.guard_per_option[i]));
+    studio.forEach((o, i) => {
+      expect(stable(verifyPartition(problem, o.groups, prefs, studio, o.option))).toEqual(studioGuard(f.expected.guard_per_option[i]));
     });
   });
 });
@@ -141,8 +157,9 @@ describe('count with the ADR 0006 guard fix: count_chain5_unknown1_async3 (inten
   it('keeps the same three partitions; B (k=3, cuts E2) no longer passes the count guard', () => {
     const [a, b, c] = f.expected.options.map(studioOption);
     expect(v2Options(options)).toEqual([
-      { ...a, sources: ['LLM k=4 → guard k=2', 'LLM k=2', 'Code: number of clusters if UNKNOWN edges are SYNC'], llmRationale: 'x', criteria: record.proposals[0]!.criteria, checks: record.proposals[0]!.checks },
-      { ...b, sources: ['Code: number of SYNC clusters'], guardOk: false, llmRationale: null, criteria: [], checks: [], tradeoff: `${b.tradeoff}${NOT_GUARDED}` },
+      { ...a, sources: ['LLM k=4 → guard k=2', 'LLM k=2', 'Code: number of clusters if UNKNOWN edges are SYNC'] },
+      // Studio says "same cost as A": its five axes do not see that E2, of unknown mode, is cut.
+      { ...b, sources: ['Code: number of SYNC clusters'], guardOk: false, tradeoff: `Compared with A: UNKNOWN across boundaries +1.${NOT_GUARDED}` },
       c,
     ]);
     options.forEach((o, i) => expect(stable(verifyPartition(problem, o.groups, prefs, options, o.option))).toEqual(studioGuard(f.expected.guard_per_option[i])));
@@ -189,12 +206,11 @@ describe('clinic_round_flow: count, selection and recheck (with the ADR 0006 gua
   it('offers the same three partitions; only k=1 passes the count guard', () => {
     const [a, b, c] = gold.options.map(studioOption);
     expect(v2Options(options)).toEqual([
-      // A: both LLM counts now land on k=1; the first proposal with guarded k=1 (the k=3 one) supplies the text.
-      { ...a, sources: ['LLM k=3 → guard k=1', 'LLM k=1', 'Code: number of clusters if UNKNOWN edges are SYNC', 'Solver: step 6 leading partition'],
-        llmRationale: record.proposals[0]!.rationale, criteria: record.proposals[0]!.criteria, checks: record.proposals[0]!.checks },
-      // B: k=2 only as the code's SYNC-cluster count; it cuts the UNKNOWN edge E2, so it fails the guard.
-      { ...b, sources: ['Code: number of SYNC clusters'], guardOk: false, llmRationale: null, criteria: [], checks: [], tradeoff: `${b.tradeoff}${NOT_GUARDED}` },
-      { ...c, checks: record.proposals[0]!.checks },
+      // A: both LLM counts now land on k=1. Its checks are those of the proposal k=1 (without Studio's "k=1 but", see above).
+      { ...a, sources: ['LLM k=3 → guard k=1', 'LLM k=1', 'Code: number of clusters if UNKNOWN edges are SYNC', 'Solver: step 6 leading partition'], checks: [] },
+      // B: k=2 only as the code's SYNC-cluster count; it cuts both UNKNOWN edges (E2, E3), so it fails the guard and costs more than A.
+      { ...b, sources: ['Code: number of SYNC clusters'], guardOk: false, tradeoff: `Compared with A: UNKNOWN across boundaries +2.${NOT_GUARDED}` },
+      { ...c, checks: record.proposals[0]!.checks, tradeoff: c.tradeoff.replace('SYNC across boundaries +1.', 'SYNC across boundaries +1, UNKNOWN across boundaries +2.') },
     ]);
   });
 
@@ -295,7 +311,8 @@ describe('reconcile and countChecks', () => {
     ] });
     expect(record.proposals.map((p) => p.guardedCount)).toEqual([2, 1]);
     const options = threeOptions(problem, record, DEFAULT_PREFERENCES, {}, 'SYNC_FIRST', 2);
-    expect(options.map((o) => [o.k, o.vector.syncCross, o.vector.asyncShared, o.status])).toEqual([[2, 0, 0, 'EXHAUSTIVE_OPTIMAL'], [1, 0, 1, 'EXHAUSTIVE_OPTIMAL'], [3, 1, 0, 'EXHAUSTIVE_OPTIMAL']]);
+    // k=3 cuts a SYNC call: every partition of the SYNC clusters is ranked, the others only as far as the search kept them.
+    expect(options.map((o) => [o.k, o.vector.syncCross, o.vector.asyncShared, o.status])).toEqual([[2, 0, 0, 'EXHAUSTIVE_OPTIMAL'], [1, 0, 1, 'EXHAUSTIVE_OPTIMAL'], [3, 1, 0, 'SEARCH_FEASIBLE']]);
     expect(options[0]!.groups).toEqual([['C1', 'C2', 'C3', 'C4', 'C5'], ['C10', 'C6', 'C7', 'C8', 'C9']]);
   });
 });
@@ -361,8 +378,10 @@ describe('characteristics first (QUANTUM-COUNT-CH4@3)', () => {
     const options = threeOptions(problem, record, DEFAULT_PREFERENCES);
     const char = options.find((o) => o.sources.some((s) => s.includes('characteristic sets to satisfy')))!;
     expect(char).toMatchObject({ k: 3, guardOk: false });
-    expect(char.sources).toContain('Code: 3 characteristic sets to satisfy (cuts SYNC/UNKNOWN, did not pass the guard)');
-    expect(options.some((o) => o.llmRationale !== null)).toBe(true);
+    // The cut goes through E1, which joins the two sets, so each of the three has a quantum of its own.
+    expect(char.groups).toEqual([['A', 'D'], ['B'], ['C']]);
+    expect(char.sources).toContain('Code: 3 characteristic sets to satisfy, cuts SYNC/UNKNOWN (did not pass the guard)');
+    expect(options.some((o) => o.sources.some((s) => s.startsWith('LLM')))).toBe(true);
   });
 
   const edge = (id: string, source: string, target: string, mode: 'SYNC' | 'ASYNC' | 'UNKNOWN') => ({ id, source, target, mode, weight: 1, localTransaction: false, basis: '' });
@@ -424,7 +443,7 @@ describe('characteristics first (QUANTUM-COUNT-CH4@3)', () => {
     const k3 = options.find((o) => o.k === 3)!;
     // The count k=3 passes the count guard (3 SYNC clusters); what fails is the split by characteristics.
     expect(k3).toMatchObject({ groups: [['A', 'B'], ['C'], ['D']], guardOk: true });
-    expect(k3.sources).toContain('Code: 3 characteristic sets, SYNC lets only 2 be kept apart (a quantum still mixes sets)');
+    expect(k3.sources).toContain('Code: 3 characteristic sets, SYNC lets only 2 be kept apart; still mixed: 2 in Q1');
     expect(k3.tradeoff).not.toContain('Does not pass the quantum-count guard');
   });
 
@@ -516,14 +535,14 @@ describe('revised Pareto on options A/B/C and the guard', () => {
   ] });
   const options = threeOptions(problem, record, DEFAULT_PREFERENCES, {}, 'SYNC_FIRST', null);
 
-  it('replaces an unacceptable option by the best acceptable one with the same k, and puts acceptable options first', () => {
+  it('offers the best acceptable partition of a count although an unacceptable one costs less, and puts acceptable options first', () => {
+    // {A, B} {C} keeps the store whole and costs 3; it mixes two sets nothing joins, so k=2 is {A} {B, C}.
     const two = options.find((o) => o.k === 2)!;
     expect(two.groups).toEqual([['A'], ['B', 'C']]);
     expect(two.acceptability!.acceptable).toBe(true);
-    expect(two.sources.at(-1)).toMatch(/^Code: best acceptable partition with k=2 \(replaces .*AVOIDABLE_MIX \{Security\} \+ \{Performance efficiency\}\)$/);
     const one = options.find((o) => o.k === 1)!;
     expect(one.acceptability!.acceptable).toBe(false);
-    expect(one.tradeoff).toMatch(/ Unacceptable: AVOIDABLE_MIX .*; no acceptable partition has k=1\.$/);
+    expect(one.tradeoff).toMatch(/ Unacceptable; no acceptable partition with k=1 was found\.$/);
     expect(options.at(-1)).toBe(one);
   });
 
@@ -535,5 +554,176 @@ describe('revised Pareto on options A/B/C and the guard', () => {
       `Unacceptable partition (tax 1000); options ${options.filter((o) => o.acceptability!.acceptable).map((o) => o.option).join(', ')} are acceptable.`,
     ]);
     expect(verifyPartition(problem, [['A'], ['B', 'C']], DEFAULT_PREFERENCES, options, null).warnings.some((w) => w.startsWith('Unacceptable'))).toBe(false);
+  });
+
+  it('the guard never calls an unacceptable option better than an acceptable partition', () => {
+    // {Security} and {Maintainability, Security} apart spread Security; joined they cost less on every axis, but nothing joins them.
+    const sets: QuantumProblem = {
+      components: ['A', 'B'].map((id) => ({ id, name: id })), edges: [], stores: [], keepApart: [],
+      labels: { A: ['Security · CH1'], B: ['Security · CH1', 'Maintainability · CH2'] },
+    };
+    const proposals = [1, 2].map((quantumCount) => ({ quantumCount, rationale: 'r', criteria: [{ ruleId: 'S69-DIFFERING', assessment: 'x', evidenceIds: ['A'] }] }));
+    const both = threeOptions(sets, validateCountProposals(sets, { proposals }).record);
+    expect(both.map((o) => [o.option, o.k, o.acceptability!.acceptable, Object.values(o.vector)])).toEqual([
+      ['A', 2, true, [0, 0, 0, 1, 1]], ['B', 1, false, [0, 0, 0, 0, 1]],
+    ]);
+    const warnings = (groups: string[][]) => verifyPartition(sets, groups, DEFAULT_PREFERENCES, both, null).warnings;
+    expect(warnings([['A'], ['B']]).filter((w) => w.includes('better'))).toEqual([]);
+    // One characteristic set is no mix, however many labels it has: only Maintainability with Security is.
+    expect(warnings([['A'], ['B']])).toEqual(['1 mix(es) of different characteristics inside one quantum (S69-SCOPE).']);
+    // An acceptable option is still named, and between two unacceptable partitions the cheaper one is.
+    const unknown: QuantumProblem = { ...sets, labels: {}, edges: [{ id: 'E1', source: 'A', target: 'B', mode: 'ASYNC', weight: 1, localTransaction: false, basis: '' }] };
+    const free = threeOptions(unknown, validateCountProposals(unknown, { proposals }).record);
+    expect(verifyPartition(unknown, [['A', 'B']], DEFAULT_PREFERENCES, free, null).warnings).toEqual(['Option A is better than or equal on every cost axis.']);
+  });
+});
+
+describe('the options follow the ranking of the leader, and their texts are true (ADR 0019)', () => {
+  const edge = (id: string, source: string, target: string, mode: 'SYNC' | 'ASYNC' | 'UNKNOWN') => ({ id, source, target, mode, weight: 1, localTransaction: false, basis: '' });
+  const parts = (ids: string[]) => ids.map((id) => ({ id, name: id }));
+  const proposal = (quantumCount: number) => ({ quantumCount, rationale: `Because of ${quantumCount}.`, criteria: [{ ruleId: 'S69-DEFINITION', assessment: 'x', evidenceIds: ['C1'] }] });
+  const optionsOf = (problem: QuantumProblem, counts: number[], leaderCount: number | null = null, extras: ThreeOptionsExtras = {}) => {
+    const { record } = validateCountProposals(problem, { proposals: counts.map(proposal) });
+    return threeOptions(problem, record, DEFAULT_PREFERENCES, {}, 'SYNC_FIRST', leaderCount, extras);
+  };
+  /** fix-sonnet56-biking2-r1: one dependency, of unknown mode, between C3 and C2; C3 and C4 have a characteristic each. */
+  const biking: QuantumProblem = {
+    components: parts(['C1', 'C2', 'C3', 'C4']), edges: [edge('REL3', 'C3', 'C2', 'UNKNOWN')], stores: [], keepApart: [],
+    labels: { C3: ['Maintainability · CH7'], C4: ['Performance efficiency · CH12'] },
+  };
+
+  it('a count gets its best partition with the tax: a dependency of unknown mode is not cut when another partition keeps it', () => {
+    const options = optionsOf(biking, [2, 3]);
+    // On the five axes alone every k=3 costs 0 and the lowest id won: {C1, C2} {C3} {C4}, which cuts REL3.
+    expect(options.map((o) => [o.option, o.groups, o.score, o.acceptability!.tax, o.status])).toEqual([
+      ['A', [['C1', 'C2', 'C3'], ['C4']], 0, 0, 'EXHAUSTIVE_OPTIMAL'],
+      ['B', [['C1'], ['C2', 'C3'], ['C4']], 0, 0, 'EXHAUSTIVE_OPTIMAL'],
+      ['C', [['C1'], ['C2'], ['C3'], ['C4']], 0, 3, 'EXHAUSTIVE_OPTIMAL'],
+    ]);
+    expect(options.map((o) => o.tradeoff)).toEqual([
+      'Cheapest of the options by score + tax.',
+      'Same cost as A; only the number of quanta differs (S40, S19).',
+      `Compared with A: UNKNOWN across boundaries +1.${NOT_GUARDED}`,
+    ]);
+  });
+
+  it('the best partition for the count of the leader is the leader, also when an LLM partition leads the pool', () => {
+    const leader = optimalOptions(biking, analyze(biking), DEFAULT_PREFERENCES, 'SYNC_FIRST').top[0]!;
+    const best = revisedBestByCount(biking, analyze(biking), DEFAULT_PREFERENCES, 'SYNC_FIRST');
+    expect(best(leader.groups.length).candidate).toMatchObject({ id: leader.id, groups: leader.groups });
+    // Ten components without SYNC: the pool misses partitions that keep U with V, until one is among the candidates.
+    const ids = ['U', 'V', 'W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8'];
+    const loose: QuantumProblem = {
+      components: parts(ids), edges: [edge('E1', 'U', 'V', 'UNKNOWN'), edge('E2', 'W1', 'W2', 'ASYNC')], stores: [], keepApart: [],
+      labels: { U: ['Security · CH1'], V: ['Performance efficiency · CH2'] },
+    };
+    const analysis = analyze(loose);
+    const own = revisedBestByCount(loose, analysis, DEFAULT_PREFERENCES, 'SYNC_FIRST')(2);
+    expect(own).toMatchObject({ status: 'SEARCH_FEASIBLE', candidate: { k: 2 } });
+    const proposed = makeCandidate(loose, 'LLM-01', [ids.filter((id) => id !== 'W2'), ['W2']], DEFAULT_PREFERENCES);
+    const joined = revisedBestByCount(loose, { ...analysis, feasible: [...analysis.feasible, proposed] }, DEFAULT_PREFERENCES, 'SYNC_FIRST')(2);
+    expect(joined).toMatchObject({ status: 'SEARCH_FEASIBLE', candidate: { id: 'LLM-01' } });
+  });
+
+  it('every option is in ranking order, the unacceptable ones too, whatever added it', () => {
+    // As six of the mama-crm rounds: one SYNC cluster with four sets. The code's count for the sets (k=4) and the LLM's own
+    // count (k=2) both cut SYNC; the one that cuts less comes first.
+    const joined: QuantumProblem = {
+      components: parts(['C1', 'C2', 'C3', 'C4']), edges: [edge('REL1', 'C1', 'C2', 'SYNC'), edge('REL2', 'C2', 'C3', 'SYNC'), edge('REL3', 'C3', 'C4', 'SYNC')], stores: [], keepApart: [],
+      labels: { C1: ['Security · CH1'], C2: ['Reliability · CH2'], C3: ['Flexibility · CH3'], C4: ['Compatibility · CH4'] },
+    };
+    const options = optionsOf(joined, [2]);
+    expect(options.map((o) => [o.option, o.k, o.vector.syncCross, o.acceptability!.acceptable])).toEqual([['A', 1, 0, true], ['B', 2, 1, false], ['C', 4, 3, false]]);
+    const keys = options.map((o) => taxedKey(axisTuple(o.vector), o.k, o.acceptability!, 'SYNC_FIRST'));
+    expect([...keys].sort(compareNumbers)).toEqual(keys);
+  });
+
+  it('option A says when it leads the ranking without being the cheapest', () => {
+    // Apart, C1 and C2 split a store (6) and keep no ASYNC call inside; together they cost 1.
+    const stored: QuantumProblem = {
+      components: parts(['C1', 'C2']), edges: [edge('REL1', 'C1', 'C2', 'ASYNC')], keepApart: [], labels: {},
+      stores: [{ id: 'D1', name: 'Shared', members: ['C1', 'C2'], policy: 'SPLITTABLE', weight: 1, basis: '' }],
+    };
+    expect(optionsOf(stored, [1, 2]).map((o) => [o.k, o.score, o.tradeoff])).toEqual([
+      [2, 6, 'First in the ranking, not the cheapest: SYNC calls cut, then ASYNC calls kept inside a quantum, come before score + tax.'],
+      [1, 1, 'Compared with A: data store split -1, ASYNC kept together +1.'],
+    ]);
+  });
+
+  it('two options with one number of quanta do not claim that only the number differs', () => {
+    const flat: QuantumProblem = { components: parts(['C1', 'C2', 'C3']), edges: [], stores: [], keepApart: [], labels: {} };
+    const options = optionsOf(flat, [2], 2, { leaderGroups: [['C1', 'C3'], ['C2']] });
+    const twos = options.filter((o) => o.k === 2).map((o) => [o.option, o.groups, o.tradeoff]);
+    expect(twos).toEqual([
+      ['B', [['C1', 'C2'], ['C3']], 'Same cost as A; only the number of quanta differs (S40, S19).'],
+      ['C', [['C1', 'C3'], ['C2']], 'Same cost as A; only the number of quanta differs (S40, S19).'],
+    ]);
+    // The same two against each other: neither the cost nor the number differs.
+    const pair = threeOptions(flat, validateCountProposals(flat, { proposals: [proposal(2)] }).record, DEFAULT_PREFERENCES, {}, 'SYNC_FIRST', 2, {
+      leaderGroups: [['C1', 'C3'], ['C2']], best: (k) => (k === 2 ? revisedBestByCount(flat, analyze(flat), DEFAULT_PREFERENCES, 'SYNC_FIRST')(k) : { candidate: null, status: 'INFEASIBLE' }),
+    });
+    expect(pair.map((o) => o.tradeoff)).toEqual(['Cheapest of the options by score + tax.', 'Same cost and number of quanta as A; only the groups differ.']);
+  });
+
+  it('a count added for comparison says that it did not pass the guard only when it did not', () => {
+    // No dependency at all: three SYNC clusters, one characteristic set. k=2 is added for comparison and cuts nothing.
+    const flat: QuantumProblem = { components: parts(['C1', 'C2', 'C3']), edges: [], stores: [], keepApart: [], labels: {} };
+    const two = optionsOf(flat, []).find((o) => o.k === 2)!;
+    expect(two).toMatchObject({ guardOk: true, sources: ['Code: k=2 for comparison'], tradeoff: 'Same cost as A; only the number of quanta differs (S40, S19).' });
+    const chain: QuantumProblem = { ...flat, edges: [edge('REL1', 'C1', 'C2', 'SYNC'), edge('REL2', 'C2', 'C3', 'SYNC')] };
+    expect(optionsOf(chain, []).find((o) => o.k === 2)).toMatchObject({ guardOk: false, sources: ['Code: k=2 for comparison (did not pass the guard)'] });
+  });
+
+  it('a count the guard lets pass is never said to have failed it, also when a KEEP_APART pair forces SYNC to be cut', () => {
+    // One SYNC cluster holding two sets and a KEEP_APART pair: the guard skips its cap, since the pair needs two quanta.
+    const torn: QuantumProblem = {
+      components: parts(['C1', 'C2']), edges: [edge('REL1', 'C1', 'C2', 'SYNC')], stores: [], keepApart: [{ left: 'C1', right: 'C2', basis: 'x' }],
+      labels: { C1: ['Security · CH1'], C2: ['Reliability · CH2'] },
+    };
+    const [only] = optionsOf(torn, [2]);
+    expect(only).toMatchObject({ k: 2, guardOk: true, acceptability: { acceptable: false } });
+    expect(only!.sources).toContain('Code: 2 characteristic sets to satisfy, cuts SYNC/UNKNOWN');
+    expect(only!.tradeoff).toBe('Cheapest of the options by score + tax. Unacceptable; no acceptable partition with k=2 was found.');
+  });
+
+  it('carries no text of the LLM: code picked the groups; a check is on this very count', () => {
+    const joined: QuantumProblem = { ...biking, edges: [edge('REL1', 'C1', 'C2', 'SYNC'), edge('REL2', 'C2', 'C3', 'SYNC'), edge('REL3', 'C3', 'C4', 'SYNC')], labels: {} };
+    const { record } = validateCountProposals(joined, { proposals: [proposal(3), proposal(1)] });
+    expect(record.proposals.map((p) => [p.llmCount, p.guardedCount, p.rationale, p.checks.length])).toEqual([[3, 1, 'Because of 3.', 1], [1, 1, 'Because of 1.', 0]]);
+    const options = threeOptions(joined, record);
+    for (const o of options) expect(Object.keys(o)).not.toEqual(expect.arrayContaining(['llmRationale']));
+    expect(JSON.stringify(options)).not.toContain('Because of');
+    // k=1 is what the guard made of the LLM's 3: the check on 3 stays with the proposal and with the option of three quanta.
+    expect(options.map((o) => [o.k, o.checks])).toEqual([[1, []], [2, []], [3, record.proposals[0]!.checks]]);
+    const [system] = buildCountMessages({ problem: joined, requirements: [], preferences: DEFAULT_PREFERENCES, ranking: 'SYNC_FIRST', previousRound: null, leaderCount: 1 }).map((m) => m.content);
+    expect(system).toContain('You propose NUMBERS of quanta, not groups');
+    expect(system).toContain('do not say which components share a quantum');
+  });
+
+  it('the option for the characteristic sets says how many still share a quantum', () => {
+    // Two dependencies of unknown mode join {Security} and {Performance efficiency}: keeping them (one mix) is cheaper than cutting both.
+    const joined: QuantumProblem = {
+      components: parts(['C1', 'C2', 'C3']), edges: [edge('REL1', 'C1', 'C2', 'UNKNOWN'), edge('REL2', 'C2', 'C1', 'UNKNOWN')], stores: [], keepApart: [],
+      labels: { C1: ['Security · CH1'], C2: ['Performance efficiency · CH2'], C3: ['Security · CH1'] },
+    };
+    expect(characteristicFacts(joined)).toMatchObject({ quantaNeeded: 2, quantaReachable: 2 });
+    const two = optionsOf(joined, []).find((o) => o.k === 2)!;
+    expect(two.groups).toEqual([['C1', 'C2'], ['C3']]);
+    expect(two.sources).toContain('Code: 2 characteristic sets to satisfy; still mixed: 2 in Q1');
+    // Each set in a quantum of its own: nothing to add.
+    expect(optionsOf({ ...joined, edges: [] }, []).find((o) => o.k === 2)!.sources).toContain('Code: 2 characteristic sets to satisfy');
+  });
+
+  it('a raised conflict says how many links it leaves out, and that a component splits off only when none is SYNC', () => {
+    // A star: C1 (Security) is called by eleven others (Reliability); twelve components, eleven SYNC links.
+    const star = (n: number): QuantumProblem => ({
+      components: parts(Array.from({ length: n + 1 }, (_, i) => `C${i + 1}`)), stores: [], keepApart: [],
+      edges: Array.from({ length: n }, (_, i) => edge(`REL${i + 1}`, `C${i + 2}`, 'C1', 'SYNC')),
+      labels: Object.fromEntries(Array.from({ length: n + 1 }, (_, i) => [`C${i + 1}`, [i ? 'Reliability · CH2' : 'Security · CH1']])),
+    });
+    const [message] = conflictMessages(characteristicFacts(star(11)));
+    expect(message).toContain('joined through REL1, REL2, REL3, REL4, REL5, REL6, REL7, REL8 and 3 more, so they must share one quantum');
+    expect(message).toContain('To split a component off, make every SYNC link between it and the rest ASYNC and split the data they share (S75-ASYNC-SPLIT): one SYNC link left keeps it in.');
+    expect(conflictMessages(characteristicFacts(star(2)))[0]).toContain('joined through REL1, REL2, so they must share one quantum');
   });
 });

@@ -1,15 +1,15 @@
 import type { Finding } from '../../contracts/finding.js';
 import {
-  type BestWithCount, type Candidate, type CharacteristicAnalysis, type CharacteristicConflict, type CharacteristicFacts, type CountCriterion, type CountOption, type CountProposal, type CountRecord,
-  type CountSignals, DEFAULT_PREFERENCES, type OptionLabel, type Preferences, type QuantumProblem, type Ranking,
+  type Acceptability, type BestWithCount, type Candidate, type CharacteristicAnalysis, type CharacteristicConflict, type CharacteristicFacts, type CountCriterion, type CountOption, type CountProposal,
+  type CountRecord, type CountSignals, DEFAULT_PREFERENCES, type OptionLabel, type Preferences, type QuantumProblem, type Ranking,
   SLIDE_RULES, type SlideRuleId,
 } from './contract.js';
 import {
-  acceptability, axisVector, candidateId, canonicalGroups, characteristicsOf, cmp, compareNumbers, groupKey, hardConstraints, makeCandidate,
-  rankingOrder, shapeIssues, taxedKey,
+  acceptability, axisVector, candidateId, canonicalGroups, characteristicsOf, clusterSets, cmp, compareNumbers, groupKey, hardConstraints, makeCandidate,
+  shapeIssues, taxedKey,
 } from './costs.js';
 import { finding, RULES } from './rules.js';
-import { acceptableAnchors, bestByCount, type SolverOptions } from './solver.js';
+import { analyze, revisedBestByCount, type SolverOptions } from './solver.js';
 
 // The quantum count (Studio `quantum_count.py`, step 6a): structural signals, validation of the LLM's
 // count proposals (already parsed), the guard on each count, and the three options A/B/C built by code.
@@ -20,12 +20,15 @@ import { acceptableAnchors, bestByCount, type SolverOptions } from './solver.js'
 // carry; where SYNC joins different sets the conflict is raised (STEP11-COUNT-RAISED), and options A/B/C always
 // include the partition for the characteristic count, marked as not passing the guard when SYNC blocks it.
 // Differences from Studio @3: a component without characteristics adds no set (it may join any quantum, as in
-// `acceptability`); an option claims to satisfy the sets only when SYNC lets all of them be kept apart; every option
-// carries the revised ranking's `acceptability`; the step-6 leader label can be pinned to one partition (`leaderGroups`).
+// `acceptability`); an option claims to satisfy the sets only when SYNC lets all of them be kept apart, and says how many
+// still share a quantum; every option is the best partition of its count under the ranking that picks the leader and
+// carries its `acceptability`; it carries no text of the LLM, which proposed the count and not the groups (ADR 0019); the
+// step-6 leader label can be pinned to one partition (`leaderGroups`).
 
 const MAX_PROPOSALS = 4;
 const RULE_IDS: readonly string[] = SLIDE_RULES.map((r) => r.id);
-export const AXIS_LABELS = ['SYNC across boundaries', 'data store split', 'ASYNC kept together', 'characteristic spread', 'characteristic mix'] as const;
+/** The five axes, then the dependencies of UNKNOWN mode a partition cuts, which only the tax counts. */
+export const AXIS_LABELS = ['SYNC across boundaries', 'data store split', 'ASYNC kept together', 'characteristic spread', 'characteristic mix', 'UNKNOWN across boundaries'] as const;
 const OPTION_LABELS: readonly OptionLabel[] = ['A', 'B', 'C'];
 
 /** Union-find clusters, ordered by first member's input order, members in input order (Studio `_clusters`). */
@@ -214,29 +217,46 @@ const delta = (base: readonly number[], other: readonly number[]): string[] =>
   AXIS_LABELS.flatMap((label, i) => (base[i] === other[i] ? [] : [`${label} ${other[i]! - base[i]! > 0 ? '+' : ''}${other[i]! - base[i]!}`]));
 export { delta as axisDelta };
 
-interface PoolEntry { candidate: Candidate; status: BestWithCount['status']; sources: string[]; llm: CountProposal | null; guardOk: boolean }
+interface PoolEntry { candidate: Candidate; status: BestWithCount['status']; sources: string[]; fromLlm: boolean; guardOk: boolean }
 
 const LEADER = 'Solver: step 6 leading partition';
+/** What each ranking compares before the cost: why option A can come first and still not be the cheapest. */
+const BEFORE_COST: Record<Ranking, string> = {
+  SYNC_FIRST: 'SYNC calls cut, then ASYNC calls kept inside a quantum, come',
+  CHARACTERISTIC_FIRST: 'the spread of characteristics, then their mix, come',
+  WEIGHTED: 'whether a partition is acceptable comes',
+};
 
 export interface ThreeOptionsExtras {
+  /** The best partition per count. Default: `revisedBestByCount` over the solver's own candidates; the pipeline adds the LLM's. */
   best?: (k: number) => BestWithCount;
   /**
    * The partition step 6 shows as leader (revised ranking). When given, the leader label goes to exactly these groups
    * instead of the best partition with `leaderCount` quanta, which can be another partition with the same k. Not in Studio.
    */
   leaderGroups?: readonly (readonly string[])[];
-  /** Partitions an unacceptable option may give way to (the round's feasible candidates). Not in Studio. */
-  alternatives?: readonly Candidate[];
 }
+
+/** `; still mixed: 2 in Q1`: the quanta that hold more than one of the characteristic sets; empty when every set is on its own. */
+function stillMixed(groups: readonly (readonly string[])[], traits: ReadonlyMap<string, readonly string[]>): string {
+  const mixed = groups.flatMap((g, i) => {
+    const sets = clusterSets(g, traits).length;
+    return sets > 1 ? [`${sets} in Q${i + 1}`] : [];
+  });
+  return mixed.length ? `; still mixed: ${mixed.join(', ')}` : '';
+}
+
+/** Dependencies of UNKNOWN mode a partition cuts, by weight: what its tax is for when it is acceptable. */
+const unknownCut = (a: Acceptability): number => a.violations.filter((v) => v.kind === 'UNKNOWN_CUT').reduce((sum, v) => sum + v.units, 0);
 
 /**
  * Studio `three_options`: the best partition for each guarded LLM count and for the code's own counts
- * (SYNC clusters, cautious clusters, the step-6 leader), cheapest first by `ranking_key`, at least one
- * LLM count kept; when the guard collapses the counts, the LLM's own counts and the neighbours of the
- * cheapest fill up to three, marked as not passing the guard. `guardOk` is about the count only; whether the
- * partition itself is acceptable (no SYNC cut, no avoidable characteristic mix) is in `acceptability`. An unacceptable
- * option gives way to an acceptable partition with the same k when one is known (`acceptableFirst`); otherwise it is
- * kept for the reviewer to see, after the acceptable ones (`preferredOption` picks the default).
+ * (SYNC clusters, cautious clusters, the step-6 leader), at least one LLM count kept; when the guard collapses the
+ * counts, the LLM's own counts and the neighbours of the first fill up to three. `best` and the order of all three come
+ * from the ranking that picks the leader (score + tax, acceptable first), where Studio uses its five axes: an option is
+ * acceptable whenever an acceptable partition with its count was found, and one that is not is kept for the reviewer to
+ * see, after the acceptable ones (`preferredOption` picks the default). `guardOk` is about the count only; whether the
+ * partition itself is acceptable (no SYNC cut, no avoidable characteristic mix) is in `acceptability`.
  */
 export function threeOptions(
   problem: QuantumProblem, record: CountRecord, prefs: Preferences = DEFAULT_PREFERENCES, names: Record<string, string> = {},
@@ -244,10 +264,10 @@ export function threeOptions(
 ): CountOption[] {
   const s = record.signals;
   const size = problem.components.length;
-  const best = options.best ?? bestByCount(problem, prefs, ranking, options);
-  const order = rankingOrder(prefs, ranking);
+  const unguarded = (k: number) => (passesGuard(k, s) ? '' : ' (did not pass the guard)');
+  const best = options.best ?? revisedBestByCount(problem, analyze(problem, prefs, ranking, options), prefs, ranking, options);
   const sources = new Map<number, string[]>();
-  const llmRows = new Map<number, CountProposal>();
+  const llmCounts = new Set<number>();
   const label = (k: number, text: string) => {
     if (!sources.has(k)) sources.set(k, []);
     if (!sources.get(k)!.includes(text)) sources.get(k)!.push(text);
@@ -256,7 +276,7 @@ export function threeOptions(
     const k = row.guardedCount;
     if (!sources.has(k)) sources.set(k, []);
     sources.get(k)!.push(`LLM k=${row.llmCount}${k === row.llmCount ? '' : ` → guard k=${k}`}`);
-    if (!llmRows.has(k)) llmRows.set(k, row);
+    llmCounts.add(k);
   }
   const facts = record.characteristics ?? characteristicFacts(problem);
   const needed = facts.quantaNeeded;
@@ -277,62 +297,77 @@ export function threeOptions(
   ] as const) if (k && k >= 1 && k <= size) label(k, text);
 
   const pool = new Map<string, PoolEntry>();
-  const put = ({ candidate, status }: BestWithCount, origin: readonly string[], llm: CountProposal | null, guardOk: boolean) => {
+  const put = ({ candidate, status }: BestWithCount, origin: readonly string[], fromLlm: boolean, guardOk: boolean) => {
     if (!candidate) return;
     const key = groupKey(candidate.groups);
-    if (!pool.has(key)) pool.set(key, { candidate, status, sources: [], llm: null, guardOk });
+    if (!pool.has(key)) pool.set(key, { candidate, status, sources: [], fromLlm: false, guardOk });
     const entry = pool.get(key)!;
     entry.sources.push(...origin.filter((o) => !entry.sources.includes(o)));
-    entry.llm ??= llm;
+    entry.fromLlm ||= fromLlm;
     entry.guardOk ||= guardOk;
   };
-  const add = (k: number, origin: readonly string[], llm: CountProposal | null, guardOk: boolean) => put(best(k), origin, llm, guardOk);
-  for (const [k, origin] of sources) add(k, origin, llmRows.get(k) ?? null, passesGuard(k, s));
+  const add = (k: number, origin: readonly string[], fromLlm: boolean) => put(best(k), origin, fromLlm, passesGuard(k, s));
+  for (const [k, origin] of sources) add(k, origin, llmCounts.has(k));
   // The characteristic count cannot be satisfied: still show its partition, without the claim that it satisfies the sets.
   if (!charFits && needed >= 1 && needed <= size) {
-    if (!withinBounds) add(needed, [`Code: ${charText} (cuts SYNC/UNKNOWN, did not pass the guard)`], null, false);
-    else add(needed, [`Code: ${needed} ${CHAR}s, SYNC lets only ${facts.quantaReachable} be kept apart (a quantum still mixes sets)`], null, passesGuard(needed, s));
+    add(needed, [withinBounds
+      ? `Code: ${needed} ${CHAR}s, SYNC lets only ${facts.quantaReachable} be kept apart`
+      : `Code: ${charText}, cuts SYNC/UNKNOWN${unguarded(needed)}`], false);
   }
-  // Not proved best for its count by the cost ranking, hence SEARCH_FEASIBLE; the id is the search-independent one.
+  // Not the best found for its count, hence SEARCH_FEASIBLE; the id is the search-independent one.
   if (pinned && !pinnedIsBest) {
-    put({ candidate: makeCandidate(problem, candidateId(pinned), pinned, prefs), status: 'SEARCH_FEASIBLE' }, [LEADER], null, passesGuard(pinned.length, s));
+    put({ candidate: makeCandidate(problem, candidateId(pinned), pinned, prefs), status: 'SEARCH_FEASIBLE' }, [LEADER], false, passesGuard(pinned.length, s));
   }
-  const byRank = (entries: PoolEntry[]) => [...entries].sort((a, b) => order(a.candidate, b.candidate));
+  const verdicts = new Map<Candidate, Acceptability>();
+  const verdictOf = (c: Candidate): Acceptability => {
+    if (!verdicts.has(c)) verdicts.set(c, acceptability(problem, c.groups, prefs, c.score));
+    return verdicts.get(c)!;
+  };
+  const keyOf = ({ candidate: c }: PoolEntry) => taxedKey(c.vector, c.k, verdictOf(c), ranking);
+  const byRank = (entries: readonly PoolEntry[]) => [...entries].sort((a, b) => compareNumbers(keyOf(a), keyOf(b)) || cmp(a.candidate.id, b.candidate.id));
   const ordered = byRank([...pool.values()]);
-  const must = [ordered.find((e) => e.sources.some((x) => x.includes(CHAR))), ordered.find((e) => e.llm)].filter((e): e is PoolEntry => !!e);
+  const must = [ordered.find((e) => e.sources.some((x) => x.includes(CHAR))), ordered.find((e) => e.fromLlm)].filter((e): e is PoolEntry => !!e);
   const picked = new Set(must);
   for (const e of ordered) if (picked.size < 3) picked.add(e);
-  // In ranking order (ties keep the pool order, as Studio): the characteristic count and an LLM count are always kept.
+  // In ranking order: the characteristic count and an LLM count are always kept.
   let chosen = ordered.filter((e) => picked.has(e));
   if (chosen.length < 3) {
-    const extra: [number, CountProposal | null][] = record.proposals.filter((r) => r.llmCount !== r.guardedCount).map((r) => [r.llmCount, r]);
+    const extra: [number, string, boolean][] = record.proposals.filter((r) => r.llmCount !== r.guardedCount)
+      .map((r) => [r.llmCount, `LLM k=${r.llmCount}${unguarded(r.llmCount)}`, true]);
     const baseK = chosen[0]?.candidate.groups.length ?? 1;
-    for (const k of [baseK + 1, baseK + 2, baseK - 1]) if (k >= 1 && k <= size) extra.push([k, null]);
-    for (const [k, row] of extra) {
+    for (const k of [baseK + 1, baseK + 2, baseK - 1]) if (k >= 1 && k <= size) extra.push([k, `Code: k=${k} for comparison${unguarded(k)}`, false]);
+    for (const [k, text, fromLlm] of extra) {
       if (chosen.length >= 3) break;
-      if (!row && chosen.some((e) => e.candidate.groups.length === k)) continue;
-      add(k, [row ? `LLM k=${k} (did not pass the guard)` : `Code: k=${k} for comparison (did not pass the guard)`], row, false);
+      if (!fromLlm && chosen.some((e) => e.candidate.groups.length === k)) continue;
+      add(k, [text], fromLlm);
       const rest = [...pool.values()].filter((e) => !chosen.includes(e));
       chosen = [...chosen, ...byRank(rest).slice(0, 3 - chosen.length)];
     }
   }
-  chosen = acceptableFirst(problem, chosen, prefs, ranking, options.alternatives ?? []);
-  const base = chosen[0]?.candidate.vector;
+  // All of them in ranking order; Studio leaves the added counts last.
+  chosen = byRank(chosen);
+
+  const traits = characteristicsOf(problem);
+  const base = chosen[0]?.candidate;
+  const costOf = (c: Candidate) => verdictOf(c).taxedScore;
   return chosen.map((entry, i) => {
     const c = entry.candidate;
     const groups = canonicalGroups(c.groups);
     const verdict = acceptability(problem, groups, prefs, c.score);
-    const changes = delta(base!, c.vector);
-    const option = OPTION_LABELS[i]!;
-    const tradeoff = (option === 'A' ? 'Cheapest by the cost function among the three options.'
-      : changes.length ? `Compared with A: ${changes.join(', ')}.` : 'Same cost as A; only the number of quanta differs (S40, S19).')
+    const changes = delta([...base!.vector, unknownCut(verdictOf(base!))], [...c.vector, unknownCut(verdict)]);
+    const first = chosen.every((e) => costOf(e.candidate) >= costOf(base!))
+      ? 'Cheapest of the options by score + tax.'
+      : `First in the ranking, not the cheapest: ${BEFORE_COST[ranking]} before score + tax.`;
+    const same = !verdict.acceptable ? 'Same score as A.'
+      : c.k === base!.k ? 'Same cost and number of quanta as A; only the groups differ.' : 'Same cost as A; only the number of quanta differs (S40, S19).';
+    const tradeoff = (i === 0 ? first : changes.length ? `Compared with A: ${changes.join(', ')}.` : same)
       + (entry.guardOk ? '' : ' Does not pass the quantum-count guard: it cuts a SYNC/UNKNOWN call (S69, S75).')
-      + (verdict.acceptable ? '' : ` Unacceptable: ${verdict.violations.filter((v) => v.unacceptable).map((v) => `${v.kind} ${v.subject}`).join('; ')}; no acceptable partition has k=${c.groups.length}.`);
+      + (verdict.acceptable ? '' : ` Unacceptable; no acceptable partition with k=${c.k} was found.`);
     return {
-      option, k: c.groups.length, id: c.id.slice(0, 80), groups, groupNames: groups.map((g) => g.map((id) => names[id] ?? id)),
-      score: c.score, vector: axisVector(c.vector), status: entry.status, sources: entry.sources, guardOk: entry.guardOk,
-      llmRationale: entry.llm?.rationale ?? null, criteria: entry.llm?.criteria ?? [], checks: entry.llm?.checks ?? [], tradeoff,
-      acceptability: verdict,
+      option: OPTION_LABELS[i]!, k: c.k, id: c.id.slice(0, 80), groups, groupNames: groups.map((g) => g.map((id) => names[id] ?? id)),
+      score: c.score, vector: axisVector(c.vector), status: entry.status,
+      sources: entry.sources.map((x) => (x.includes(CHAR) ? `${x}${stillMixed(groups, traits)}` : x)), guardOk: entry.guardOk,
+      checks: record.proposals.find((p) => p.llmCount === c.k)?.checks ?? [], tradeoff, acceptability: verdict,
     };
   });
 }
@@ -343,33 +378,6 @@ export function threeOptions(
  */
 export const preferredOption = <T extends Pick<CountOption, 'guardOk' | 'acceptability'>>(options: readonly T[]): T | undefined =>
   options.find((o) => o.guardOk && o.acceptability?.acceptable === true) ?? options[0];
-
-/**
- * Revised Pareto on the count options: an unacceptable option (SYNC cut, avoidable characteristic mix) gives way to the
- * best acceptable partition with the same k among `alternatives` and the acceptable anchors, if one exists and is not
- * already an option; then acceptable options come first (ties keep their order).
- */
-function acceptableFirst(problem: QuantumProblem, chosen: PoolEntry[], prefs: Preferences, ranking: Ranking, alternatives: readonly Candidate[]): PoolEntry[] {
-  const anchors = acceptableAnchors(problem).map((g) => makeCandidate(problem, candidateId(g), g, prefs));
-  const rated = [...alternatives, ...anchors].map((c) => ({ c, a: acceptability(problem, c.groups, prefs, c.score) })).filter((x) => x.a.acceptable);
-  const taken = new Set(chosen.map((e) => groupKey(e.candidate.groups)));
-  const out = chosen.map((entry) => {
-    const old = entry.candidate;
-    const verdict = acceptability(problem, old.groups, prefs, old.score);
-    if (verdict.acceptable) return { entry, ok: true };
-    const k = old.groups.length;
-    const alt = rated.filter((x) => x.c.groups.length === k && !taken.has(groupKey(x.c.groups)))
-      .sort((x, y) => compareNumbers(taxedKey(x.c.vector, k, x.a, ranking), taxedKey(y.c.vector, k, y.a, ranking)) || cmp(x.c.id, y.c.id))[0];
-    if (!alt) return { entry, ok: false };
-    taken.add(groupKey(alt.c.groups));
-    const why = verdict.violations.filter((v) => v.unacceptable).map((v) => `${v.kind} ${v.subject}`).join('; ');
-    return {
-      entry: { ...entry, candidate: alt.c, status: 'SEARCH_FEASIBLE' as const, sources: [...entry.sources, `Code: best acceptable partition with k=${k} (replaces ${old.id.slice(0, 40)}: ${why})`] },
-      ok: true,
-    };
-  });
-  return [...out.filter((x) => x.ok), ...out.filter((x) => !x.ok)].map((x) => x.entry);
-}
 
 // ---------------------------------------------------------------- characteristics first (Studio `quantum_characteristics.py`)
 
@@ -417,12 +425,16 @@ export function characteristicFacts(problem: QuantumProblem): CharacteristicFact
 
 const setLabel = (characteristics: readonly string[]) => characteristics.join(', ') || 'no characteristic';
 
+/** Links a raised line names; the conflict itself keeps them all. */
+const NAMED_LINKS = 8;
+
 /** One raised line per conflict: which sets SYNC forces together, through which links, and the two ways out. */
 export function conflictMessages(facts: CharacteristicFacts): string[] {
   return facts.conflicts.map((row) => {
     const sets = row.sets.map((x) => `${x.components.join(', ')} (${setLabel(x.characteristics)})`).join('; ');
-    const links = row.links.slice(0, 8).join(', ') || 'keep-together rules';
-    return `Characteristics vs SYNC: ${sets} need separate quanta (S69-DIFFERING) but are joined through ${links}, so they must share one quantum (S69-DEFINITION). To split: make those links ASYNC and split the data (S75-ASYNC-SPLIT); otherwise one quantum must satisfy the union of the sets.`;
+    const more = row.links.length - NAMED_LINKS;
+    const links = `${row.links.slice(0, NAMED_LINKS).join(', ') || 'keep-together rules'}${more > 0 ? ` and ${more} more` : ''}`;
+    return `Characteristics vs SYNC: ${sets} need separate quanta (S69-DIFFERING) but are joined through ${links}, so they must share one quantum (S69-DEFINITION). To split a component off, make every SYNC link between it and the rest ASYNC and split the data they share (S75-ASYNC-SPLIT): one SYNC link left keeps it in. Otherwise one quantum must satisfy the union of the sets.`;
   });
 }
 

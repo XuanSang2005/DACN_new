@@ -8,9 +8,10 @@ const frame = (o: CountOption) =>
   o.acceptability?.acceptable === false ? 'border-dashed border-bad' : o.guardOk ? 'border-ink' : 'border-dashed border-wait';
 
 /**
- * Options A/B/C of the quantum count: the best partition for each count (acceptable first), its cost and its trade-off. The count guard
- * looks at the number of quanta only; the verdict says whether the partition itself is acceptable. An unacceptable
- * option stays on the list for the reviewer, but the selection starts from the first acceptable one that passes the guard.
+ * Options A/B/C of the quantum count: the best partition for each count (acceptable first), its cost and its trade-off. Code
+ * picked the groups: what the LLM says of a count is in the proposal list above, not here. The count guard looks at the
+ * number of quanta only; the verdict says whether the partition itself is acceptable. An unacceptable option stays on
+ * the list for the reviewer, but the selection starts from the first acceptable one that passes the guard.
  */
 export function CountOptions({ options, names }: { options: CountOption[]; names: Map<string, string> }) {
   if (!options.length) return <p className="m-0 text-muted">No option: no partition satisfies the hard rules.</p>;
@@ -40,7 +41,6 @@ export function CountOptions({ options, names }: { options: CountOption[]; names
           </span>
           {o.acceptability && <Verdict a={o.acceptability} />}
           <span className="text-ink-2">{o.tradeoff}</span>
-          {o.llmRationale && <span className="text-tag text-ink-2">LLM: {o.llmRationale}</span>}
           {o.checks.map((c) => <span key={c} className="text-tag text-wait">⚠ {c}</span>)}
         </li>
       ))}
