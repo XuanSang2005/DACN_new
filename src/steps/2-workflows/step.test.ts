@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AnsweredClarification } from '../../contracts/clarification.js';
 import type { Finding } from '../../contracts/finding.js';
+import { ASSUMED_ANSWERS_RULE, QUALITY_TARGET } from '../../contracts/glossary.js';
 import { SystemInput } from '../../contracts/input.js';
 import { DataPolicy, DataRecord, OperationRecord, RuleRecord, SourceRef, SYSTEM_ACTOR, WorkflowAnalysis, WorkflowRecord } from '../../contracts/workflows.js';
 import { toProviderSchema } from '../../llm/schema.js';
@@ -337,17 +338,18 @@ describe('prompt.ts', () => {
     expect(lines.slice(at + 1).some((l) => l.startsWith('## '))).toBe(false);
   });
 
+  const systemOf = (messages: { content: string }[]) => messages[0]!.content;
+  const line = (messages: { content: string }[], start: string) => systemOf(messages).split('\n').find((l) => l.startsWith(`- ${start}`)) ?? '';
+
   it('system prompts name the fields, forbid inventing and explain assumed answers', () => {
-    const assumedRule =
-      'The section `Assumed answers (not confirmed by the Solution Architect)` holds answers the pipeline assumed because the Solution Architect has not answered yet. Build on them where needed, but a record that exists, or holds a detail, only because of an assumed answer has `basis` `unknown`, never `explicit`; cite the requirement the question was about.';
     for (const scope of ['functional', 'non-functional'] as const) {
       const o = buildOperationsMessages(clinic, none, batch, nothing, scope)[0]!.content;
-      for (const word of ['name', 'actors', 'sources', 'reads', 'writes', 'rules', 'basis', 'explicit', 'inferred', 'unknown', 'system', 'Do not invent', 'Data already named', 'Rules already worded', assumedRule]) expect(o).toContain(word);
+      for (const word of ['name', 'actors', 'sources', 'reads', 'writes', 'rules', 'basis', 'explicit', 'inferred', 'unknown', 'system', 'Do not invent', 'Data already named', 'Rules already worded', ASSUMED_ANSWERS_RULE.plain]) expect(o).toContain(word);
       // Live runs before 29/11/2026: whether an NFR was cited depended on the batch it fell into.
       expect(o).not.toContain('restricts an operation');
     }
     const w = buildWorkflowsMessages(clinic, none, kept)[0]!.content;
-    for (const word of ['operationIds', 'steps', 'conditions', 'exceptions', 'sources', 'Do not invent', 'Assumed answers (not confirmed by the Solution Architect)']) expect(w).toContain(word);
+    for (const word of ['operationIds', 'steps', 'conditions', 'exceptions', 'sources', 'Do not invent', ASSUMED_ANSWERS_RULE.plain]) expect(w).toContain(word);
   });
 
   it('the two operations scopes ask for different things', () => {
@@ -357,6 +359,44 @@ describe('prompt.ts', () => {
     expect(functional).toContain('functional requirements');
     expect(other).toContain('non-functional requirements and constraints');
     expect(other).toContain('Never repeat or restate a listed operation');
+  });
+
+  it('an action named next to a quality target gives an operation, in the call that may cite its requirement; an interface does not', () => {
+    // mama-crm runs of 27/12/2026: importing scanned documents "within 24 hours" gave no operation in 10 of 10 runs, and handing evidence
+    // to an auditor "within 90 minutes" cited its own requirement in 2 of 10: the prompt said such a requirement calls for no operation.
+    const other = systemOf(buildOperationsMessages(clinic, none, ['R3'], nothing, 'non-functional'));
+    expect(other).toContain(`states nothing but a ${QUALITY_TARGET}`);
+    for (const phrase of ['One that also names a business action no listed operation performs', 'described without the target', 'An interface the system must offer to other systems is not an operation']) expect(other).toContain(phrase);
+    const functional = systemOf(buildOperationsMessages(clinic, none, batch, nothing, 'functional'));
+    expect(functional).toContain('leave an action that only they name to that call');
+    expect(functional).not.toContain('also names a business action');
+  });
+
+  it('the basis of an operation is that of its action: a detail from an assumed answer does not change it', () => {
+    // fix-sonnet56-biking2-r1 marked entering an odometer reading and converting a track file unknown, although FR-002 and FR-003 name them, for a rule or an actor an assumed answer gave.
+    const messages = buildOperationsMessages(clinic, none, batch, nothing, 'functional');
+    expect(line(messages, '`basis`')).toContain('`unknown` when the operation exists only because of an assumed answer; it then cites the requirement the question was about');
+    expect(line(messages, '`basis`')).toContain('its data and its rules do not change the basis');
+    expect(systemOf(messages)).not.toContain('or holds a detail');
+  });
+
+  it('reads includes the data the rules of the operation depend on', () => {
+    expect(line(buildOperationsMessages(clinic, none, batch, nothing, 'functional'), '`reads`')).toContain('including the data its `rules` depend on');
+  });
+
+  it('a quality target is neither a condition nor an exception of a workflow', () => {
+    // All 10 mama-crm runs of 27/12/2026 listed one, such as "The evidence is made completely accessible within at most 90 minutes".
+    expect(line(buildWorkflowsMessages(clinic, none, kept), '`exceptions`')).toContain(`A ${QUALITY_TARGET} is neither a condition nor an exception`);
+  });
+
+  it('system prompts name no term of an evaluation case', () => {
+    const all = [
+      buildOperationsMessages(clinic, none, batch, nothing, 'functional'),
+      buildOperationsMessages(clinic, none, ['R3'], nothing, 'non-functional'),
+      buildWorkflowsMessages(clinic, none, kept),
+      buildDataPolicyMessages(clinic, none, { operations: [], data: [], rules: [] }),
+    ];
+    for (const m of all) expect(systemOf(m)).not.toMatch(/campaign|mandator|biker|bicycle|odometer|auditor|clinic|patient|slot|booking|phòng khám|bệnh nhân/iu);
   });
 });
 
@@ -859,9 +899,18 @@ describe('data policy', () => {
 
     it('system prompt defines the three values, stays on business consistency and asks for the input language', () => {
       const system = buildDataPolicyMessages(clinic, { answered: [], assumed: [] }, { operations: [], data: [], rules: [] })[0]!.content;
-      for (const word of ['`keep_shared`', '`splittable`', '`unknown`', 'consistent, current version', 'no databases', 'no transactions', 'Do not invent', 'Assumed answers (not confirmed by the Solution Architect)', 'language the requirement texts']) {
+      for (const word of ['`keep_shared`', '`splittable`', '`unknown`', 'consistent, current version', 'no databases', 'no transactions', 'Do not invent', ASSUMED_ANSWERS_RULE.plain, 'language the requirement texts']) {
         expect(system).toContain(word);
       }
+    });
+
+    it('keep_shared rests on a stated rule; an assumed answer leaves the policy unknown, and an order of steps is no such rule', () => {
+      // mama-crm runs of 27/12/2026: data was kept shared for "the ban on configuration changes after execution starts", which only an assumed
+      // answer gave, and for "every incoming file must be archived before processing", which is an order.
+      const line = (start: string) => buildDataPolicyMessages(clinic, { answered: [], assumed: [] }, { operations: [], data: [], rules: [] })[0]!.content.split('\n').find((l) => l.startsWith(`- ${start}`)) ?? '';
+      for (const phrase of ['a stated business rule (a requirement, an acceptance criterion or an answer of the Solution Architect)', 'An order of steps (one is finished before another starts) is not such a rule']) expect(line('`keep_shared`')).toContain(phrase);
+      expect(line('`unknown`')).toContain('the only rule that calls for one current version, listed or not, comes from an assumed answer');
+      expect(line('`reason`')).toContain('For `unknown`, name the assumed answer that calls for one current version');
     });
 
     it('no call when there is no data; no call when the run is already stopped', async () => {
@@ -877,18 +926,18 @@ describe('data policy', () => {
   });
 
   describe('rules', () => {
-    it('clean answer: every policy applied, the reason kept only for keep_shared and splittable, no finding', async () => {
+    it('clean answer: every policy applied with its reason, also why it is unknown, no finding', async () => {
       const r = await run({
         data: [
           { id: 'D1', policy: 'keep_shared', reason: 'Một slot có tối đa một lịch được xác nhận.' },
           { id: 'D2', policy: 'keep_shared', reason: '' },
-          { id: 'D3', policy: 'unknown', reason: 'Không rõ.' },
+          { id: 'D3', policy: 'unknown', reason: 'Chỉ câu trả lời giả định cần một phiên bản hiện hành.' },
         ],
       });
       expect(policies(r)).toEqual([
         ['D1', 'keep_shared', 'Một slot có tối đa một lịch được xác nhận.'],
         ['D2', 'keep_shared', null],
-        ['D3', 'unknown', null],
+        ['D3', 'unknown', 'Chỉ câu trả lời giả định cần một phiên bản hiện hành.'],
       ]);
       expect(r.findings).toEqual([]);
       expect(readOut('normalized.json').data).toHaveLength(3);
@@ -908,7 +957,7 @@ describe('data policy', () => {
       expect(r.findings).toEqual([{ ruleId: RULES.DUPLICATE_POLICY, severity: 'info', path: '/data/1/id', recordId: 'D1', message: expect.any(String) }]);
     });
 
-    it('UNKNOWN-VALUE: an odd policy word is folded; one outside the list is unknown with a warning', async () => {
+    it('UNKNOWN-VALUE: an odd policy word is folded; one outside the list is unknown with a warning, without the reason given for it', async () => {
       const r = await run({ data: [{ id: 'D1', policy: 'Keep Shared', reason: 'x' }, { id: 'D2', policy: 'maybe', reason: 'y' }, { id: 'D3', policy: ' SPLITTABLE', reason: 'z' }] });
       expect(policies(r)).toEqual([['D1', 'keep_shared', 'x'], ['D2', 'unknown', null], ['D3', 'splittable', 'z']]);
       expect(r.findings).toEqual([{ ruleId: RULES.UNKNOWN_VALUE, severity: 'warning', path: '/data/1/policy', recordId: 'D2', message: expect.stringContaining('"maybe"') }]);

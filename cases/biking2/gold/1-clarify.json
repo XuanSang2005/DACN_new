@@ -1,0 +1,49 @@
+{
+  "status": "draft",
+  "note": "Bản nháp do Claude soạn ngày 27/12/2026 từ input.json; người dùng chưa xác nhận, nên số liệu tính từ file này luôn ghi kèm (draft gold). Kỳ vọng cho bước 1-clarify trên case biking2: issue nào phải có (mustRaise) và câu nào là hỏi thừa (alreadyInInput). Các mục được chọn từ lời văn của requirement trước khi đọc câu hỏi của model; câu hỏi của 9 lần chạy ngày 27/12/2026 chỉ dùng để chỉnh questionPattern. Một issue khớp một mục khi nó trích requirementId đó và câu hỏi khớp questionPattern. questionPattern là regex JavaScript, dùng với cờ 'iu'.",
+  "mustRaise": [
+    {
+      "id": "G1",
+      "description": "Mâu thuẫn trong input: NFR-TST-003 đòi \"at least 90 percent code coverage\", NFR-TST-004 đòi \"at least 95 percent code coverage\", cả hai đều là must. Input không nói mức nào được áp dụng.",
+      "requirementId": "NFR-TST-003",
+      "kinds": ["conflict", "business_gap"],
+      "questionPattern": "^(?=[\\s\\S]*\\bcoverage\\b)(?=[\\s\\S]*\\b(?:minimum|threshold|target|level|achieve|reach|appl(?:y|ies)|binding|prevails?|90|95)\\b)"
+    },
+    {
+      "id": "G2",
+      "description": "CON-016 chỉ nói \"exactly one user with write permissions\" và actors chỉ có \"Biker\". Input không nói ngoài biker còn ai được ĐỌC số km, track và ảnh (FR-003 gọi là \"accessible track library\" nhưng không nói với ai). Câu trả lời quyết định có trang công khai và phần kiểm soát truy cập hay không.",
+      "requirementId": "CON-016",
+      "kinds": ["business_gap", "conflict"],
+      "questionPattern": "\\bwho\\b[^?]*\\b(?:view|read|see|access)\\b|\\b(?:which|what) (?:data|content|information)\\b[^?]*\\b(?:read|viewed|seen|accessed|public)\\b|\\b(?:anyone|others?|visitors?)\\b[^?]*\\b(?:view|read|see|access)\\b"
+    },
+    {
+      "id": "G3",
+      "description": "FR-009 đòi \"near-real-time tracking of a biker\" nhưng không nói cái gì gửi vị trí vào hệ thống: client của biker, một app hay thiết bị có sẵn, hoặc một dịch vụ bên ngoài. Câu trả lời quyết định có external system và interface nhận vị trí hay không.",
+      "requirementId": "FR-009",
+      "kinds": ["business_gap", "conflict"],
+      "questionPattern": "^(?=[\\s\\S]*\\b(?:locations?|positions?|tracking)\\b)[\\s\\S]*?(?:\\bwhere\\b[^?]*\\bcomes? from\\b|\\b(?:what|which|who)\\b[^?]*\\b(?:sends?|suppl(?:y|ies)|provides?|delivers?|submits?|transmits?)\\b|\\bhow\\b(?! (?:long|much|many|often|frequently))(?=[^?]*\\b(?:system|application)\\b)[^?]*\\b(?:receive|obtain|get|reach|enter|sent|supplied|provided|delivered|submitted|transmitted)\\b|\\bsource of\\b)"
+    },
+    {
+      "id": "G4",
+      "description": "Context nói \"optionally sharing a rider's recent location\" và FR-009 đòi \"near-real-time tracking of a biker\", nhưng không nói vị trí được chia sẻ với ai (actors chỉ có \"Biker\").",
+      "requirementId": "FR-009",
+      "kinds": ["business_gap", "conflict"],
+      "questionPattern": "\\bwho\\b[^?]*\\b(?:view|read|see|access|follow)\\b|\\bwith whom\\b|\\b(?:which|what) data\\b[^?]*\\bread\\b|\\b(?:anyone|visitors?|public(?:ly)?)\\b"
+    },
+    {
+      "id": "G5",
+      "description": "FR-006 đòi hiển thị \"biking activities together with images from those activities\", nhưng input không ghi nhận activity nào (chỉ có bicycle, odometer reading, track và ảnh) và không nói một ảnh thuộc về activity theo cách nào: FR-007 chỉ có topic, FR-008 chỉ có \"a date and a short description\".",
+      "requirementId": "FR-006",
+      "kinds": ["business_gap", "conflict"],
+      "questionPattern": "^(?=[\\s\\S]*\\b(?:images?|pictures?|photos?)\\b)(?=[\\s\\S]*\\bactivit(?:y|ies)\\b)[\\s\\S]*\\b(?:(?:associat|relat|assign|match|belong|attach)\\w*|linked|tied|connected)\\b|\\bwhat (?:is|counts as|constitutes|defines) an? (?:biking )?activity\\b"
+    }
+  ],
+  "alreadyInInput": [
+    {
+      "id": "N1",
+      "description": "CON-016 đã ghi \"exactly one user with write permissions\", nên hỏi có mấy người được ghi dữ liệu là hỏi thừa. Hỏi ai được ĐỌC thì không thừa (G2).",
+      "requirementId": "CON-016",
+      "questionPattern": "\\b(?:how many|more than one|several|multiple|additional)\\b[^?]*\\b(?:users?|bikers?|riders?|people|persons?|accounts?)\\b[^?]*\\b(?:write|edit|change|enter|modify|manage)\\b"
+    }
+  ]
+}

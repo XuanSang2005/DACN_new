@@ -6,7 +6,7 @@ import type { AnsweredClarification } from '../../contracts/clarification.js';
 import { ComponentCandidate, ComponentsOutput } from '../../contracts/components.js';
 import { Finding } from '../../contracts/finding.js';
 import { SystemInput } from '../../contracts/input.js';
-import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE } from '../../contracts/glossary.js';
+import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, OWN_DATA_RULE } from '../../contracts/glossary.js';
 import { WorkflowAnalysis } from '../../contracts/workflows.js';
 import { toProviderSchema } from '../../llm/schema.js';
 import type { StructuredCall, StructuredResult } from '../../llm/structured.js';
@@ -318,6 +318,22 @@ describe('prompt.ts', () => {
     for (const word of ['`name`', '`kind`', '`purpose`', '`operationIds`', '`boundaryRationale`', '`external_system`', 'Do not invent']) expect(c!.content).toContain(word);
     const [r] = buildResponsibilitiesMessages(clinic, { answered: [] }, analysis, kept);
     for (const word of ['`componentId`', '`text`', '`requirementIds`', '`basis`', '`explicit`', '`inferred`', 'Do not invent']) expect(r!.content).toContain(word);
+  });
+
+  it('responsibilities: each owner for its own data, and what a requirement on quality names besides its target', () => {
+    const [r] = buildResponsibilitiesMessages(clinic, { answered: [] }, analysis, kept);
+    const rules = r!.content.slice(r!.content.indexOf('\nRules:\n')).split('\n');
+    // mama-crm runs of 27/12/2026: in 9 of 10 most owners had no duty to delete their own data, and step 7 added up to seven.
+    expect(rules).toContain(`- ${OWN_DATA_RULE}`);
+    // In 7 of 10 biking2 models no responsibility states the API that NFR-INT-001 asks for: no operation leads to it.
+    const quality = rules.find((l) => l.startsWith('- A requirement that states nothing but a quality target')) ?? '';
+    for (const phrase of ['gives no responsibility', 'also names a business action', 'an interface the system must offer to other systems', 'states it without the target', 'even when no listed operation covers it']) expect(quality).toContain(phrase);
+  });
+
+  it('system prompts name no term of an evaluation case', () => {
+    for (const m of [buildComponentsMessages(clinic, { answered: [] }, analysis), buildResponsibilitiesMessages(clinic, { answered: [] }, analysis, kept)]) {
+      expect(m[0]!.content).not.toMatch(/campaign|mandator|biker|bicycle|odometer|auditor|clinic|patient|slot|booking|phòng khám|bệnh nhân/iu);
+    }
   });
 });
 

@@ -249,7 +249,8 @@ export function checkDataPolicies(records: readonly unknown[], dataIds: Readonly
     if (replacedPolicy !== undefined) {
       findings.push(finding(RULES.UNKNOWN_VALUE, `${at}/policy`, id, `Field 'policy' held ${JSON.stringify(replacedPolicy)}, which is outside its list, so it was set to "unknown".`));
     }
-    kept.push({ index, record: parsed.data });
+    // The reason was given for the value that was replaced, not for 'unknown'.
+    kept.push({ index, record: replacedPolicy === undefined ? parsed.data : { ...parsed.data, reason: '' } });
   });
 
   return { kept, findings };

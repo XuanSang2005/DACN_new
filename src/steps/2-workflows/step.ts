@@ -142,7 +142,7 @@ function derive(operations: readonly KeptOperation[], workflows: readonly KeptWo
 
 /**
  * The judged policies onto the data items; a data item without a usable policy stays 'unknown' and gets a finding.
- * The reason is kept only for keep_shared and splittable. Pure.
+ * An 'unknown' the LLM chose keeps its reason: the assumed answer that would call for one version. Pure.
  */
 function applyPolicies(data: readonly DataRecord[], judged: ReadonlyMap<string, LlmDataPolicy>): { data: DataRecord[]; findings: StepFinding[] } {
   const findings: StepFinding[] = [];
@@ -152,7 +152,7 @@ function applyPolicies(data: readonly DataRecord[], judged: ReadonlyMap<string, 
       findings.push(policyMissing(d.id, d.name));
       return d;
     }
-    return { ...d, policy: policy.policy, policyReason: policy.policy === 'unknown' || policy.reason === '' ? null : policy.reason };
+    return { ...d, policy: policy.policy, policyReason: policy.reason === '' ? null : policy.reason };
   });
   return { data: out, findings };
 }

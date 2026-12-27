@@ -56,6 +56,13 @@ function nullable(out: Record<string, unknown>, field: string): void {
   if (value === undefined || value === null || value === '' || (typeof value === 'string' && value.toLowerCase() === 'null')) out[field] = null;
 }
 
+/** An id that may be none: NO_ID and what `nullable` takes for null -> null; otherwise the known spelling. */
+function optionalId(out: Record<string, unknown>, field: string, known: readonly string[]): void {
+  if (typeof out[field] === 'string') out[field] = out[field].trim();
+  nullable(out, field);
+  if (typeof out[field] === 'string') out[field] = out[field].toLowerCase() === NO_ID ? null : canonical(out[field], known);
+}
+
 const mark = (out: Record<string, unknown>, replaced: Record<string, string>) => {
   if (Object.keys(replaced).length > 0) out.replaced = replaced;
   return out;
@@ -65,6 +72,8 @@ const listOf = (data: Record<string, unknown> | undefined, field: string, each: 
   const value = data?.[field];
   return Array.isArray(value) ? value.map(each) : null;
 };
+
+const MODES = ['sync', 'async', 'unknown'];
 
 export interface RelationshipIds {
   componentIds: readonly string[];
@@ -84,12 +93,25 @@ export function normalizeRelationship(raw: unknown, known: RelationshipIds): unk
   foldEnum(out, 'basis', ['explicit', 'inferred', 'unknown'], replaced);
   // Missing or null: the input did not show whether the caller waits.
   if (out.mode === undefined || out.mode === null) out.mode = 'unknown';
-  foldEnum(out, 'mode', ['sync', 'async', 'unknown'], replaced);
+  foldEnum(out, 'mode', MODES, replaced);
   return mark(out, replaced);
 }
 
 export const normalizeRelationships = (data: Record<string, unknown> | undefined, known: RelationshipIds) =>
   listOf(data, 'relationships', (r) => normalizeRelationship(r, known));
+
+/** A missing mode is left for the rules, unlike in a relationship: here it is all the record says. */
+export function normalizeMode(raw: unknown, relationshipIds: readonly string[]): unknown {
+  if (!isRecord(raw)) return raw;
+  const out = copy(raw, []);
+  const replaced: Record<string, string> = {};
+  if (typeof out.relationshipId === 'string') out.relationshipId = canonical(out.relationshipId.trim(), relationshipIds);
+  foldEnum(out, 'mode', MODES, replaced);
+  return mark(out, replaced);
+}
+
+export const normalizeModes = (data: Record<string, unknown> | undefined, relationshipIds: readonly string[]) =>
+  listOf(data, 'modes', (r) => normalizeMode(r, relationshipIds));
 
 export interface ScenarioIds {
   workflowIds: readonly string[];
@@ -97,23 +119,45 @@ export interface ScenarioIds {
   componentIds: readonly string[];
 }
 
-export function normalizeScenario(raw: unknown, known: ScenarioIds): unknown {
-  if (!isRecord(raw)) return raw;
-  const out = copy(raw, ['name', 'workflowId', 'walkthrough', 'uncovered']);
-  const replaced: Record<string, string> = {};
-  nullable(out, 'workflowId');
-  if (typeof out.workflowId === 'string' && out.workflowId.trim().toLowerCase() === NO_ID) out.workflowId = null;
-  if (typeof out.workflowId === 'string') out.workflowId = canonical(out.workflowId, known.workflowIds);
-  out.sources = normalizeList(out.sources, known.sourceKeys);
-  out.componentIds = normalizeList(out.componentIds, known.componentIds);
+/** The fields both scenario calls state: who takes part, the gap, the assumptions and the status. */
+function normalizeWalk(out: Record<string, unknown>, componentIds: readonly string[], replaced: Record<string, string>): void {
+  out.componentIds = normalizeList(out.componentIds, componentIds);
   out.assumptions = normalizeList(out.assumptions, []);
   nullable(out, 'uncovered');
-  foldEnum(out, 'kind', ['normal', 'exception'], replaced);
   foldEnum(out, 'status', ['covered', 'partial', 'not_covered'], replaced);
+}
+
+export function normalizeScenario(raw: unknown, known: ScenarioIds): unknown {
+  if (!isRecord(raw)) return raw;
+  const out = copy(raw, ['name', 'walkthrough', 'uncovered']);
+  const replaced: Record<string, string> = {};
+  optionalId(out, 'workflowId', known.workflowIds);
+  out.sources = normalizeList(out.sources, known.sourceKeys);
+  foldEnum(out, 'kind', ['normal', 'exception'], replaced);
+  normalizeWalk(out, known.componentIds, replaced);
   return mark(out, replaced);
 }
 
 export const normalizeScenarios = (data: Record<string, unknown> | undefined, known: ScenarioIds) => listOf(data, 'scenarios', (r) => normalizeScenario(r, known));
+
+export interface RecheckedScenarioIds {
+  /** The scenarios to walk again. */
+  scenarioIds: readonly string[];
+  componentIds: readonly string[];
+}
+
+/** A missing id is left for the rules: without it nobody knows which scenario was walked. */
+export function normalizeRecheckedScenario(raw: unknown, known: RecheckedScenarioIds): unknown {
+  if (!isRecord(raw)) return raw;
+  const out = copy(raw, ['walkthrough', 'uncovered']);
+  const replaced: Record<string, string> = {};
+  if (typeof out.scenarioId === 'string') out.scenarioId = canonical(out.scenarioId.trim(), known.scenarioIds);
+  normalizeWalk(out, known.componentIds, replaced);
+  return mark(out, replaced);
+}
+
+export const normalizeRecheckedScenarios = (data: Record<string, unknown> | undefined, known: RecheckedScenarioIds) =>
+  listOf(data, 'scenarios', (r) => normalizeRecheckedScenario(r, known));
 
 export interface ConcernIds {
   componentIds: readonly string[];
@@ -133,3 +177,19 @@ export function normalizeConcern(raw: unknown, known: ConcernIds): unknown {
 }
 
 export const normalizeConcerns = (data: Record<string, unknown> | undefined, known: ConcernIds) => listOf(data, 'concerns', (r) => normalizeConcern(r, known));
+
+export interface RecheckedConcernIds extends ConcernIds {
+  /** The concerns to check again. */
+  concernIds: readonly string[];
+}
+
+/** NO_ID and a missing id -> null: a new concern. */
+export function normalizeRecheckedConcern(raw: unknown, known: RecheckedConcernIds): unknown {
+  const out = normalizeConcern(raw, known);
+  if (!isRecord(out)) return out;
+  optionalId(out, 'concernId', known.concernIds);
+  return out;
+}
+
+export const normalizeRecheckedConcerns = (data: Record<string, unknown> | undefined, known: RecheckedConcernIds) =>
+  listOf(data, 'concerns', (r) => normalizeRecheckedConcern(r, known));

@@ -40,6 +40,13 @@ describe('9-review', () => {
     expect(rules(accept.findings)).toEqual([RULES.ACCEPT_WITH_OPEN_ISSUES, RULES.SUPERSEDES]);
   });
 
+  it('does not speak of open issues when the loop settled every one of them, but still says that a loop was cut off', () => {
+    const accept = (pkg: ReviewedPackage) => rules(review([], { revision: 2, decision: 'accept', comment: '' }, pkg, NOW).findings);
+    expect(accept({ ...open, stopped: 'settled', openIssueIds: [] })).toEqual([]);
+    expect(accept({ ...open, stopped: 'blocked', openIssueIds: [] })).toEqual([RULES.ACCEPT_WITH_OPEN_ISSUES]);
+    expect(accept({ ...open, stopped: 'no_progress' })).toEqual([RULES.ACCEPT_WITH_OPEN_ISSUES]);
+  });
+
   it('appends without changing earlier records; the latest record holds', () => {
     const first = review([], { revision: 1, decision: 'reject', comment: 'Tách thanh toán ra' }, clean, NOW);
     const frozen = structuredClone(first.reviews);

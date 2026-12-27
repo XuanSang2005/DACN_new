@@ -2,7 +2,7 @@ import type { AnsweredClarification, StepAnswers } from '../../contracts/clarifi
 import type { ComponentsOutput } from '../../contracts/components.js';
 import type { Constraint, Requirement, SystemInput } from '../../contracts/input.js';
 import type { WorkflowAnalysis } from '../../contracts/workflows.js';
-import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, definitions, PIPELINE_CONTEXT } from '../../contracts/glossary.js';
+import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, COVERAGE_RULE, definitions, PIPELINE_CONTEXT } from '../../contracts/glossary.js';
 import type { ChatMessage } from '../../llm/structured.js';
 import { targetKey } from './contract.js';
 
@@ -22,6 +22,7 @@ Rules:
 - \`supportingResponsibilityIds\`: other responsibilities the obligation also needs, chosen only from the given responsibility ids. Never put the same id in both lists.
 - A requirement may involve several components, and a component may serve several requirements.
 - \`status\`: \`covered\` when the listed responsibilities state the whole obligation; \`partial\` when they state only part of it; \`not_covered\` when no responsibility states it; \`system_wide\` when the requirement is system-wide as defined above. For a \`system_wide\` target, responsibilities it directly restricts may be listed as supporting.
+- ${COVERAGE_RULE}
 - A responsibility that cites the requirement id is not by itself coverage: the text of the responsibility must actually state the obligation.
 - \`uncovered\`: one sentence stating the part of the obligation that no responsibility represents. Required for \`partial\` and \`not_covered\`; null otherwise.
 - Judge only on the input, the answers and the listed components; treat the Solution Architect's answers as part of the input. Do not invent business facts, responsibilities, components or technologies, and do not propose changes to the components.

@@ -70,7 +70,10 @@ export interface StepAnswers {
  * with the records that may change once it is answered. Built by code (pipeline/).
  */
 export const OpenQuestion = z.strictObject({
-  /** The step 1 issue id (I1, ...), or Q1, ... for a question step 7 raised. */
+  /**
+   * The step 1 issue id (I1, ...), RQ1, ... for a question step 7 raised, or the id of the step 6 characteristic that
+   * asks it (CH1, ...). Runs stored before 2026-12-27 number those of step 7 Q1, ..., as the quanta of stages 4.5 to 4.8 are.
+   */
   id: Text,
   requirementIds: z.array(z.string()),
   question: Text,
@@ -80,13 +83,15 @@ export const OpenQuestion = z.strictObject({
    */
   assumedAnswer: Text.nullable().default(null),
   /**
-   * Answers of the Solution Architect that match no step 1 question by text (written against an
+   * Answers of the Solution Architect that match no question by text (written against an
    * earlier wording) but share a requirement with this one: they may already answer it. The
    * question is not closed on this; the Solution Architect or the reviewer decides.
    */
   possiblyAnswered: z.array(Text).default([]),
   neededBy: NeededBy,
+  /** For step 1, the components with a responsibility resting on one of the requirements; else those the question is about. */
   componentIds: z.array(z.string()),
+  /** For step 1 only; empty for the others. */
   responsibilityIds: z.array(z.string()),
   relationshipIds: z.array(z.string()),
 });

@@ -6,8 +6,9 @@ import type { PatchOp, PatchOutcome } from '../contracts/patch.js';
 // Applies patch operations to a component model, one after the other. Pure:
 // returns a new model and one outcome per op; an op that does not fit the model
 // as it stands is rejected and changes nothing. Ids are stable: a moved
-// responsibility keeps its id, so mappings stay valid. New ids never reuse an
-// old number.
+// responsibility keeps its id, so mappings stay valid. No id is given out twice,
+// also when its record is gone: concerns, scenarios and mappings that name it
+// are carried over to the next revision by id (ADR 0018).
 
 export interface PatchModel {
   components: ComponentCandidate[];
@@ -15,7 +16,7 @@ export interface PatchModel {
 }
 
 /** Next number after the highest `<prefix><n>` among `ids`. */
-function next(ids: readonly string[], prefix: string): number {
+function next(ids: Iterable<string>, prefix: string): number {
   let max = 0;
   for (const id of ids) {
     if (!id.startsWith(prefix)) continue;
@@ -34,16 +35,24 @@ function mergedBasis(a: Basis, b: Basis): Basis {
   return a === 'explicit' || b === 'explicit' ? 'explicit' : 'inferred';
 }
 
-export function applyPatch(model: PatchModel, ops: readonly PatchOp[]): { model: PatchModel; outcomes: PatchOutcome[] } {
+/** `retired`: the ids that earlier patches of the same model took out of it. The applier cannot see them, and none may come back. */
+export function applyPatch(model: PatchModel, ops: readonly PatchOp[], retired: readonly string[] = []): { model: PatchModel; outcomes: PatchOutcome[] } {
   const components: ComponentCandidate[] = model.components.map((c) => ({ ...c, responsibilities: [...c.responsibilities], operationIds: [...c.operationIds] }));
   let relationships: InteractionRecord[] = [...model.relationships];
   const find = (id: string) => components.find((c) => c.id === id);
-  const allResponsibilityIds = () => components.flatMap((c) => c.responsibilities.map((r) => r.id));
+  /** Every id given out so far; an op that takes a record out leaves its id here. */
+  const given = new Set([...retired, ...components.flatMap((c) => [c.id, ...c.responsibilities.map((r) => r.id)]), ...relationships.map((r) => r.id)]);
+  const newId = (prefix: string) => {
+    const id = `${prefix}${next(given, prefix)}`;
+    given.add(id);
+    return id;
+  };
 
   const outcomes = ops.map((op): PatchOutcome => {
     switch (op.op) {
       case 'add_component': {
-        if (find(op.id)) return rejected('duplicate_id');
+        if (given.has(op.id)) return rejected('duplicate_id');
+        given.add(op.id);
         components.push({ id: op.id, name: op.name, kind: op.kind, purpose: op.purpose, responsibilities: [], boundaryRationale: op.boundaryRationale, operationIds: [] });
         return applied([op.id]);
       }
@@ -83,7 +92,7 @@ export function applyPatch(model: PatchModel, ops: readonly PatchOp[]): { model:
       case 'add_responsibility': {
         const owner = find(op.componentId);
         if (!owner) return rejected('unknown_component');
-        const id = `${owner.id}.R${next(allResponsibilityIds(), `${owner.id}.R`)}`;
+        const id = newId(`${owner.id}.R`);
         owner.responsibilities.push({ id, text: op.text, sourceRequirementIds: op.sourceRequirementIds, basis: op.basis });
         return applied([id, owner.id]);
       }
@@ -112,7 +121,7 @@ export function applyPatch(model: PatchModel, ops: readonly PatchOp[]): { model:
         if (!find(op.from) || !find(op.to)) return rejected('unknown_component');
         if (op.from === op.to) return rejected('self_dependency');
         if (relationships.some((r) => r.from === op.from && r.to === op.to)) return rejected('duplicate_pair');
-        const id = `REL${next(relationships.map((r) => r.id).concat(model.relationships.map((r) => r.id)), 'REL')}`;
+        const id = newId('REL');
         relationships.push({ id, from: op.from, to: op.to, capability: op.capability, sourceRequirementIds: op.sourceRequirementIds, basis: op.basis, mode: op.mode, rationale: op.rationale, operationIds: [], workflowIds: [] });
         return applied([id, op.from, op.to]);
       }

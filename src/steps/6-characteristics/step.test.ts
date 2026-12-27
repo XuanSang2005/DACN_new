@@ -158,8 +158,8 @@ describe('contracts/characteristics.ts', () => {
     expect(BoundaryProposal.safeParse({ id: 'P1', ...prRec({ tradeoffs: [blank] }) }).success).toBe(false);
   });
 
-  it('quality has unknown; priority only must, should, could or null', () => {
-    expect(QualityKind.options).toContain('unknown');
+  it('quality has unknown, testability and simplicity; priority only must, should, could or null', () => {
+    expect(QualityKind.options).toEqual(expect.arrayContaining(['unknown', 'testability', 'simplicity']));
     expect(CharacteristicRecord.safeParse({ ...gold.characteristics[0], priority: 'high' }).success).toBe(false);
   });
 
@@ -236,6 +236,15 @@ describe('prompt.ts', () => {
     }
   });
 
+  it('questions already asked without an answer: own section in the first call, and the rule not to ask them again', () => {
+    // 30 stored runs of 27/12/2026: this step asked again what step 1 had asked for later (a peak load, a coverage threshold), because it did not see those questions.
+    const heading = '## Questions already asked, without an answer';
+    const m = buildCharacteristicsMessages(clinic, { answered }, analysis, components, interactions, [{ question: 'Bao nhiêu người dùng cùng lúc?', requirementIds: ['R4', 'R5'] }]);
+    expect(m[1]!.content).toContain(`${heading}\n- [R4, R5] Bao nhiêu người dùng cùng lúc?`);
+    expect(headingsOf(m[1]!.content)).toEqual([...BASE.slice(0, 8), heading, ...BASE.slice(8), '## Output language']);
+    expect(m[0]!.content).toContain('null otherwise, also when a question in the user message, answered or not, already asks for it');
+    expect(first[1]!.content).not.toContain(heading);
+  });
 
   it('headings come in order and Output language is last', () => {
     expect(headingsOf(first[1]!.content)).toEqual([...BASE, '## Output language']);
@@ -278,6 +287,8 @@ describe('prompt.ts', () => {
     const a = first[0]!.content;
     const b = second[0]!.content;
     for (const word of ['every non-functional requirement and every constraint', 'architectural', 'operationIds', 'metric priorities', 'question', 'verification', 'false']) expect(a).toContain(word);
+    // Two of the three cases ask for an easy screen or API: that is not the simplicity stage 4.6 rates.
+    expect(a).toContain('`simplicity` is about the design');
     for (const word of ['differ', 'An empty list is a valid', 'characteristicIds', 'Never empty', 'tradeoffs', 'targetComponentId', '`none` for a new component']) expect(b).toContain(word);
     for (const s of [a, b]) expect(s).toContain('Do not invent');
   });
@@ -299,6 +310,13 @@ describe('normalize.ts', () => {
     expect(normalizeCharacteristic(chRec({ quality: ' Data Integrity ', requirementIds: 'r4', operationIds: null, conditions: '', question: 'null', architectural: 'False', goal: ' g ' }), chIds)).toEqual(
       chRec({ quality: 'data_integrity', requirementIds: ['R4'], operationIds: [], conditions: null, question: null, architectural: false, goal: 'g' }),
     );
+  });
+
+  it('characteristic: every quality the contract offers is kept, however it is spelt', () => {
+    for (const quality of QUALITIES) {
+      expect(normalizeCharacteristic(chRec({ quality }), chIds)).toEqual(chRec({ quality }));
+      expect(normalizeCharacteristic(chRec({ quality: ` ${quality.toUpperCase().replaceAll('_', ' ')} ` }), chIds)).toEqual(chRec({ quality }));
+    }
   });
 
   it('characteristic: an unknown quality becomes unknown with a mark; a non-boolean string stays', () => {
@@ -355,6 +373,49 @@ describe('step.ts: calls', () => {
     const args = [clone(clinic), clone(analysis), clone(components), clone(interactions)] as const;
     for (const a of args) deepFreeze(a);
     await expect(analyseCharacteristics(args[0], args[1], args[2], args[3], { artefactDir: dir }, fakeLlm().deps)).resolves.toMatchObject({ ok: true });
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('step.ts: recheck after step 7 (previous)', () => {
+  const proposal = (id: string): BoundaryProposal => ({ id, componentId: 'C1', operationIds: ['OP2'], targetComponentId: null, characteristicIds: ['CH3'], reason: 'r', benefit: 'b', tradeoffs: [], assumptions: [] });
+  const earlier = { ...gold, proposals: [proposal('P1'), proposal('P2')] };
+  /** OP2 moved from C1 to C3. */
+  const moved = { components: components.components.map((c) => (c.id === 'C1' ? { ...c, operationIds: ['OP1'] } : c.id === 'C3' ? { ...c, operationIds: [...c.operationIds, 'OP2'] } : c)) };
+  const recheck = (now: typeof components, openProposalIds: string[], script: Script = {}) => {
+    const fake = fakeLlm(script);
+    const previous = { components: components.components, output: earlier, openProposalIds };
+    return analyseCharacteristics(clinic, analysis, now, interactions, { answered, artefactDir: dir, previous }, fake.deps).then((result) => ({ result, calls: fake.calls }));
+  };
+
+  it('no operation moved: no call; the characteristics stay and only the proposals step 7 left open carry over', async () => {
+    const { result, calls } = await recheck(components, ['P2']);
+    expect(calls).toEqual([]);
+    expect(result.calls).toBe(0);
+    expect(result.output.characteristics).toEqual(gold.characteristics);
+    expect(result.output.proposals).toEqual([proposal('P2')]);
+    expect(readOut('input.json').previous.openProposalIds).toEqual(['P2']);
+  });
+
+  it('a component added without operations does not count as a move', async () => {
+    const added = { components: [...components.components, { ...components.components[1]!, id: 'C4', operationIds: [] }] };
+    const { calls } = await recheck(added, []);
+    expect(calls).toEqual([]);
+  });
+
+  it('an operation moved: the characteristics stay with their components derived again, and only the proposals call runs', async () => {
+    const { result, calls } = await recheck(moved, ['P1', 'P2'], { proposals: prs(prRec({ componentId: 'C3', operationIds: ['OP2'] })) });
+    expect(calls.map((c) => c.name)).toEqual(['proposals']);
+    expect(result.output.characteristics.map((c) => c.id)).toEqual(gold.characteristics.map((c) => c.id));
+    expect(result.output.characteristics.find((c) => c.id === 'CH1')!.componentIds).toEqual(['C1', 'C3']);
+    expect(result.output.proposals).toEqual([expect.objectContaining({ id: 'P1', componentId: 'C3' })]);
+  });
+
+  it('REQUIREMENT-NOT-ANALYSED is reported again from the kept characteristics', async () => {
+    const narrow = { ...earlier, characteristics: gold.characteristics.filter((c) => !c.sourceRequirementIds.includes('R5')) };
+    const fake = fakeLlm();
+    const result = await analyseCharacteristics(clinic, analysis, components, interactions, { artefactDir: dir, previous: { components: components.components, output: narrow, openProposalIds: [] } }, fake.deps);
+    expect(byRule(result.findings, RULES.REQUIREMENT_NOT_ANALYSED).map((f) => f.message)).toEqual([expect.stringContaining('R5')]);
   });
 });
 

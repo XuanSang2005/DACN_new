@@ -11,7 +11,7 @@ import { Finding } from '../../contracts/finding.js';
 import { SystemInput } from '../../contracts/input.js';
 import { InteractionsOutput } from '../../contracts/interactions.js';
 import { MappingOutput } from '../../contracts/mapping.js';
-import { ChangeRecord, RestructuredModel, RestructureOutput } from '../../contracts/restructure.js';
+import { ChangeRecord, IssueRecord, RestructuredModel, RestructureOutput, type SettledIssue } from '../../contracts/restructure.js';
 import { WorkflowAnalysis } from '../../contracts/workflows.js';
 import { toProviderSchema } from '../../llm/schema.js';
 import type { StructuredCall, StructuredResult } from '../../llm/structured.js';
@@ -19,7 +19,7 @@ import { buildPatchSchema, buildRemapSchema, NEW_KEYS, PATCH_LISTS } from './con
 import { normalizeChange, normalizeMapping, normalizePatch } from './normalize.js';
 import { buildPatchMessages, buildRemapMessages, changeLines } from './prompt.js';
 import { RULES } from './rules.js';
-import { collectIssues, restructure } from './step.js';
+import { collectIssues, cycleIssues, restructure } from './step.js';
 
 const readJson = (path: string): any => JSON.parse(readFileSync(new URL(`../../../cases/${path}`, import.meta.url), 'utf8'));
 const clinic = SystemInput.parse(readJson('clinic/input.json'));
@@ -41,6 +41,16 @@ const patch = (lists: Partial<Record<(typeof PATCH_LISTS)[number], unknown[]>>) 
 const addResp = (o: Record<string, unknown> = {}) => ({ componentId: 'C1', text: 'Chỉ bệnh nhân hủy lịch của mình.', requirementIds: ['R2'], basis: 'explicit', reason: 'Solution Architect trả lời.', issueIds: ['CN1'], ...o });
 const decline = (issueId: string) => ({ issueId, reason: 'Solution Architect phải quyết.' });
 const declineAll = () => ['S3', 'S4', 'M4'].map(decline);
+
+/** A model of these components with these dependencies, `REL1` first; the capability says what `to` gives. */
+function sketch(names: readonly string[], edges: readonly (readonly [from: string, to: string])[], external: readonly string[] = []): RestructuredModel {
+  const id = (name: string) => `C${names.indexOf(name) + 1}`;
+  return {
+    revision: 0,
+    components: names.map((name) => ({ id: id(name), name, kind: external.includes(name) ? 'external_system' : 'component', purpose: 'p', responsibilities: [], boundaryRationale: null, operationIds: [] })),
+    relationships: edges.map(([from, to], i) => ({ ...interactions.relationships[0]!, id: `REL${i + 1}`, from: id(from), to: id(to), capability: `what ${to} holds` })),
+  };
+}
 
 type Entry = Record<string, unknown> | 'fail';
 type Script = Partial<Record<'patch' | 'remap', Entry>>;
@@ -96,7 +106,7 @@ describe('contracts/restructure.ts', () => {
 // ---------------------------------------------------------------------------
 describe('collectIssues', () => {
   it('clinic: the concern, the two open scenarios and the partial mapping, with their own ids', () => {
-    const issues = collectIssues(model, mapping, interactions, characteristics);
+    const issues = collectIssues(analysis, model, mapping, interactions, characteristics);
     expect(issues.map((i) => [i.id, i.source])).toEqual([
       ['CN1', 'concern'],
       ['S3', 'scenario'],
@@ -106,33 +116,139 @@ describe('collectIssues', () => {
     expect(issues[3]!.text).toContain('R2 is partial');
   });
 
-  it('a mapping issue settled earlier with the same id and text is left out; a changed one or a concern is not', () => {
-    const m4 = collectIssues(model, mapping, interactions, characteristics).find((i) => i.id === 'M4')!;
-    const settled = (o: Partial<{ issueId: string; source: 'mapping' | 'concern'; issueText: string }>) => [{ issueId: 'M4', source: 'mapping' as const, issueText: m4.text, decision: 'decline' as const, reason: 'r', question: null, ...o }];
-    expect(collectIssues(model, mapping, interactions, characteristics, settled({})).map((i) => i.id)).toEqual(['CN1', 'S3', 'S4']);
+  it('a mapping issue settled earlier with the same id and text is left out; a changed one is not', () => {
+    const m4 = collectIssues(analysis, model, mapping, interactions, characteristics).find((i) => i.id === 'M4')!;
+    const settled = (o: Partial<{ issueText: string }>) => [{ issueId: 'M4', source: 'mapping' as const, issueText: m4.text, decision: 'decline' as const, reason: 'r', question: null, ...o }];
+    expect(collectIssues(analysis, model, mapping, interactions, characteristics, settled({})).map((i) => i.id)).toEqual(['CN1', 'S3', 'S4']);
     // Run mama-crm 04-59-49: the remap reworded the uncovered sentence of a declined mapping; it is still the same issue.
-    expect(collectIssues(model, mapping, interactions, characteristics, settled({ issueText: 'R2 is partial: câu khác.' })).map((i) => i.id)).not.toContain('M4');
-    expect(collectIssues(model, mapping, interactions, characteristics, settled({ issueText: 'R2 is not_covered: khác.' })).map((i) => i.id)).toContain('M4');
-    // Concern ids are renumbered every pass, so a settled concern is not matched by id; steps 5-6 are told instead.
-    expect(collectIssues(model, mapping, interactions, characteristics, settled({ issueId: 'CN1', source: 'concern', issueText: interactions.concerns[0] ? `${interactions.concerns[0].kind}: ${interactions.concerns[0].description}` : 'x' })).map((i) => i.id)).toContain('CN1');
+    expect(collectIssues(analysis, model, mapping, interactions, characteristics, settled({ issueText: 'R2 is partial: câu khác.' })).map((i) => i.id)).not.toContain('M4');
+    expect(collectIssues(analysis, model, mapping, interactions, characteristics, settled({ issueText: 'R2 is not_covered: khác.' })).map((i) => i.id)).toContain('M4');
+  });
+
+  describe('a decision of an earlier pass on a concern, a scenario or a proposal', () => {
+    const settle = (issueId: string, source: SettledIssue['source'], o: Partial<SettledIssue> = {}): SettledIssue => ({ issueId, source, issueText: 'câu cũ', decision: 'decline', reason: 'r', question: null, ...o });
+    const left = (settled: SettledIssue[], ch = characteristics) => collectIssues(analysis, model, mapping, interactions, ch, settled).map((i) => i.id);
+
+    it('leaves the concern or scenario out by its id, whatever the decision and the text', () => {
+      expect(left([settle('CN1', 'concern'), settle('S3', 'scenario', { decision: 'ask_ba', question: 'Ai quyết?' })])).toEqual(['S4', 'M4']);
+      expect(left([settle('CN1', 'scenario')])).toContain('CN1');
+    });
+
+    it('ends when step 5 judged the record again, until a later pass settles it once more', () => {
+      expect(left([settle('CN1', 'concern', { judgedAgain: true }), settle('S3', 'scenario', { judgedAgain: true })])).toEqual(ISSUE_IDS);
+      expect(left([settle('S3', 'scenario', { judgedAgain: true }), settle('S3', 'scenario')])).toEqual(['CN1', 'S4', 'M4']);
+    });
+
+    it('says nothing about a proposal with that id: step 6 numbers them anew when an operation moved (ADR 0012)', () => {
+      const proposal = { id: 'P1', componentId: 'C3', operationIds: ['OP4'], targetComponentId: null, characteristicIds: ['CH3'], reason: 'r', benefit: 'b', tradeoffs: [], assumptions: [] };
+      expect(left([settle('P1', 'proposal')], { ...characteristics, proposals: [proposal] })).toContain('P1');
+    });
   });
 
   it('a target covered by nobody says so, whatever step called it', () => {
     const none = { ...mapping, mappings: mapping.mappings.map((m) => (m.id === 'M4' ? { ...m, status: 'unknown' as const, primaryResponsibilityIds: [], supportingResponsibilityIds: [], uncovered: null } : m)) };
-    expect(collectIssues(model, none, interactions, characteristics).find((i) => i.id === 'M4')!.text).toBe('R2 is unknown: no responsibility is named for it, so it is not known whether the model states it');
+    expect(collectIssues(analysis, model, none, interactions, characteristics).find((i) => i.id === 'M4')!.text).toBe('R2 is unknown: no responsibility is named for it, so it is not known whether the model states it');
   });
 
-  it('a proposal becomes an issue naming the components', () => {
-    const withProposal = { ...characteristics, proposals: [{ id: 'P1', componentId: 'C3', operationIds: ['OP4'], targetComponentId: null, characteristicIds: ['CH3'], reason: 'Khác nhu cầu.', benefit: 'Tách tải.', tradeoffs: [], assumptions: [] }] };
-    const issue = collectIssues(model, mapping, interactions, withProposal).find((i) => i.id === 'P1')!;
-    expect(issue).toMatchObject({ source: 'proposal' });
-    expect(issue.text).toContain('Tra cứu dữ liệu');
-    expect(issue.text).toContain('a new component');
+  describe('a proposal of step 6', () => {
+    it('says which operations would move and where, why, what that gives and what it costs', () => {
+      // Run mama-crm/cmp-opus56-mama-crm-r3, revision 0. The passes were not told the costs, and declined all 13 proposals of the stored runs.
+      const proposal = {
+        id: 'P1', componentId: 'C4', operationIds: ['OP2'], targetComponentId: null, characteristicIds: ['CH9'],
+        reason: "Processing billing information handles clients' financial data and must comply with PCI DSS, whereas no such obligation is stated for collecting meter readings, handling identity images or processing contract or tariff changes. Keeping them together places content processing without financial data inside the same compliance boundary.",
+        benefit: 'A separate component for billing information could confine access to processed financial data and its compliance rules to a smaller boundary, so that changes to the other campaign kinds need not touch it. It does not by itself establish PCI DSS compliance.',
+        tradeoffs: [
+          'The new component needs its own dependencies on Campaign Administration, Client Data Management, Data Format Conversion and Mandator Data Isolation.',
+          'Campaign Data Deletion Control must coordinate the deletion of processed campaign content with one more data owner.',
+          'The generic, configuration-driven handling of campaign kinds must stay consistent across two components so that new campaigns still need no source code changes.',
+          'Data exchange, format conversion, archiving, client data management, partner supply and result management may still handle financial data, so the split reduces the compliance scope only within content processing.',
+        ],
+        assumptions: ["Contract or tariff changes, identity images and meter readings do not regularly contain clients' financial data."],
+      };
+      const stored: RestructuredModel = { revision: 0, components: [{ ...components[0]!, id: 'C4', name: 'Campaign Content Processing', operationIds: ['OP1', 'OP2'] }], relationships: [] };
+      const operations = [{ ...analysis.operations[0]!, id: 'OP2', name: 'Process billing information' }];
+      const issues = collectIssues({ ...analysis, operations }, stored, { ...mapping, mappings: [] }, { relationships: [], scenarios: [], concerns: [] }, { characteristics: [], proposals: [proposal] });
+      expect(issues).toEqual([{
+        id: 'P1',
+        source: 'proposal',
+        text: "Move OP2 Process billing information out of Campaign Content Processing to a new component: Processing billing information handles clients' financial data and must comply with PCI DSS, whereas no such obligation is stated for collecting meter readings, handling identity images or processing contract or tariff changes. Keeping them together places content processing without financial data inside the same compliance boundary."
+          + ' Benefit: A separate component for billing information could confine access to processed financial data and its compliance rules to a smaller boundary, so that changes to the other campaign kinds need not touch it. It does not by itself establish PCI DSS compliance.'
+          + ' Trade-offs: The new component needs its own dependencies on Campaign Administration, Client Data Management, Data Format Conversion and Mandator Data Isolation. Campaign Data Deletion Control must coordinate the deletion of processed campaign content with one more data owner. The generic, configuration-driven handling of campaign kinds must stay consistent across two components so that new campaigns still need no source code changes. Data exchange, format conversion, archiving, client data management, partner supply and result management may still handle financial data, so the split reduces the compliance scope only within content processing.',
+      }]);
+    });
+
+    it('names several operations and the component they would go to, and no costs when it states none', () => {
+      const proposal = { id: 'P1', componentId: 'C3', operationIds: ['OP3', 'OP4'], targetComponentId: 'C1', characteristicIds: ['CH3'], reason: 'Khác nhu cầu.', benefit: 'Tách tải.', tradeoffs: [], assumptions: [] };
+      const [op3, op4] = ['OP3', 'OP4'].map((id) => analysis.operations.find((o) => o.id === id)!.name);
+      const issue = collectIssues(analysis, model, mapping, interactions, { ...characteristics, proposals: [proposal] }).find((i) => i.id === 'P1')!;
+      expect(issue.text).toBe(`Move OP3 ${op3}; OP4 ${op4} out of Tra cứu dữ liệu to Quản lý lịch hẹn: Khác nhu cầu. Benefit: Tách tải.`);
+    });
+  });
+
+  describe('dependency cycles', () => {
+    const quiet = { relationships: [], scenarios: [], concerns: [] };
+    const covered = { ...mapping, mappings: [] };
+    const issuesOf = (m: RestructuredModel, settled?: SettledIssue[]) => collectIssues(analysis, m, covered, quiet, characteristics, settled);
+    const PAIR = [['Booking', 'Access'], ['Access', 'Booking']] as const;
+
+    it('two components that need each other: who they are, then each dependency between them', () => {
+      const issues = issuesOf(sketch(['Booking', 'Access', 'Reports'], [...PAIR, ['Reports', 'Booking']]));
+      expect(issues).toEqual([{
+        id: 'CY1',
+        source: 'cycle',
+        text: 'Booking and Access depend on each other in a cycle: REL1 Booking → Access (what Access holds); REL2 Access → Booking (what Booking holds).',
+      }]);
+      expect(IssueRecord.safeParse(issues[0]).success).toBe(true);
+    });
+
+    it('a larger cycle is one issue however many ways round it has; a separate cycle is another, in model order', () => {
+      const m = sketch(['Campaigns', 'Clients', 'Transport', 'Archive', 'Reports', 'Results'], [
+        ['Clients', 'Transport'], ['Transport', 'Campaigns'], ['Campaigns', 'Clients'], ['Clients', 'Campaigns'],
+        ['Transport', 'Archive'], ['Results', 'Reports'], ['Reports', 'Results'],
+      ]);
+      const issues = issuesOf(m);
+      expect(issues.map((i) => i.id)).toEqual(['CY1', 'CY2']);
+      expect(issues[0]!.text).toBe(
+        'Campaigns, Clients and Transport depend on each other in a cycle: REL1 Clients → Transport (what Transport holds); REL2 Transport → Campaigns (what Campaigns holds); '
+        + 'REL3 Campaigns → Clients (what Clients holds); REL4 Clients → Campaigns (what Campaigns holds).',
+      );
+      expect(issues[1]!.text).toMatch(/^Reports and Results depend on each other in a cycle: REL6 /);
+      expect(cycleIssues(m).map((c) => c.componentIds)).toEqual([['C1', 'C2', 'C3'], ['C5', 'C6']]);
+    });
+
+    it('an external system closes no cycle, and is not named in one', () => {
+      expect(issuesOf(sketch(['Booking', 'Payment provider'], [['Booking', 'Payment provider'], ['Payment provider', 'Booking']], ['Payment provider']))).toEqual([]);
+      const [issue] = issuesOf(sketch(['Booking', 'Access', 'Payment provider'], [...PAIR, ['Access', 'Payment provider'], ['Payment provider', 'Booking']], ['Payment provider']));
+      expect(issue!.text).not.toContain('Payment provider');
+    });
+
+    it.each(['decline', 'ask_ba'] as const)('one an earlier pass settled (%s) is not raised again while its members are the same', (decision) => {
+      const settle = (m: RestructuredModel): SettledIssue[] => issuesOf(m).map((i) => ({ issueId: i.id, source: i.source, issueText: i.text, decision, reason: 'Each needs the other.', question: decision === 'ask_ba' ? 'Who decides?' : null }));
+      const names = ['Booking', 'Access', 'Notices', 'Reports'];
+      const settled = settle(sketch(names, PAIR));
+      expect(issuesOf(sketch(names, PAIR), settled)).toEqual([]);
+      // The same members on a later revision: another dependency between them, other ids, and a cycle in front that takes the id CY1.
+      const later = sketch(['Notices', 'Reports', 'Booking', 'Access'], [['Notices', 'Reports'], ['Reports', 'Notices'], ...PAIR]);
+      expect(issuesOf(later, settled).map((i) => [i.id, i.text.split(' depend')[0]])).toEqual([['CY1', 'Notices and Reports']]);
+      // The cycle that is left keeps its own number, so the stored model leads back to it.
+      expect(issuesOf(later, settle(sketch(names, [['Notices', 'Reports'], ['Reports', 'Notices']]))).map((i) => i.id)).toEqual(['CY2']);
+      // A member more, or one fewer, is another cycle.
+      const wider = sketch(names, [...PAIR, ['Access', 'Notices'], ['Notices', 'Booking']]);
+      expect(issuesOf(wider, settled).map((i) => i.text.split(' depend')[0])).toEqual(['Booking, Access and Notices']);
+      expect(issuesOf(sketch(names, PAIR), settle(wider)).map((i) => i.id)).toEqual(['CY1']);
+    });
+
+    it('members are compared whole, also when a name holds a colon', () => {
+      const names = ['Desk: booking', 'Access', 'Notices'];
+      const settled = issuesOf(sketch(names, [['Desk: booking', 'Access'], ['Access', 'Desk: booking']])).map((i): SettledIssue => ({ issueId: i.id, source: i.source, issueText: i.text, decision: 'decline', reason: 'r', question: null }));
+      expect(issuesOf(sketch(names, [['Desk: booking', 'Notices'], ['Notices', 'Desk: booking']]), settled)).toHaveLength(1);
+    });
   });
 
   it('mama-crm recorded fixtures leave no issue', () => {
     const mamaModel = { revision: 0, components: ComponentsOutput.parse(readJson('mama-crm/gold/3-components.json').output).components, relationships: [] };
     const issues = collectIssues(
+      WorkflowAnalysis.parse(readJson('mama-crm/gold/2-workflows.json').analysis),
       mamaModel,
       MappingOutput.parse(readJson('mama-crm/gold/4-mapping.json').output),
       InteractionsOutput.parse(readJson('mama-crm/gold/5-interactions.json').output),
@@ -184,7 +300,7 @@ describe('contract.ts', () => {
 
 // ---------------------------------------------------------------------------
 describe('prompt.ts', () => {
-  const issues = collectIssues(model, mapping, interactions, characteristics);
+  const issues = collectIssues(analysis, model, mapping, interactions, characteristics);
   const p = buildPatchMessages(clinic, { answered }, analysis, model, issues);
   const r = buildRemapMessages(clinic, { answered }, analysis, gold.model, ['R2', 'R2#1']);
   const headingsOf = (text: string) => text.split('\n').filter((l) => l.startsWith('## '));
@@ -215,7 +331,29 @@ describe('prompt.ts', () => {
     for (const i of issues) expect(user).toContain(`- [${i.id}] (${i.source}) ${i.text}`);
   });
 
-  it('every kind of change is said in plain words; declines and rationales are said elsewhere', () => {
+  it('a dependency cycle is listed like any other issue, and the rules say how to answer it', () => {
+    const cyclic = sketch(['Booking', 'Access'], [['Booking', 'Access'], ['Access', 'Booking']]);
+    const [cycle] = cycleIssues(cyclic);
+    expect(buildPatchMessages(clinic, { answered }, analysis, cyclic, [cycle!.issue])[1]!.content).toContain(`## Open issues\n- [CY1] (cycle) ${cycle!.issue.text}\n`);
+    // Runs of 2026-12-27: 5 of 9 mama-crm models ended with a cycle no pass had been told about.
+    const rule = p[0]!.content.split('\n').find((l) => l.startsWith('- An issue marked `cycle`'))!;
+    for (const phrase of ['each listed dependency', 'no responsibility of `from` needs', 'to the component on the other side', 'which need runs in each direction', 'Never drop a needed dependency only to break the cycle']) {
+      expect(rule).toContain(phrase);
+    }
+    // In 4 stored mama-crm runs the cycle of the second pass held dependencies the first had added; "do not undo it" must not protect those.
+    const undo = p[0]!.content.split('\n').find((l) => l.startsWith('- `Changed in earlier passes`'))!;
+    expect(undo).toContain('when an issue marked `cycle` lists it and no responsibility needs it, drop it like any other');
+    // Code moves a responsibility without its dependencies (core/patch.ts), so the one the move made needless has to be dropped too.
+    expect(rule).toContain('drop the dependency this leaves without a need');
+  });
+
+  it('recognising who is acting is taken as given: such an issue is declined, not answered by a component', () => {
+    // biking2 runs of 2026-12-27: 4 of 9 got a component such as "Write Access" or "User Identification", which no requirement asks for.
+    const rule = p[0]!.content.split('\n').find((l) => l.startsWith('- An issue that only asks who recognises or identifies the person acting is declined'))!;
+    for (const phrase of ['describes sign-in, accounts or identities', 'give that as the reason', 'leave `question` empty', 'do not answer it with a new component or responsibility']) expect(rule).toContain(phrase);
+  });
+
+  it('every kind of change is said in plain words; declined and asked issues are said elsewhere', () => {
     const after: RestructuredModel = { ...model, revision: 1, components: [...model.components, { id: 'C4', name: 'Thông báo', kind: 'component', purpose: 'p', responsibilities: [], boundaryRationale: null, operationIds: [] }], relationships: model.relationships.slice(1) };
     const change = (kind: ChangeRecord['kind'], ...subjectIds: string[]): ChangeRecord => ({ id: 'CHG1', kind, subjectIds, reason: 'vì thế', issueIds: ['CN1'] });
     const rel1 = `the dependency of Tra cứu dữ liệu on Kiểm soát truy cập for "${model.relationships[0]!.capability}"`;
@@ -229,6 +367,7 @@ describe('prompt.ts', () => {
       'vì thế',
       'removed the component Kiểm soát truy cập, left empty',
       `dropped ${rel1} (why: vì thế)`,
+      'gave Quản lý lịch hẹn a new boundary rationale (why: vì thế)',
     ]);
   });
 
@@ -519,6 +658,54 @@ describe('step.ts', () => {
     });
   });
 
+  describe('a pass on a model with a dependency cycle', () => {
+    const cap = (id: string, from: string, to: string) => ({ ...model.relationships[0]!, id, from, to, capability: 'đọc chủ lịch hẹn' });
+    /** The gold model, whose C1 depends on C2, with C2 depending on C1 as well. */
+    const cyclic: RestructuredModel = { ...model, relationships: [...model.relationships, cap('REL4', 'C2', 'C1')] };
+    const pass = async (lists: Parameters<typeof patch>[0], settled: SettledIssue[] = []) => {
+      const fake = fakeLlm({ patch: patch(lists), remap: { mappings: [] } });
+      const result = await restructure(clinic, analysis, cyclic, mapping, interactions, characteristics, { answered, settled, artefactDir: dir }, fake.deps);
+      return { result, calls: fake.calls };
+    };
+    const others = ISSUE_IDS.map(decline);
+
+    it('offers the cycle as an issue; dropping one of its dependencies answers it', async () => {
+      const { result, calls } = await pass({ dropRelationships: [{ relationshipId: 'REL4', reason: 'Không responsibility nào của Kiểm soát truy cập cần.', issueIds: ['CY1'] }], declined: others });
+      expect((toProviderSchema(calls[0]!.schema) as any).properties.declined.items.properties.issueId.enum).toEqual([...ISSUE_IDS, 'CY1']);
+      expect(result.output.issues.at(-1)).toMatchObject({ id: 'CY1', source: 'cycle' });
+      expect(result.output.openIssueIds).toEqual([]);
+      expect(cycleIssues(result.output.model)).toEqual([]);
+      expect(result.findings.filter((f) => f.severity !== 'info')).toEqual([]);
+    });
+
+    it('a cycle every dependency of which is needed is declined with the reason, and nothing changes', async () => {
+      const { result } = await pass({ declined: [...others, { issueId: 'CY1', reason: 'Hai chiều đều có responsibility cần.', question: '' }] });
+      expect(result).toMatchObject({ changed: false, output: { openIssueIds: [], questions: [] } });
+      expect(result.output.changes.at(-1)).toMatchObject({ kind: 'decline', subjectIds: ['CY1'], reason: 'Hai chiều đều có responsibility cần.' });
+    });
+
+    it('a question about a cycle carries the cycle in words', async () => {
+      const { result } = await pass({ declined: [...others, { issueId: 'CY1', reason: 'Input không nói.', question: 'Ai giữ chủ của lịch hẹn?' }] });
+      expect(result.output.questions).toEqual([{ issueId: 'CY1', issueText: cycleIssues(cyclic)[0]!.issue.text, question: 'Ai giữ chủ của lịch hẹn?', componentIds: ['C1', 'C2'], requirementIds: [] }]);
+    });
+
+    it('a cycle nothing answers stays open', async () => {
+      const { result } = await pass({ declined: others });
+      expect(result.output.openIssueIds).toEqual(['CY1']);
+      expect(byRule(result.findings, RULES.OPEN_ISSUE).map((f) => f.message)).toEqual([expect.stringContaining('CY1')]);
+    });
+
+    it('a merge that is refused does not settle the cycle: nobody looked at its dependencies', async () => {
+      const assumed = { id: 'C1.R8', text: 'Chỉ cho bệnh nhân đặt lịch cho chính mình.', sourceRequirementIds: ['R1'], basis: 'unknown' as const };
+      const from: RestructuredModel = { ...cyclic, components: cyclic.components.map((c) => (c.id === 'C1' ? { ...c, responsibilities: [...c.responsibilities, assumed] } : c)) };
+      const merge = { responsibilityId: 'C1.R8', intoResponsibilityId: 'C2.R1', text: 'Cả hai.', issueIds: ['CN1', 'CY1'] };
+      const fake = fakeLlm({ patch: patch({ mergeResponsibilities: [merge], declined: declineAll() }) });
+      const result = await restructure(clinic, analysis, from, mapping, interactions, characteristics, { answered, artefactDir: dir }, fake.deps);
+      expect(result.output.changes.map((c) => [c.kind, c.subjectIds[0]])).toEqual([['decline', 'CN1'], ['decline', 'S3'], ['decline', 'S4'], ['decline', 'M4']]);
+      expect(result.output.openIssueIds).toEqual(['CY1']);
+    });
+  });
+
   it('says in plain words what it changed, for the pass after it, and shows that pass what came before', async () => {
     const { result } = await run({ patch: patch({ addResponsibilities: [addResp()], declined: declineAll() }), remap: { mappings: [] } });
     expect(result.applied).toEqual(['added to Quản lý lịch hẹn: "Chỉ bệnh nhân hủy lịch của mình." (why: Solution Architect trả lời.)']);
@@ -526,6 +713,20 @@ describe('step.ts', () => {
     expect(next.calls[0]!.messages[1]!.content).toContain(`## Changed in earlier passes\n- ${result.applied[0]}\n`);
     expect(next.result.applied).toEqual([]);
     expect(readOut('input.json').earlier).toEqual(result.applied);
+  });
+
+  it('gives a new component, responsibility and dependency no id that an earlier pass took out of the model', async () => {
+    const issueIds = ['CN1'];
+    const lists = patch({
+      newComponents: [{ key: 'N1', name: 'Tra cứu của nhân viên', kind: 'component', purpose: 'p', boundaryRationale: 'b', reason: 'r', issueIds }],
+      addResponsibilities: [addResp()],
+      addRelationships: [{ from: 'C2', to: 'C1', capability: 'c', requirementIds: ['R2'], basis: 'inferred', rationale: 'r', issueIds }],
+      declined: declineAll(),
+    });
+    const { result } = await run({ patch: lists, remap: { mappings: [] } }, { retired: ['C4', 'C1.R5', 'REL4'] });
+    expect(result.output.changes.slice(0, 3).map((c) => c.subjectIds[0])).toEqual(['C5', 'C1.R6', 'REL5']);
+    expect(byRule(result.findings, RULES.REJECTED)).toEqual([]);
+    expect(readOut('input.json').retired).toEqual(['C4', 'C1.R5', 'REL4']);
   });
 
   it('mutates none of its arguments', async () => {
@@ -599,8 +800,29 @@ describe('rules.ts', () => {
     expect(result.changed).toBe(false);
     expect(result.output.model.revision).toBe(0);
     expect(result.output.changes.map((c) => c.kind)).toEqual(['ask_ba', 'decline', 'decline', 'decline']);
-    expect(result.output.questions).toEqual([{ issueId: 'CN1', issueText: expect.any(String), question: 'Nhân viên có được hủy lịch thay bệnh nhân không?' }]);
+    expect(result.output.questions).toEqual([{ issueId: 'CN1', issueText: expect.any(String), question: 'Nhân viên có được hủy lịch thay bệnh nhân không?', componentIds: ['C1'], requirementIds: ['R2'] }]);
     expect(result.output.openIssueIds).toEqual([]);
+  });
+
+  it('a question says what its issue is about: the components of the record, and the requirements it cites', async () => {
+    // All 101 questions of the 30 runs of 2026-12-27 lost both: the ids of the issues mean something else on a later revision.
+    const proposal = (id: string, targetComponentId: string | null) => ({ id, componentId: 'C3', operationIds: ['OP4'], targetComponentId, characteristicIds: ['CH3'], reason: 'r', benefit: 'b', tradeoffs: [], assumptions: [] });
+    const ask = (issueId: string) => ({ issueId, reason: 'Input không nói.', question: `Hỏi về ${issueId}?` });
+    const fake = fakeLlm({ patch: patch({ declined: ['CN1', 'S3', 'S4', 'P1', 'P2', 'M4'].map(ask) }) });
+    const result = await restructure(clinic, analysis, model, mapping, interactions, { ...characteristics, proposals: [proposal('P1', null), proposal('P2', 'C2')] }, { answered, artefactDir: dir }, fake.deps);
+    expect(result.output.questions.map((q) => [q.issueId, q.componentIds, q.requirementIds])).toEqual([
+      ['CN1', ['C1'], ['R2']],
+      // R2 and two of its criteria: the requirement once.
+      ['S3', ['C1', 'C2'], ['R2']],
+      ['S4', ['C1', 'C2'], ['R2']],
+      ['P1', ['C3'], []],
+      ['P2', ['C3', 'C2'], []],
+      ['M4', ['C1'], ['R2']],
+    ]);
+    expect(RestructureOutput.safeParse(result.output).success).toBe(true);
+    // Runs stored before have neither list.
+    const { componentIds: _c, requirementIds: _r, ...stored } = result.output.questions[0]!;
+    expect(RestructureOutput.safeParse({ ...result.output, questions: [stored] }).success).toBe(true);
   });
 
   it('settled issues of earlier passes reach the patch prompt', async () => {

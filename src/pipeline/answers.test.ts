@@ -43,7 +43,13 @@ describe('resolveAnswers', () => {
       issue('I3', { kind: 'design_alternative', question: null, options: [], recommended: null }),
       issue('I4', { recommended: 7 }),
     ];
-    expect(resolveAnswers(issues, [])).toEqual({ answered: [], assumedAnswers: [], assumed: new Map() });
+    expect(resolveAnswers(issues, [])).toEqual({ answered: [], assumedAnswers: [], assumed: new Map(), unanswered: ['I1', 'I2', 'I4'].map((id) => ({ question: `Question ${id}?`, requirementIds: ['R1'] })) });
+  });
+
+  it('names the questions steps 2-7 get no answer to: needed only later, or with nothing to assume; not an answered or an assumed one', () => {
+    const issues = [issue('I1', { neededBy: 'later' }), issue('I2', { requirementIds: ['R2'], recommended: null }), issue('I3', { requirementIds: ['R3'] }), issue('I4', { requirementIds: ['R4'], neededBy: 'later' })];
+    const { unanswered } = resolveAnswers(issues, [{ question: 'Question I4?', requirementIds: ['R4'], answer: 'Mine' }]);
+    expect(unanswered).toEqual([{ question: 'Question I1?', requirementIds: ['R1'] }, { question: 'Question I2?', requirementIds: ['R2'] }]);
   });
 
   it('assumes nothing for an issue stored before ADR 0003, which has neither options nor recommended', () => {

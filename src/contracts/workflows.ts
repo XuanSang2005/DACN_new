@@ -41,7 +41,7 @@ export type OperationRecord = z.infer<typeof OperationRecord>;
  * - keep_shared: a business rule requires every operation that reads or changes the data to act on one
  *   consistent, current version at the moment it acts (e.g. "a slot has at most one confirmed booking").
  * - splittable: no rule needs that; its uses may be kept apart or see a slightly older version.
- * - unknown: the input does not show it.
+ * - unknown: the input does not show it, or only an assumed answer calls for one current version.
  */
 export const DataPolicy = z.enum(['keep_shared', 'splittable', 'unknown']);
 export type DataPolicy = z.infer<typeof DataPolicy>;
@@ -55,7 +55,7 @@ export const DataRecord = z.strictObject({
   writtenBy: z.array(z.string()),
   /** Judged by the LLM in the data-policy call. Default: outputs stored before the field existed read as unknown. */
   policy: DataPolicy.default('unknown'),
-  /** One short sentence; null when the policy is unknown or no reason was given. */
+  /** One short sentence, also why the policy is unknown (the assumed answer that would keep it shared); null when no reason was given. */
   policyReason: z.string().nullable().default(null),
 });
 export type DataRecord = z.infer<typeof DataRecord>;

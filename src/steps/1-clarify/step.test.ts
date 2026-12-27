@@ -86,6 +86,8 @@ async function run(issues: unknown) {
 }
 
 const rule = (findings: Finding[], ruleId: string) => findings.filter((f) => f.ruleId === ruleId);
+/** Words of the shipped cases: a prompt that holds one would be tuned to the case it is measured on. */
+const CASE_TERMS = /campaign|mandator|biker|bicycle|odometer|clinic|patient|slot|phòng khám|bệnh nhân/iu;
 
 describe('1-clarify prompt', () => {
   it('1. contains every id, text and acceptance criterion, and the operating conditions', () => {
@@ -119,14 +121,43 @@ describe('1-clarify prompt', () => {
     // Before: "the one the input supports best, else the least" let identical calls on clinic pick different slot answers.
     const system = buildMessages(clinic, [])[0]!.content;
     expect(system).toContain('Option 1 is always the least answer');
-    expect(system).toContain('(b) otherwise "1"');
+    expect(system).toContain('(c) otherwise "1"');
   });
 
-  it('1d. what the context states wins over the least answer', () => {
-    // biking2 benchmark (29/11/2026): the context says a rider's location is shared, yet 3/3 runs recommended "only the biker sees it".
-    const system = buildMessages(clinic, [])[0]!.content;
-    expect(system).toContain('(a) the option that the context, a requirement');
-    expect(system).toContain('this wins over the least answer');
+  /** The rule line on one field, or the line that starts with `start`. */
+  const line = (start: string) => buildMessages(clinic, [])[0]!.content.split('\n').find((l) => l.startsWith(`- ${start}`)) ?? '';
+
+  it('1d. the least answer agrees with the whole input: what the input states or offers wins over a narrower answer', () => {
+    // biking2: the context offers to share a rider's location, yet 3/3 runs of 29/11/2026 and 2 of the 4 Sonnet runs of 27/12/2026 went on with "only the biker may see it".
+    expect(line('`options`')).toContain('the least answer that agrees with the whole input');
+    expect(line('`options`')).toContain('It denies nothing the input states or offers, including what the input calls optional');
+    expect(line('`recommended`')).toContain('(b) the option that the context, a requirement');
+  });
+
+  it('1e. the least answer adds no link and no prohibition the input does not name', () => {
+    // mama-crm runs of 27/12/2026: 10 of 10 assumed "only the campaigns explicitly assigned to that administrator" and 6 of 10
+    // "no configuration changes once execution has started"; no requirement names an assignment or such a ban.
+    const options = line('`options`');
+    for (const phrase of ['no link or assignment between things it names', 'It forbids nothing the input does not forbid', 'not offered, rather than prohibited', 'each limited to what is theirs only when the input says whose a record is']) expect(options).toContain(phrase);
+    // Kept from ADR 0003: who may act stays narrow, and a "later" question gets no invented number.
+    for (const phrase of ['the fewest actors', 'sets no number, bound or estimate']) expect(options).toContain(phrase);
+  });
+
+  it('1f. a conflict goes on with an option that satisfies both statements, before any other', () => {
+    // biking2 asks for 90 and for 95 percent coverage: 6 of the 10 runs of 27/12/2026 went on with 90, although 95 satisfies both.
+    const recommended = line('`recommended`');
+    expect(recommended).toContain('(a) for a conflict, the first option that satisfies both statements');
+    expect(recommended.indexOf('(a)')).toBeLessThan(recommended.indexOf('(b)'));
+  });
+
+  it('1g. asks where a business object comes from', () => {
+    // biking2 FR-006 shows activities no requirement records: no run asked it here, 8 of 10 asked it in step 7, too late to be answered.
+    const checks = line('For every requirement, check four things');
+    for (const phrase of ['who may perform the action', 'under which conditions', 'which limits apply', 'which requirement, actor or party records or supplies it']) expect(checks).toContain(phrase);
+  });
+
+  it('1h. the system prompt names no term of an evaluation case', () => {
+    expect(buildMessages(clinic, [])[0]!.content).not.toMatch(CASE_TERMS);
   });
 
   it('2. with answered clarifications, contains each question and answer', () => {

@@ -7,16 +7,18 @@ import { ComponentsOutput } from '../../contracts/components.js';
 import { Finding } from '../../contracts/finding.js';
 import { SystemInput } from '../../contracts/input.js';
 import { ConcernKind, ConcernRecord, InteractionRecord, InteractionsOutput, ScenarioKind, ScenarioRecord, ScenarioStatus } from '../../contracts/interactions.js';
-import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE } from '../../contracts/glossary.js';
+import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, definitions } from '../../contracts/glossary.js';
 import { MappingOutput } from '../../contracts/mapping.js';
+import type { ComponentKind } from '../../contracts/model.js';
+import type { ChangeRecord } from '../../contracts/restructure.js';
 import { WorkflowAnalysis } from '../../contracts/workflows.js';
 import { toProviderSchema } from '../../llm/schema.js';
 import type { StructuredCall, StructuredResult } from '../../llm/structured.js';
-import { buildConcernsSchema, buildRelationshipsSchema, buildScenariosSchema, buildSourceTable, sourceKey } from './contract.js';
-import { normalizeConcern, normalizeConcerns, normalizeRelationship, normalizeRelationships, normalizeScenario, normalizeScenarios } from './normalize.js';
-import { buildConcernsMessages, buildRelationshipsMessages, buildScenariosMessages } from './prompt.js';
-import { checkGraph, RULES } from './rules.js';
-import { analyseInteractions } from './step.js';
+import { buildConcernsSchema, buildModesSchema, buildRecheckedConcernsSchema, buildRecheckedScenariosSchema, buildRelationshipsSchema, buildScenariosSchema, buildSourceTable, LlmRecheckedConcern, LlmRecheckedScenario, sourceKey } from './contract.js';
+import { normalizeConcern, normalizeConcerns, normalizeMode, normalizeModes, normalizeRecheckedConcern, normalizeRecheckedConcerns, normalizeRecheckedScenario, normalizeRecheckedScenarios, normalizeRelationship, normalizeRelationships, normalizeScenario, normalizeScenarios } from './normalize.js';
+import { buildConcernsMessages, buildModesMessages, buildRecheckedConcernsMessages, buildRecheckedScenariosMessages, buildRelationshipsMessages, buildScenariosMessages } from './prompt.js';
+import { checkGraph, checkSize, RULES } from './rules.js';
+import { analyseInteractions, type PreviousInteractions, touchedScenarios } from './step.js';
 
 const readJson = (path: string): any => JSON.parse(readFileSync(new URL(`../../../cases/${path}`, import.meta.url), 'utf8'));
 const clinic = SystemInput.parse(readJson('clinic/input.json'));
@@ -68,6 +70,8 @@ const goldAnswers = {
     })),
   },
   concerns: { concerns: gold.concerns.map((c) => ({ kind: c.kind, componentIds: c.componentIds, responsibilityIds: c.responsibilityIds, requirementIds: c.sourceRequirementIds, description: c.description })) },
+  // The gold is a first pass: step 7 has added nothing, so there is no mode to judge.
+  modes: { modes: [] },
 };
 
 const relRec = (o: Record<string, unknown> = {}) => ({ from: 'C3', to: 'C2', capability: 'kiểm tra quyền', operationIds: ['OP3'], requirementIds: ['R4'], basis: 'inferred', mode: 'sync', rationale: 'Vì R4.', ...o });
@@ -89,7 +93,7 @@ const scs = (...records: unknown[]) => ({ scenarios: records });
 const cns = (...records: unknown[]) => ({ concerns: records });
 
 type Entry = Record<string, unknown> | 'fail';
-type Script = Partial<Record<'relationships' | 'scenarios' | 'concerns', Entry>>;
+type Script = Partial<Record<keyof typeof goldAnswers, Entry>>;
 interface FakeOptions {
   findings?: Finding[];
   writeFiles?: boolean;
@@ -215,6 +219,40 @@ describe('contract.ts', () => {
     expect(item.properties.responsibilityIds.items.enum).toEqual(RESP_IDS);
   });
 
+  it('modes provider schema: one record per dependency to judge, id and mode only', () => {
+    const json: any = toProviderSchema(buildModesSchema(['REL4', 'REL5']));
+    expect(Object.keys(json.properties)).toEqual(['modes']);
+    const item = json.properties.modes.items;
+    expect([...item.required].sort()).toEqual(['mode', 'relationshipId']);
+    expect(item.properties.relationshipId).toEqual({ type: 'string', enum: ['REL4', 'REL5'] });
+    expect(item.properties.mode).toEqual({ type: 'string', enum: ['sync', 'async', 'unknown'] });
+    // Most passes that add a dependency add one.
+    const one: any = toProviderSchema(buildModesSchema(['REL4']));
+    expect(one.properties.modes.items.properties.relationshipId).toEqual({ type: 'string', enum: ['REL4'] });
+  });
+
+  it('scenarios provider schema of a recheck: the given ids, and only what the walk shows', () => {
+    const item = (toProviderSchema(buildRecheckedScenariosSchema(['S3', 'S4'], COMP_IDS)) as any).properties.scenarios.items;
+    expect(Object.keys(item.properties)).toEqual(['scenarioId', 'componentIds', 'walkthrough', 'status', 'uncovered', 'assumptions']);
+    expect(item.required).toEqual(Object.keys(item.properties));
+    expect(item.properties.scenarioId).toEqual({ type: 'string', enum: ['S3', 'S4'] });
+    expect(item.properties.componentIds.items.enum).toEqual(COMP_IDS);
+    expect(item.properties.status.enum).toEqual(['covered', 'partial', 'not_covered']);
+    expect(LlmRecheckedScenario.safeParse({ scenarioId: 'S3', componentIds: [], walkthrough: 'w', status: 'covered', uncovered: null, assumptions: [], name: 'x' }).success).toBe(false);
+  });
+
+  it('concerns provider schema of a recheck: the first call and one flat field, the concern it checks again or none', () => {
+    const first = (toProviderSchema(buildConcernsSchema(COMP_IDS, RESP_IDS, REQ_IDS)) as any).properties.concerns.items;
+    const item = (toProviderSchema(buildRecheckedConcernsSchema(['CN2'], COMP_IDS, RESP_IDS, REQ_IDS)) as any).properties.concerns.items;
+    const { concernId, ...rest } = item.properties;
+    expect(concernId).toEqual({ type: 'string', enum: ['CN2', 'none'] });
+    expect(rest).toEqual(first.properties);
+    expect(item.required).toEqual(['concernId', ...first.required]);
+    // Nothing was claimed: only a new concern can be stated.
+    expect((toProviderSchema(buildRecheckedConcernsSchema([], COMP_IDS, RESP_IDS, REQ_IDS)) as any).properties.concerns.items.properties.concernId.enum).toEqual(['none']);
+    expect(LlmRecheckedConcern.safeParse({ concernId: null, ...cnRec(), extra: 1 }).success).toBe(false);
+  });
+
   it('mama-crm schemas build', () => {
     const comps = mamaComponents.components.map((c) => c.id);
     expect(() => toProviderSchema(buildRelationshipsSchema(comps, mamaAnalysis.operations.map((o) => o.id), requirementsOf(mamaCrm).map((r) => r.id)))).not.toThrow();
@@ -334,7 +372,7 @@ describe('prompt.ts', () => {
     const concerns = buildConcernsMessages(clinic, { answered }, analysis, components, mapping, gold.relationships, gold.scenarios, settled);
     expect(concerns[1]!.content).toContain('## Settled in earlier passes');
     expect(recheck[0]!.content).toContain('Do not add a scenario only to show one of them again');
-    expect(concerns[0]!.content).toContain('do not raise a concern that restates one of them');
+    expect(concerns[0]!.content).toContain('do not raise a new concern that restates one of them');
   });
 
   it('system prompts state each point', () => {
@@ -347,6 +385,100 @@ describe('prompt.ts', () => {
     for (const word of ['normal', 'exception', 'sources', 'componentIds', 'covered', 'partial', 'not_covered', 'uncovered', 'assumptions', 'constrains the system as a whole']) expect(b).toContain(word);
     for (const word of ['missing_responsibility', 'overlapping_responsibility', 'too_broad', 'too_narrow', 'missing_interaction', 'An empty list']) expect(c).toContain(word);
     for (const s of [a, b, c]) expect(s).toContain('Do not invent');
+  });
+
+  // In 4 of 9 biking2 runs of 27/12/2026 these two calls raised "nothing establishes who is acting", and step 7 added a
+  // component for it. The input only says who may act (docs/adr/0001).
+  it('scenarios: recognising who is acting is an assumption, not a gap; a missing rule on who may act, or its data, still is', () => {
+    const rule = second[0]!.content.split('\n').find((l) => l.startsWith('- How the system recognises who is acting')) ?? '';
+    for (const phrase of ['is not a gap unless', 'sign-in, accounts or identities', 'note it in `assumptions`']) expect(rule).toContain(phrase);
+    for (const phrase of ['needs a responsibility that states who may perform the action', 'which data belongs to which owner']) expect(rule).toContain(phrase);
+  });
+
+  it('concerns: recognising who is acting is no missing responsibility, and who may act stated per component no overlap', () => {
+    const kind = (name: string) => third[0]!.content.split('\n').find((l) => l.startsWith(`- ${name}:`)) ?? '';
+    for (const phrase of ['such as who may perform an operation', 'How the system recognises who is acting is not one', 'sign-in, accounts or identities']) expect(kind('missing_responsibility')).toContain(phrase);
+    // Three of those runs cited as support what a scenario had assumed.
+    expect(kind('missing_responsibility')).toContain('even when a scenario assumes it');
+    expect(kind('overlapping_responsibility')).toContain('stated by several components each for its own operations, is not an overlap');
+    // A mama-crm run: "only the campaigns assigned to that administrator" in two components rests on the assignments, so it still is one.
+    for (const phrase of ['unless it rests on more than who is acting', 'which data belongs to which owner']) expect(kind('overlapping_responsibility')).toContain(phrase);
+  });
+
+  it('concerns: a stated obligation and a detail of it only an assumed answer gives are no overlap', () => {
+    // 28 of the 46 overlap concerns in the runs of 27/12/2026 were such pairs, and step 7 may not merge them (docs/adr/0013).
+    const kind = third[0]!.content.split('\n').find((l) => l.startsWith('- overlapping_responsibility:')) ?? '';
+    for (const phrase of ['next to a detail of it that only an assumed answer gives', '`basis` `unknown`', 'stay apart until the Solution Architect confirms the detail']) expect(kind).toContain(phrase);
+  });
+
+  it('modes: the same definition and rule as the relationships call, over the same input, with both lists of dependencies', () => {
+    const [system, user] = buildModesMessages(clinic, { answered }, analysis, components, gold.relationships, ['REL3']).map((m) => m.content) as [string, string];
+    expect(system).toContain(definitions('dependency', 'mode'));
+    const ruleOf = (text: string) => text.split('\n').find((l) => l.startsWith('- `mode`:'));
+    expect(ruleOf(system)).toBeDefined();
+    expect(ruleOf(system)).toBe(ruleOf(first[0]!.content));
+    for (const phrase of ['`from` is A and `to` is B', 'exactly one record for each dependency under `Dependencies to judge`', 'a dependency of the same kind gets the same mode', 'Do not invent', ASSUMED_ANSWERS_RULE.plain]) expect(system).toContain(phrase);
+
+    const shared = first[1]!.content.slice(0, first[1]!.content.lastIndexOf('## Output language'));
+    expect(user.startsWith(shared)).toBe(true);
+    expect(headingsOf(user)).toEqual([...INPUT_HEADINGS, '## Other dependencies of the model', '## Dependencies to judge']);
+    const [others, judged] = user.slice(shared.length).split('## Dependencies to judge') as [string, string];
+    for (const text of ['[REL1] Tra cứu dữ liệu (C3) depends on Kiểm soát truy cập (C2)', '[REL2]', 'mode: sync']) expect(others).toContain(text);
+    expect(others).not.toContain('[REL3]');
+    for (const text of ['[REL3] Tra cứu dữ liệu (C3) depends on Quản lý lịch hẹn (C1)', gold.relationships[2]!.capability, gold.relationships[2]!.rationale!]) expect(judged).toContain(text);
+    // Step 7 states neither the operations nor the mode: '(none)' and 'unknown' would suggest the answer.
+    for (const field of ['operations:', 'mode:', 'basis:']) expect(judged).not.toContain(field);
+  });
+
+  describe('a recheck', () => {
+    const changed = ['added to Quản lý lịch hẹn: "Từ chối hủy." (why: CN1.)'];
+    const settled = [{ issueId: 'CN7', source: 'concern' as const, issueText: 'Kết quả không đạt.', decision: 'decline' as const, reason: 'Solution Architect chưa nói.', question: null }];
+    const walk = buildRecheckedScenariosMessages(clinic, { answered }, analysis, components, gold.relationships, gold.scenarios.slice(2, 4), changed);
+    const review = buildRecheckedConcernsMessages(clinic, { answered }, analysis, components, mapping, gold.relationships, gold.scenarios, gold.concerns, changed, settled);
+    /** The rule lines of a system prompt. */
+    const rulesOf = (m: typeof first) => m[0]!.content.slice(m[0]!.content.indexOf('\nRules:\n')).split('\n').filter((l) => l.startsWith('- '));
+
+    it('scenarios: the rules of the first walk on what a walk shows, none on which scenarios to write', () => {
+      const shared = rulesOf(second).filter((l) => /^- `(componentIds|walkthrough|status|uncovered|assumptions)`:|^- How the system recognises/.test(l));
+      expect(shared).toHaveLength(6);
+      for (const line of shared) expect(rulesOf(walk)).toContain(line);
+      for (const phrase of ['exactly one record for each scenario under `Scenarios to walk again`', 'Do not add a scenario', 'judge that situation, not another exception', ASSUMED_ANSWERS_RULE.plain, 'Do not invent']) expect(walk[0]!.content).toContain(phrase);
+      for (const phrase of ['For each workflow, walk through', '`sources`:', 'Settled in earlier passes']) expect(walk[0]!.content).not.toContain(phrase);
+    });
+
+    it('scenarios: the same input, then what the pass changed and only the scenarios to walk, without the old walkthrough', () => {
+      const user = walk[1]!.content;
+      const shared = second[1]!.content.slice(0, second[1]!.content.lastIndexOf('## Output language'));
+      expect(user.startsWith(shared)).toBe(true);
+      expect(headingsOf(user.slice(shared.length))).toEqual(['## What the last pass changed', '## Scenarios to walk again', '## Output language']);
+      expect(user).toContain(`## What the last pass changed\n- ${changed[0]}\n`);
+      const [s3] = gold.scenarios.slice(2);
+      expect(user).toContain(`[S3] ${s3!.name}\n  workflow: W2; kind: normal\n  sources: ${s3!.sources.map(keyOf).join('; ')}\n  components: C1; C2\n  status before: partial\n  uncovered before: ${s3!.uncovered}\n[S4] `);
+      for (const other of ['[S1]', '[S5]', s3!.walkthrough]) expect(user).not.toContain(other);
+    });
+
+    it('concerns: definitions, criteria, kinds and rules of the first review, and when a new one may be raised', () => {
+      const [before, after] = [third[0]!.content, review[0]!.content];
+      const block = (text: string) => text.slice(text.indexOf('Definitions:'), text.indexOf('\nRules:\n'));
+      expect(block(after)).toBe(block(before));
+      for (const line of rulesOf(third).filter((l) => !l.startsWith('- An empty list'))) expect(rulesOf(review)).toContain(line);
+      for (const phrase of ['Leave out one that the changes resolved', '`none` for a new concern', 'only when a change under `What the last pass changed` caused it', 'was already reviewed']) expect(after).toContain(phrase);
+    });
+
+    it('concerns: the sections of the first review, what the pass changed, and the concerns to check again with their ids', () => {
+      const user = review[1]!.content;
+      const shared = third[1]!.content.slice(0, third[1]!.content.lastIndexOf('## Output language'));
+      expect(user.startsWith(shared)).toBe(true);
+      expect(headingsOf(user.slice(shared.length))).toEqual(['## Settled in earlier passes', '## What the last pass changed', '## Concerns to check again', '## Output language']);
+      expect(user).toContain(`## Concerns to check again\n[CN1] missing_responsibility: ${gold.concerns[0]!.description}\n  components: C1; responsibilities: (none); requirements: R2\n`);
+      expect(buildRecheckedConcernsMessages(clinic, { answered }, analysis, components, mapping, [], [], [], changed)[1]!.content).toContain('## Concerns to check again\n(none)');
+    });
+  });
+
+  it('system prompts name no term of an evaluation case', () => {
+    const modes = buildModesMessages(clinic, { answered }, analysis, components, gold.relationships, ['REL3']);
+    const rechecks = [buildRecheckedScenariosMessages(clinic, { answered }, analysis, components, [], [], []), buildRecheckedConcernsMessages(clinic, { answered }, analysis, components, mapping, [], [], [], [])];
+    for (const m of [...all, modes, ...rechecks]) expect(m[0]!.content).not.toMatch(/campaign|mandator|biker|bicycle|clinic|patient|slot|phòng khám|bệnh nhân/iu);
   });
 
   it('mama-crm: every requirement, component and workflow is present', () => {
@@ -401,9 +533,37 @@ describe('normalize.ts', () => {
     expect(normalizeScenario(scRec({ kind: 'happy', status: 'maybe' }), scIds)).toMatchObject({ kind: 'unknown', status: 'unknown', replaced: { kind: 'happy', status: 'maybe' } });
   });
 
+  it('mode record: known spelling and folded mode; an odd mode becomes unknown with a mark; a missing one is left for the rules', () => {
+    const ids = ['REL4', 'REL5'];
+    expect(normalizeMode({ relationshipId: ' rel4 ', mode: ' ASYNC ' }, ids)).toEqual({ relationshipId: 'REL4', mode: 'async' });
+    expect(normalizeMode({ relationshipId: 'REL5', mode: 'fire-and-forget', replaced: 1 }, ids)).toEqual({ relationshipId: 'REL5', mode: 'unknown', replaced: { mode: 'fire-and-forget' } });
+    expect(normalizeMode({ relationshipId: 'REL5' }, ids)).toEqual({ relationshipId: 'REL5' });
+    for (const v of [null, 1, 'REL4', []]) expect(normalizeMode(v, ids)).toBe(v);
+    expect(normalizeModes({ modes: [{ relationshipId: 'rel5', mode: 'Sync' }] }, ids)).toEqual([{ relationshipId: 'REL5', mode: 'sync' }]);
+    for (const data of [undefined, {}, { modes: 'x' }]) expect(normalizeModes(data, ids)).toBeNull();
+  });
+
   it('concern: lists and kind', () => {
     expect(normalizeConcern(cnRec({ kind: 'Too Broad', responsibilityIds: 'c1.r1' }), cnIds)).toEqual(cnRec({ kind: 'too_broad', responsibilityIds: ['C1.R1'] }));
     expect(normalizeConcern(cnRec({ kind: 'odd' }), cnIds)).toEqual({ ...cnRec({ kind: 'unknown' }), replaced: { kind: 'odd' } });
+  });
+
+  it('a scenario walked again: known spelling, folded status, empty gap null; a missing id is left for the rules', () => {
+    const ids = { scenarioIds: ['S3'], componentIds: COMP_IDS };
+    const rec = (o: Record<string, unknown> = {}) => ({ scenarioId: 'S3', componentIds: ['C1'], walkthrough: 'w', status: 'covered', uncovered: null, assumptions: [], ...o });
+    expect(normalizeRecheckedScenario(rec({ scenarioId: ' s3 ', componentIds: 'c1', walkthrough: ' w ', status: 'Not Covered', uncovered: ' thiếu ', assumptions: null }), ids)).toEqual(rec({ status: 'not_covered', uncovered: 'thiếu' }));
+    expect(normalizeRecheckedScenario(rec({ status: 'maybe', uncovered: '' }), ids)).toEqual({ ...rec({ status: 'unknown' }), replaced: { status: 'maybe' } });
+    expect(normalizeRecheckedScenario({ walkthrough: 'w' }, ids)).not.toHaveProperty('scenarioId');
+    for (const v of [null, 1, 'S3', []]) expect(normalizeRecheckedScenario(v, ids)).toBe(v);
+    for (const data of [undefined, {}, { scenarios: 'x' }]) expect(normalizeRecheckedScenarios(data, ids)).toBeNull();
+  });
+
+  it("a concern of a recheck: 'none', null and a missing id are a new concern; the rest as in the first review", () => {
+    const ids = { ...cnIds, concernIds: ['CN2'] };
+    for (const id of ['none', ' None ', null, undefined, '']) expect(normalizeRecheckedConcern({ concernId: id, ...cnRec() }, ids)).toEqual({ concernId: null, ...cnRec() });
+    expect(normalizeRecheckedConcern({ concernId: ' cn2 ', ...cnRec({ kind: 'Too Broad' }) }, ids)).toEqual({ concernId: 'CN2', ...cnRec({ kind: 'too_broad' }) });
+    for (const v of [null, 1, 'CN2', []]) expect(normalizeRecheckedConcern(v, ids)).toBe(v);
+    expect(normalizeRecheckedConcerns({ concerns: 1 }, ids)).toBeNull();
   });
 
   it('drops a raw replaced key; non-records pass on; no mutation', () => {
@@ -498,12 +658,339 @@ describe('step.ts: recheck with the relationships of the current model', () => {
   });
 });
 
+describe('step.ts: the modes call, for what step 7 added without a mode', () => {
+  const added = (id: string, from: string, to: string): InteractionRecord => ({ id, from, to, capability: `việc ${id}`, sourceRequirementIds: ['R2'], basis: 'inferred', mode: 'unknown', rationale: `lý do ${id}`, operationIds: [], workflowIds: [] });
+  // REL1 and REL2 are sync; REL3 is unknown and was judged in the first pass; the last pass added REL4 and REL5.
+  const current = [...gold.relationships, added('REL4', 'C1', 'C3'), added('REL5', 'C2', 'C1')];
+  const ASKED = ['REL4', 'REL5'];
+  const md = (...modes: unknown[]) => ({ modes });
+  const mode = (relationshipId: string, value: string) => ({ relationshipId, mode: value });
+  const recheck = (modes: Entry, extra: Record<string, unknown> = {}, fakeOptions: FakeOptions = {}) => run({ modes }, { relationships: current, addedRelationshipIds: ASKED, ...extra }, fakeOptions);
+  const modesOf = (result: { output: InteractionsOutput }) => result.output.relationships.map((r) => `${r.id} ${r.mode}`);
+  /** The findings of the modes call: rule, severity, path and the relationship it is about. */
+  const about = (findings: Finding[]) => findings.filter((f) => f.path.startsWith('/modes')).map((f) => [f.ruleId, f.severity, f.path, f.recordId]);
+
+  it.each([
+    ['no ids', undefined],
+    ['an empty list', []],
+    ['an id the model does not hold', ['REL8']],
+    ['a mode that is already known', ['REL1', 'REL2']],
+  ])('no call for %s: everything as before', async (_what, ids) => {
+    const { result, calls } = await run({}, { relationships: current, ...(ids === undefined ? {} : { addedRelationshipIds: ids }) });
+    expect(calls.map((c) => c.name)).toEqual(['scenarios', 'concerns']);
+    expect(result.output.relationships).toEqual(current);
+    expect(about(result.findings)).toEqual([]);
+    expect(Object.keys(readOut('normalized.json'))).toEqual(['relationships', 'scenarios', 'concerns']);
+    expect('addedRelationshipIds' in readOut('input.json')).toBe(ids !== undefined && ids.length > 0);
+  });
+
+  it('the first pass, which states its own relationships, makes no such call', async () => {
+    const { calls } = await run({}, { addedRelationshipIds: ['REL3'] });
+    expect(calls.map((c) => c.name)).toEqual(['relationships', 'scenarios', 'concerns']);
+  });
+
+  it('is made first, offers only the ids to judge, and sets nothing but their mode', async () => {
+    const { result, calls } = await recheck(md(mode('REL5', 'sync'), mode('REL4', 'async')), { addedRelationshipIds: ['REL8', 'REL1', ...ASKED] });
+    expect(calls.map((c) => c.name)).toEqual(['modes', 'scenarios', 'concerns']);
+    expect(enumOf(calls[0]!, 'modes', 'relationshipId')).toEqual(ASKED);
+    expect(result.output.relationships).toEqual([...gold.relationships, { ...current[3], mode: 'async' }, { ...current[4], mode: 'sync' }]);
+    expect(about(result.findings)).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+
+  it('the scenarios and concerns calls see the judged modes', async () => {
+    const { calls } = await recheck(md(mode('REL4', 'async'), mode('REL5', 'sync')));
+    for (const call of calls.slice(1)) {
+      expect(call.messages[1]!.content).toContain('[REL4] Quản lý lịch hẹn (C1) depends on Tra cứu dữ liệu (C3)\n  capability: việc REL4\n  operations: (none)\n  source requirements: R2\n  basis: inferred\n  mode: async\n');
+    }
+  });
+
+  it('mutates neither the given relationships nor the ids', async () => {
+    const frozen = deepFreeze(clone(current));
+    const { result } = await recheck(md(mode('REL4', 'async'), mode('REL5', 'sync')), { relationships: frozen, addedRelationshipIds: deepFreeze([...ASKED]) });
+    expect(modesOf(result).slice(3)).toEqual(['REL4 async', 'REL5 sync']);
+    expect(frozen).toEqual(current);
+  });
+
+  it('an unknown the LLM chose is an answer, not a finding', async () => {
+    const { result } = await recheck(md(mode('REL4', 'unknown'), mode('REL5', 'unknown')));
+    expect(result.output.relationships).toEqual(current);
+    expect(about(result.findings)).toEqual([]);
+  });
+
+  it('UNKNOWN-RELATIONSHIP: a record for a dependency it was not asked about is dropped', async () => {
+    const { result } = await recheck(md(mode('REL1', 'async'), mode('REL8', 'sync'), mode('REL4', 'async'), mode('REL5', 'sync')));
+    expect(modesOf(result)).toEqual(['REL1 sync', 'REL2 sync', 'REL3 unknown', 'REL4 async', 'REL5 sync']);
+    expect(about(result.findings)).toEqual([
+      [RULES.UNKNOWN_RELATIONSHIP, 'warning', '/modes/0/relationshipId', undefined],
+      [RULES.UNKNOWN_RELATIONSHIP, 'warning', '/modes/1/relationshipId', undefined],
+    ]);
+  });
+
+  it('DUPLICATE-PAIR: the first record of a dependency wins', async () => {
+    const { result } = await recheck(md(mode('REL4', 'async'), mode('rel4', 'sync'), mode('REL5', 'sync')));
+    expect(modesOf(result).slice(3)).toEqual(['REL4 async', 'REL5 sync']);
+    expect(about(result.findings)).toEqual([[RULES.DUPLICATE_PAIR, 'info', '/modes/1/relationshipId', 'REL4']]);
+  });
+
+  it('UNKNOWN-VALUE, MODE-MISSING and SCHEMA: an odd mode, no record, or one without a mode leaves unknown, each with a finding', async () => {
+    const odd = await recheck(md(mode('REL4', 'fire-and-forget')));
+    expect(odd.result.output.relationships).toEqual(current);
+    expect(about(odd.result.findings)).toEqual([
+      [RULES.UNKNOWN_VALUE, 'warning', '/modes/0/mode', 'REL4'],
+      [RULES.MODE_MISSING, 'warning', '/modes', 'REL5'],
+    ]);
+    const bare = await recheck(md({ relationshipId: 'REL4' }, mode('REL5', 'sync')));
+    expect(modesOf(bare.result).slice(3)).toEqual(['REL4 unknown', 'REL5 sync']);
+    expect(about(bare.result.findings)).toEqual([
+      [RULES.SCHEMA, 'warning', '/modes/0', undefined],
+      [RULES.MODE_MISSING, 'warning', '/modes', 'REL4'],
+    ]);
+  });
+
+  it('SCHEMA: an answer without its list is a warning, and the step goes on', async () => {
+    const { result, calls } = await recheck({ modes: 'x' });
+    expect(about(result.findings)).toEqual([
+      [RULES.SCHEMA, 'warning', '/modes', undefined],
+      [RULES.MODE_MISSING, 'warning', '/modes', 'REL4'],
+      [RULES.MODE_MISSING, 'warning', '/modes', 'REL5'],
+    ]);
+    expect(calls).toHaveLength(3);
+    expect(result.ok).toBe(true);
+  });
+
+  it('a failed call does not stop the step: its blocking finding becomes a warning and the modes stay unknown', async () => {
+    const { result, calls } = await recheck('fail');
+    expect(result.findings[0]).toEqual({ ruleId: 'LLM-TIMEOUT', severity: 'warning', path: '', message: 'Timed out.' });
+    expect(about(result.findings).map(([rule, , , id]) => [rule, id])).toEqual([[RULES.MODE_MISSING, 'REL4'], [RULES.MODE_MISSING, 'REL5']]);
+    expect(result.output.relationships).toEqual(current);
+    expect(calls.map((c) => c.name)).toEqual(['modes', 'scenarios', 'concerns']);
+    expect([result.output.scenarios.length, result.output.concerns.length]).toEqual([gold.scenarios.length, gold.concerns.length]);
+    expect(result).toMatchObject({ ok: true, calls: 3 });
+  });
+
+  it('counts in calls, usage and latency, passes the options on, and writes its artefacts like the other calls', async () => {
+    const answer = md(mode('REL4', 'async'), mode('REL5', 'sync'));
+    const { result, calls } = await recheck(answer, { sample: 2, reasoningEffort: 'low', useCache: false }, { writeFiles: true });
+    expect(result).toMatchObject({ calls: 3, latencyMs: 15, usage: { promptTokens: 300, completionTokens: 120, totalTokens: 420, reasoningTokens: 75, cachedTokens: null } });
+    expect(calls[0]).toMatchObject({ step: '5-interactions', artefactDir: join(dir, 'modes'), sample: 2, reasoningEffort: 'low', useCache: false });
+    expect(existsSync(join(dir, 'modes', 'raw.json'))).toBe(true);
+    expect(readOut('input.json')).toMatchObject({ relationships: current, addedRelationshipIds: ASKED });
+    expect(readOut('normalized.json').modes).toEqual(answer.modes);
+    expect(readOut('output.json')).toEqual({ ...result.output, calls: 3 });
+  });
+
+  it('gets the assumed answers like the other calls', async () => {
+    const assumed: AnsweredClarification[] = [{ question: 'Ai tạo slot khám?', requirementIds: ['R1'], answer: 'Nhân viên phòng khám tạo slot.' }];
+    const { calls } = await recheck(md(), { assumed });
+    expect(calls[0]!.messages).toEqual(buildModesMessages(clinic, { answered, assumed }, analysis, components, current, ASKED));
+    expect(calls[0]!.messages[1]!.content).toContain(`## ${ASSUMED_ANSWERS_TITLE}`);
+  });
+});
+
+describe('step.ts: a recheck judges only what the last pass touched (ADR 0018)', () => {
+  const change = (kind: ChangeRecord['kind'], subjectIds: string[], issueIds: string[] = []): ChangeRecord => ({ id: 'CHG1', kind, subjectIds, reason: 'vì thế', issueIds });
+  /** The gold as the previous revision, and the changes of the pass after it. S3 and S4 are open there, and so is CN1. */
+  const after = (...changes: ChangeRecord[]): PreviousInteractions => ({ output: gold, concernCount: gold.concerns.length, changes, applied: changes.map((c) => `đã đổi ${c.subjectIds[0]}`) });
+  const ADDED = change('add_responsibility', ['C1.R5', 'C1'], ['CN1', 'S3', 'S4']);
+  const walked = (scenarioId: string, o: Record<string, unknown> = {}) => ({ scenarioId, componentIds: ['C1'], walkthrough: `Đi lại ${scenarioId}.`, status: 'covered', uncovered: null, assumptions: [], ...o });
+  const checked = (concernId: string, o: Record<string, unknown> = {}) => ({ concernId, ...cnRec(o) });
+  const recheck = (previous: PreviousInteractions, script: Script = {}, extra: Record<string, unknown> = {}, given = components) => {
+    const fake = fakeLlm({ scenarios: scs(), concerns: cns(), ...script });
+    return analyseInteractions(clinic, analysis, given, mapping, { answered, artefactDir: dir, relationships: gold.relationships, previous, ...extra }, fake.deps).then((result) => ({ result, calls: fake.calls }));
+  };
+  const statuses = (result: { output: InteractionsOutput }) => result.output.scenarios.map((s) => `${s.id} ${s.status}`);
+  const only = (ids: string[]) => gold.scenarios.filter((s) => ids.includes(s.id));
+
+  describe('which scenarios are walked again', () => {
+    const touched = (previous: PreviousInteractions, given = components, relationships = gold.relationships) => touchedScenarios(previous, given.components, relationships).map((s) => s.id);
+
+    it('those an applied change claims to answer; not one that was declined, asked about or left', () => {
+      expect(touched(after(change('add_responsibility', ['C1.R5', 'C1'], ['S3', 'CN1']), change('decline', ['S4'], ['S4'])))).toEqual(['S3']);
+      expect(touched(after(change('ask_ba', ['S3'], ['S3'])))).toEqual([]);
+    });
+
+    it.each([
+      ['an operation moved away', change('move_operation', ['OP3', 'C1', 'C3']), ['S5', 'S6']],
+      ['a responsibility moved away', change('move_responsibility', ['C2.R1', 'C3', 'C2']), ['S3', 'S4', 'S5', 'S6']],
+      ['a responsibility merged into one of another component', change('merge_responsibility', ['C3.R1', 'C2.R1', 'C3', 'C2']), ['S5', 'S6']],
+      ['a responsibility merged within the component', change('merge_responsibility', ['C1.R2', 'C1.R1', 'C1']), ['S1', 'S2', 'S3', 'S4']],
+    ])('those of a component that lost something: %s', (_what, lost, ids) => {
+      expect(touched(after(lost))).toEqual(ids);
+    });
+
+    it('those that held a dropped dependency, or a component that is gone', () => {
+      // REL2 links C1 and C2, and S1 and S2 have only C1 in them.
+      expect(touched(after(change('drop_relationship', ['REL2', 'C1', 'C2'])), components, gold.relationships.filter((r) => r.id !== 'REL2'))).toEqual(['S3', 'S4']);
+      // S1 and S2 hold no dependency: only the component that is gone tells.
+      const without = { components: components.components.filter((c) => c.id !== 'C1') };
+      expect(touched(after(change('remove_component', ['C1'])), without, gold.relationships.filter((r) => r.id === 'REL1'))).toEqual(['S1', 'S2', 'S3', 'S4']);
+    });
+
+    it('none for what only adds or explains, also when the change gives the component more to do', () => {
+      const adds = [change('add_component', ['C4']), change('add_responsibility', ['C1.R5', 'C1']), change('move_responsibility', ['C9.R1', 'C1', 'C9']), change('add_relationship', ['REL4', 'C2', 'C1']), change('update_rationale', ['C1'])];
+      expect(touched(after(...adds))).toEqual([]);
+    });
+  });
+
+  it('a scenario the change fixed is covered, one that is still open keeps its id and its situation, and the others are not asked', async () => {
+    const { result, calls } = await recheck(after(ADDED), { scenarios: scs(walked('S4', { status: 'partial', uncovered: 'Chưa nói ai được báo.', componentIds: ['C1', 'C2'] }), walked('S3')) });
+    expect(calls.map((c) => c.name)).toEqual(['scenarios', 'concerns']);
+    expect(enumOf(calls[0]!, 'scenarios', 'scenarioId')).toEqual(['S3', 'S4']);
+    expect(calls[0]!.messages).toEqual(buildRecheckedScenariosMessages(clinic, { answered }, analysis, components, gold.relationships, only(['S3', 'S4']), ['đã đổi C1.R5']));
+    expect(statuses(result)).toEqual(['S1 covered', 'S2 covered', 'S3 covered', 'S4 partial', 'S5 covered', 'S6 covered']);
+    const [s3, s4] = only(['S3', 'S4']);
+    expect(result.output.scenarios[2]).toEqual({ ...s3, componentIds: ['C1'], relationshipIds: [], walkthrough: 'Đi lại S3.', status: 'covered', uncovered: null });
+    expect(result.output.scenarios[3]).toEqual({ ...s4, walkthrough: 'Đi lại S4.', status: 'partial', uncovered: 'Chưa nói ai được báo.' });
+    for (const i of [0, 1, 4, 5]) expect(result.output.scenarios[i]).toEqual(gold.scenarios[i]);
+    expect(InteractionsOutput.safeParse(result.output).success).toBe(true);
+    expect(result).toMatchObject({ ok: true, calls: 2, judgedIds: ['S4', 'S3'] });
+  });
+
+  it('nothing to walk: no scenarios call, and every scenario stays, with its dependencies derived again', async () => {
+    const added: InteractionRecord = { ...gold.relationships[1]!, id: 'REL4', from: 'C2', to: 'C1' };
+    const { result, calls } = await recheck(after(change('add_relationship', ['REL4', 'C2', 'C1'], ['CN1'])), {}, { relationships: [...gold.relationships, added] });
+    expect(calls.map((c) => c.name)).toEqual(['concerns']);
+    expect(result.calls).toBe(1);
+    expect(result.output.scenarios).toEqual(gold.scenarios.map((s) => (['S3', 'S4'].includes(s.id) ? { ...s, relationshipIds: ['REL2', 'REL4'] } : s)));
+    expect(readOut('normalized.json').scenarios).toEqual([]);
+  });
+
+  it('the modes of added dependencies are judged first, and the walk sees them', async () => {
+    const added: InteractionRecord = { ...gold.relationships[1]!, id: 'REL4', from: 'C2', to: 'C1', mode: 'unknown' };
+    const { calls } = await recheck(after(ADDED), { modes: { modes: [{ relationshipId: 'REL4', mode: 'async' }] } }, { relationships: [...gold.relationships, added], addedRelationshipIds: ['REL4'] });
+    expect(calls.map((c) => c.name)).toEqual(['modes', 'scenarios', 'concerns']);
+    expect(calls[1]!.messages[1]!.content).toContain('  mode: async\n');
+  });
+
+  it('NOT-REWALKED: a scenario the answer leaves out keeps its earlier record, without the component that is gone', async () => {
+    const without = { components: components.components.filter((c) => c.id !== 'C2') };
+    const { result } = await recheck(after(change('remove_component', ['C2'])), { scenarios: scs(walked('S5', { componentIds: ['C3'] })) }, { relationships: [gold.relationships[2]!] }, without);
+    const [s3, , , s6] = only(['S3', 'S4', 'S5', 'S6']);
+    expect(result.output.scenarios[2]).toEqual({ ...s3, componentIds: ['C1'], relationshipIds: [] });
+    expect(result.output.scenarios[5]).toEqual({ ...s6, componentIds: ['C3'], relationshipIds: [] });
+    expect(byRule(result.findings, RULES.NOT_REWALKED).map((f) => [f.severity, f.path, f.recordId])).toEqual([['info', '/scenarios', 'S3'], ['info', '/scenarios', 'S4'], ['info', '/scenarios', 'S6']]);
+    expect(result.judgedIds).toEqual(['S5']);
+    expect(result.ok).toBe(true);
+  });
+
+  it('the checks of the first walk hold for the second; a record of another scenario, or a second one, is dropped', async () => {
+    const { result } = await recheck(after(ADDED), {
+      scenarios: scs(walked('S1'), walked('S3', { componentIds: ['C9'], status: 'maybe' }), walked('s3'), { scenarioId: 'S4' }, walked('S4', { status: 'partial' })),
+    });
+    expect(result.findings.filter((f) => f.path.startsWith('/scenarios')).map((f) => [f.ruleId, f.path, f.recordId])).toEqual([
+      [RULES.NOT_ASKED, '/scenarios/0/scenarioId', undefined],
+      [RULES.UNKNOWN_COMPONENT, '/scenarios/1/componentIds/0', 'S3'],
+      [RULES.UNKNOWN_VALUE, '/scenarios/1/status', 'S3'],
+      [RULES.NO_COMPONENT, '/scenarios/1/componentIds', 'S3'],
+      [RULES.DUPLICATE_PAIR, '/scenarios/2/scenarioId', 'S3'],
+      [RULES.SCHEMA, '/scenarios/3', undefined],
+      [RULES.NO_GAP_TEXT, '/scenarios/4/uncovered', 'S4'],
+    ]);
+    expect(statuses(result).slice(2, 4)).toEqual(['S3 unknown', 'S4 partial']);
+  });
+
+  describe('concerns', () => {
+    const CN2 = { ...gold.concerns[0]!, id: 'CN2', componentIds: ['C2', 'C3'], responsibilityIds: ['C2.R1', 'C3.R1'], description: 'Hai nơi cùng chặn.' };
+    const CN3 = { ...gold.concerns[0]!, id: 'CN3', description: 'Chưa ai được báo.' };
+    /** Three concerns before the pass; the change claims to answer the first two. */
+    const three = (...changes: ChangeRecord[]): PreviousInteractions => ({ ...after(change('add_responsibility', ['C1.R5', 'C1'], ['CN1', 'CN2']), ...changes), output: { ...gold, concerns: [...gold.concerns, CN2, CN3] }, concernCount: 3 });
+
+    it('one claimed that still holds keeps its id, one not returned is resolved, one nobody answered stays, a new one takes the next id', async () => {
+      const { result, calls } = await recheck(three(change('decline', ['CN3'], ['CN3'])), { concerns: cns(checked('CN2', { kind: 'overlapping_responsibility', responsibilityIds: ['C2.R1'], description: 'Vẫn trùng.' }), checked('none', { description: 'Nghĩa vụ mới lặp lại nghĩa vụ cũ.' })) });
+      expect(enumOf(calls[0]!, 'concerns', 'concernId')).toEqual(['CN1', 'CN2', 'none']);
+      expect(calls[0]!.messages).toEqual(buildRecheckedConcernsMessages(clinic, { answered }, analysis, components, mapping, gold.relationships, gold.scenarios, [gold.concerns[0]!, CN2], ['đã đổi C1.R5', 'đã đổi CN3']));
+      expect(result.output.concerns).toEqual([
+        { id: 'CN2', kind: 'overlapping_responsibility', componentIds: ['C1', 'C2'], responsibilityIds: ['C2.R1'], sourceRequirementIds: ['R2'], description: 'Vẫn trùng.' },
+        CN3,
+        { id: 'CN4', kind: 'missing_responsibility', componentIds: ['C1'], responsibilityIds: [], sourceRequirementIds: ['R2'], description: 'Nghĩa vụ mới lặp lại nghĩa vụ cũ.' },
+      ]);
+      expect(result).toMatchObject({ judgedIds: ['CN2', 'CN4'], concernCount: 4 });
+    });
+
+    it('one that is carried over names no component or responsibility that is gone', async () => {
+      const without = { components: components.components.filter((c) => c.id !== 'C3') };
+      const { result } = await recheck({ ...three(), changes: [change('remove_component', ['C3'])] }, {}, { relationships: [gold.relationships[1]!] }, without);
+      expect(result.output.concerns.map((c) => [c.id, c.componentIds, c.responsibilityIds])).toEqual([['CN1', ['C1'], []], ['CN2', ['C2'], ['C2.R1']], ['CN3', ['C1'], []]]);
+    });
+
+    it('a record of a concern that was not given, or a second one, is dropped', async () => {
+      const { result } = await recheck(three(), { concerns: cns(checked('CN3'), checked('CN1', { requirementIds: ['R9'] }), checked('cn1'), checked('none', { kind: 'odd' })) });
+      expect(result.findings.filter((f) => f.path.startsWith('/concerns')).map((f) => [f.ruleId, f.path, f.recordId])).toEqual([
+        [RULES.NOT_ASKED, '/concerns/0/concernId', undefined],
+        [RULES.UNKNOWN_REQUIREMENT, '/concerns/1/requirementIds/0', 'CN1'],
+        [RULES.DUPLICATE_PAIR, '/concerns/2/concernId', 'CN1'],
+        [RULES.UNKNOWN_VALUE, '/concerns/3/kind', 'CN4'],
+      ]);
+      expect(result.output.concerns.map((c) => c.id)).toEqual(['CN1', 'CN3', 'CN4']);
+    });
+
+    it('SCHEMA: a claimed concern that came back in a record nobody can read was not resolved: it stays as it was', async () => {
+      const { result } = await recheck(three(), { concerns: cns(checked('CN2', { description: ' ' }), 7) });
+      expect(byRule(result.findings, RULES.SCHEMA).map((f) => f.path)).toEqual(['/concerns/0', '/concerns/1']);
+      expect(result.output.concerns).toEqual([CN2, CN3]);
+      expect(result.judgedIds).toEqual([]);
+    });
+
+    it('an id is given once in the whole loop, also after the concern that had it was resolved', async () => {
+      const pass = (r: { output: InteractionsOutput; concernCount: number }, ...issueIds: string[]): PreviousInteractions => ({ output: r.output, concernCount: r.concernCount, changes: [change('add_responsibility', ['C1.R5', 'C1'], issueIds)], applied: ['x'] });
+      const first = (await run({ concerns: cns(cnRec(), cnRec()) })).result;
+      expect(first).toMatchObject({ concernCount: 2, judgedIds: [...gold.scenarios.map((s) => s.id), 'CN1', 'CN2'] });
+      const second = (await recheck(pass(first, 'CN2'), { concerns: cns(checked('none')) })).result;
+      const third = (await recheck(pass(second, 'CN3'))).result;
+      const fourth = (await recheck(pass(third), { concerns: cns(checked('none')) })).result;
+      expect([second, third, fourth].map((r) => r.output.concerns.map((c) => c.id))).toEqual([['CN1', 'CN3'], ['CN1'], ['CN1', 'CN4']]);
+      expect(fourth.output.scenarios.map((s) => s.id)).toEqual(gold.scenarios.map((s) => s.id));
+    });
+  });
+
+  it('a failed scenarios call blocks, as before, and the lists still say everything that is open', async () => {
+    const { result, calls } = await recheck(after(ADDED), { scenarios: 'fail' });
+    expect(calls.map((c) => c.name)).toEqual(['scenarios']);
+    expect(result.ok).toBe(false);
+    expect(result.output).toEqual(gold);
+    expect(result.findings.map((f) => f.ruleId)).toEqual(['LLM-TIMEOUT']);
+    expect(result).toMatchObject({ judgedIds: [], concernCount: 1 });
+  });
+
+  it.each([['fails', 'fail' as const], ['has no list', { concerns: 'x' }]])('a concerns call that %s blocks: the walks stay, and so does every concern', async (_how, entry) => {
+    const { result } = await recheck(after(ADDED), { scenarios: scs(walked('S3'), walked('S4')), concerns: entry });
+    expect(result.ok).toBe(false);
+    expect(statuses(result).slice(2, 4)).toEqual(['S3 covered', 'S4 covered']);
+    expect(result.output.concerns).toEqual(gold.concerns);
+  });
+
+  it('set-level findings are about the whole list, carried scenarios included', async () => {
+    const { result } = await recheck(after(ADDED), { scenarios: scs(walked('S3', { componentIds: ['C1', 'C2'] }), walked('S4')) });
+    expect(byRule(result.findings, RULES.WORKFLOW_NOT_WALKED)).toEqual([]);
+    expect(byRule(result.findings, RULES.UNUSED_RELATIONSHIP).map((f) => f.recordId)).toEqual(['REL3']);
+  });
+
+  it('no responsibility left: the concerns call is skipped and the concerns stay', async () => {
+    const bare = { components: components.components.map((c) => ({ ...c, responsibilities: [] })) };
+    const { result, calls } = await recheck(after(change('update_rationale', ['C1'], ['CN1'])), {}, {}, bare);
+    expect(calls).toEqual([]);
+    expect(result.output.concerns).toEqual(gold.concerns);
+  });
+
+  it('writes what it was given, the raw answers and the whole lists, and mutates none of it', async () => {
+    const previous = deepFreeze(clone(after(ADDED)));
+    const answer = { scenarios: scs(walked('S3'), walked('S4')), concerns: cns(checked('CN1')) };
+    const { result } = await recheck(previous, answer, { settled: deepFreeze([{ issueId: 'S6', source: 'scenario', issueText: 't', decision: 'decline', reason: 'r', question: null }]) });
+    expect(readOut('input.json').previous).toEqual(previous);
+    expect(readOut('normalized.json')).toEqual({ relationships: [], scenarios: answer.scenarios.scenarios, concerns: answer.concerns.concerns });
+    expect(readOut('output.json')).toEqual({ ...result.output, calls: 2 });
+    expect(result.output.scenarios).toHaveLength(gold.scenarios.length);
+    expect(result).toMatchObject({ usage: { totalTokens: 280 }, latencyMs: 10 });
+  });
+});
+
 // ---------------------------------------------------------------------------
 describe('rules.ts', () => {
-  it('RULES has exactly the 19 ids, all STEP5-', () => {
+  it('RULES has exactly the 24 ids, all STEP5-', () => {
     const ids = Object.values(RULES);
-    expect(ids).toHaveLength(19);
-    expect(new Set(ids).size).toBe(19);
+    expect(ids).toHaveLength(24);
+    expect(new Set(ids).size).toBe(24);
     for (const id of ids) expect(id).toMatch(/^STEP5-[A-Z-]+$/);
   });
 
@@ -744,6 +1231,73 @@ describe('rules.ts: dependency graph', () => {
     const { result } = await run({ relationships: rels(relRec({ from: a, to: b }), relRec({ from: b, to: a })) });
     expect(byRule(result.findings, RULES.DEPENDENCY_CYCLE)).toHaveLength(1);
     expect(result.ok).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('rules.ts: component size', () => {
+  /** One component per size, with that many responsibilities. */
+  const sized = (sizes: number[], kind: ComponentKind = 'component') =>
+    sizes.map((n, i) => ({ id: `${kind === 'component' ? 'C' : 'X'}${i + 1}`, kind, responsibilities: Array.from({ length: n }) }));
+  const large = (...models: ReturnType<typeof sized>[]) => checkSize(models.flat()).map((f) => f.recordId);
+
+  it('reports a component from 13 responsibilities on, naming it, its size and the median', () => {
+    expect(checkSize(sized([5, 13, 6]))).toEqual([
+      { ruleId: RULES.LARGE_COMPONENT, severity: 'warning', path: '/components', record: null, recordId: 'C2', message: 'Component C2 holds 13 responsibilities, while the median of the internal components is 6.' },
+    ]);
+    expect(large(sized([5, 12, 6]))).toEqual([]);
+  });
+
+  it('reports it from twice the median on, not when the others are about as large', () => {
+    expect(large(sized([14, 7, 7]))).toEqual(['C1']);
+    expect(large(sized([14, 8, 8]))).toEqual([]);
+    expect(large(sized([15, 14, 13, 14]))).toEqual([]);
+    expect(large(sized([20]))).toEqual([]);
+  });
+
+  it('takes the mean of the two middle sizes as the median of an even number of components', () => {
+    expect(checkSize(sized([13, 7, 6, 1]))).toMatchObject([{ recordId: 'C1', message: expect.stringContaining('is 6.5.') }]);
+    expect(large(sized([13, 8, 6, 1]))).toEqual([]);
+  });
+
+  it('reports every large component of a model', () => {
+    expect(large(sized([14, 3, 4, 13, 5]))).toEqual(['C1', 'C4']);
+  });
+
+  it('neither reports nor counts external systems', () => {
+    expect(large(sized([3, 2]), sized([20], 'external_system'))).toEqual([]);
+    // Counted, the small ones would lower the median from 7 to 1 and the big ones raise it from 6 to 13.
+    expect(large(sized([13, 7, 1]), sized([1, 1], 'external_system'))).toEqual([]);
+    expect(large(sized([13, 6, 6]), sized([20, 20], 'external_system'))).toEqual(['C1']);
+  });
+
+  it('finds nothing in an empty model or in the gold models', () => {
+    for (const none of [[], sized([20], 'external_system'), components.components, mamaComponents.components]) expect(checkSize(none)).toEqual([]);
+  });
+
+  // Final models of the runs of 27/12/2026 the thresholds come from: the four to report, and the largest that are not.
+  it.each([
+    ['cmp-opus56-mama-crm-r1', [21, 8, 7, 7, 5, 5, 4, 3, 3, 2], ['C1']],
+    ['cmp-opus56-mama-crm-r2', [14, 8, 7, 7, 6, 5, 4, 3, 3, 3, 3, 2], ['C1']],
+    ['cmp-opus56-mama-crm-r3', [17, 9, 8, 7, 6, 6, 5, 4, 4, 3, 3, 2], ['C1']],
+    ['cmp-sonnet56-mama-crm-r3', [15, 7, 6, 6, 5, 5, 4, 3, 3], ['C1']],
+    ['cmp-opus56-clinic-r3', [12, 5, 3], []],
+    ['cmp-sonnet56-clinic-r3', [12, 3, 1], []],
+    ['cmp-opus56-biking2-r1', [11, 7, 6, 6, 6, 5, 4], []],
+  ])('the sizes of %s', (_run, sizes, expected) => {
+    expect(large(sized(sizes))).toEqual(expected);
+  });
+
+  it('is part of the step findings on every revision, never blocks and is no concern for step 7', async () => {
+    const grown = clone(components);
+    const [first] = grown.components;
+    first!.responsibilities = Array.from({ length: 13 }, (_, i) => ({ ...first!.responsibilities[0]!, id: `${first!.id}.R${i + 1}` }));
+    for (const revision of [{}, { relationships: gold.relationships }]) {
+      const result = await analyseInteractions(clinic, analysis, grown, mapping, { answered, artefactDir: dir, ...revision }, fakeLlm().deps);
+      expect(byRule(result.findings, RULES.LARGE_COMPONENT)).toEqual([{ ruleId: RULES.LARGE_COMPONENT, severity: 'warning', path: '/components', message: expect.any(String), recordId: first!.id }]);
+      expect(result.ok).toBe(true);
+      expect(result.output.concerns).toHaveLength(gold.concerns.length);
+    }
   });
 });
 

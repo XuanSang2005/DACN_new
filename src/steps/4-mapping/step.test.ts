@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AnsweredClarification } from '../../contracts/clarification.js';
-import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE } from '../../contracts/glossary.js';
+import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, COVERAGE_RULE, definitions } from '../../contracts/glossary.js';
 import { ComponentsOutput } from '../../contracts/components.js';
 import { Finding } from '../../contracts/finding.js';
 import { SystemInput } from '../../contracts/input.js';
@@ -297,6 +297,19 @@ describe('prompt.ts', () => {
       expect(system).toContain(phrase);
     }
     expect(system).not.toMatch(/unknown/i);
+  });
+
+  it('what can be uncovered: the shared rule, right after the statuses it explains, below the definitions it points to', () => {
+    // Runs of 27/12/2026: NFR-SEC-002 of mama-crm was partial in 5 of 10 only for its "at most 90 minutes", NFR-USA-001 of biking2 in 3 of 10 only for how
+    // easy an entry is, while NFR-PERF-001 of mama-crm was system_wide in 9 of 10, also in the 3 where nothing imports scanned documents.
+    const lines = system.split('\n');
+    expect(lines[lines.findIndex((l) => l.startsWith('- `status`:')) + 1]).toBe(`- ${COVERAGE_RULE}`);
+    expect(system.indexOf(definitions('responsibility', 'systemWide'))).toBeGreaterThan(0);
+    expect(system.indexOf(definitions('responsibility', 'systemWide'))).toBeLessThan(system.indexOf(COVERAGE_RULE));
+  });
+
+  it('system prompt names no term of an evaluation case', () => {
+    expect(system).not.toMatch(/campaign|mandator|biker|bicycle|odometer|auditor|clinic|patient|slot|booking|phòng khám|bệnh nhân/iu);
   });
 });
 

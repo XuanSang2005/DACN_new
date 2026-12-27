@@ -2,7 +2,7 @@ import type { AnsweredClarification, StepAnswers } from '../../contracts/clarifi
 import type { Constraint, Requirement, SystemInput } from '../../contracts/input.js';
 import type { ChangeRecord, IssueRecord, RestructuredModel, SettledIssue } from '../../contracts/restructure.js';
 import type { WorkflowAnalysis } from '../../contracts/workflows.js';
-import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, BOUNDARY_CRITERIA, definitions, PIPELINE_CONTEXT } from '../../contracts/glossary.js';
+import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, BOUNDARY_CRITERIA, COVERAGE_RULE, definitions, PIPELINE_CONTEXT } from '../../contracts/glossary.js';
 import type { ChatMessage } from '../../llm/structured.js';
 import { NEW_KEYS, targetKey } from './contract.js';
 
@@ -22,7 +22,7 @@ Answer with these lists; any of them may be empty:
 - \`mergeResponsibilities\`: a responsibility that states the same obligation as another one, or part of it, in the same or another component. The two become one: \`responsibilityId\` is removed, and \`intoResponsibilityId\` stays and takes over its mappings. \`text\` is what the one that stays says from then on: one sentence that still states every obligation of both (who may act, what is refused, which limit applies, what is recorded) and adds nothing. When several merge into the same one, give each of them the same \`text\`, stating all of them.
 - \`addResponsibilities\`: a missing responsibility: one short sentence, the requirements it rests on, and \`basis\` as defined above. Only an obligation that no listed responsibility of any component states yet: check them all first.
 - \`updateRationales\`: a new boundary rationale for an existing component whose operations or responsibilities change.
-- \`addRelationships\`: a missing dependency: \`from\` needs the capability that \`to\` provides. Add one only when an issue shows that a responsibility of \`from\` cannot be carried out without \`to\`. A rule about who may act or which data someone may see does not by itself make one component depend on another. At most one per ordered pair; never one that already exists. \`basis\` as defined above.
+- \`addRelationships\`: a missing dependency: \`from\` needs the capability that \`to\` provides. Add one only when an issue shows that a responsibility of \`from\` cannot be carried out without \`to\`. A condition on who may act does not by itself make one component depend on another; a rule that a component of its own holds (for example which data belongs to which owner) does, for each component whose responsibilities must apply it. At most one per ordered pair; never one that already exists. \`basis\` as defined above.
 - \`dropRelationships\`: a listed dependency the model does not need: no responsibility of \`from\` needs what \`to\` provides, or another dependency already carries it.
 - \`declined\`: an issue you do not act on, with the reason. When the issue needs a business fact that the input and the answers do not give (what happens when something fails, who may do something, which limit applies), the Solution Architect must supply it: write one question for the Solution Architect in \`question\` and change nothing for that issue. Otherwise leave \`question\` empty, for example for a proposal whose trade-offs outweigh its benefit.
 
@@ -31,9 +31,12 @@ Rules:
 - Prefer the smallest change: add a missing responsibility before moving or splitting anything.
 - When an issue says that responsibilities overlap or state one obligation more than once, merge them; moving one of them leaves the overlap in place.
 - Never merge a responsibility whose basis is \`unknown\` with one whose basis is not: the first rests on an answer the Solution Architect has not confirmed. Decline the issue and leave both as they are.
+- An issue marked \`proposal\` is a judgement of the characteristics step: stated quality needs differ enough to consider another boundary. Weigh its benefit against its trade-offs, then apply it or decline it for a reason about this model. That quality needs are judged in the characteristics step is not a reason.
+- An issue marked \`cycle\` names components that depend on each other in a cycle and lists every dependency between them as \`from\` → \`to\`. Look at each listed dependency in turn: drop it when no responsibility of \`from\` needs what \`to\` provides, or move the responsibility or operation that makes one direction necessary to the component on the other side, if it belongs there, and drop the dependency this leaves without a need. When every listed dependency carries a need that a responsibility states, decline the issue and say in \`reason\` which need runs in each direction. Never drop a needed dependency only to break the cycle. A cycle with other members than one settled in an earlier pass is a new issue.
 - Never answer a missing business fact with a responsibility that states it, guesses it, or says that the Solution Architect must decide it; ask the Solution Architect in \`declined\` instead.
+- An issue that only asks who recognises or identifies the person acting is declined when no requirement and no answer of the Solution Architect describes sign-in, accounts or identities: give that as the reason, leave \`question\` empty, and do not answer it with a new component or responsibility.
 - \`Settled in earlier passes\` lists issues that earlier passes declined or asked the Solution Architect about. An open issue that restates one of them gets the same decision: decline it again with the same reason, or ask the same question.
-- \`Changed in earlier passes\` lists what earlier passes changed, and why. Do not undo it: an obligation an earlier pass added is still stated after yours, by its own responsibility or in the \`text\` of a merge.
+- \`Changed in earlier passes\` lists what earlier passes changed, and why. Do not undo it: an obligation an earlier pass added is still stated after yours, by its own responsibility or in the \`text\` of a merge. A dependency an earlier pass added is the exception: when an issue marked \`cycle\` lists it and no responsibility needs it, drop it like any other.
 - Do not restate what the model already holds, and do not invent business facts, requirements, technologies or deployment.
 - ${ASSUMED_ANSWERS_RULE.basis}
 - In every text field, refer to components, operations and requirements by their names or in plain words, not by their ids.
@@ -49,6 +52,7 @@ Rules:
 - \`target\`: the key of the target, chosen from the given keys. A requirement is named by its id, an acceptance criterion by the key shown in brackets in front of it.
 - \`primaryResponsibilityIds\`: the responsibilities that carry the obligation; \`supportingResponsibilityIds\`: others it also needs. Choose only from the given ids, never the same id in both.
 - \`status\`: \`covered\` when the listed responsibilities state the whole obligation; \`partial\` when only part; \`not_covered\` when none; \`system_wide\` when the requirement is system-wide as defined above.
+- ${COVERAGE_RULE}
 - A responsibility that cites the requirement id is not by itself coverage: its text must actually state the obligation.
 - \`uncovered\`: one sentence stating the part no responsibility represents. Required for \`partial\` and \`not_covered\`; null otherwise.
 - Judge only on the input, the answers and the listed components; treat the Solution Architect's answers as part of the input. Do not invent business facts.
@@ -174,8 +178,8 @@ export function buildPatchMessages(
 }
 
 /**
- * What a pass changed, a line per change in plain words, for the prompt of the pass after it: by then an id may be gone.
- * Declined and asked issues are not here (`settled` carries them), nor rationales (the model shows them).
+ * What a pass changed, a line per change in plain words, for the recheck of step 5 and the prompt of the pass after it: by
+ * then an id may be gone. Declined and asked issues are not here (`settled` carries them).
  */
 export function changeLines(changes: readonly ChangeRecord[], before: RestructuredModel, after: RestructuredModel, analysis: WorkflowAnalysis): string[] {
   const components = [...after.components, ...before.components];
@@ -194,6 +198,7 @@ export function changeLines(changes: readonly ChangeRecord[], before: Restructur
       case 'move_responsibility': return [`moved to ${name(other)}: "${said(subject)}"${why}`];
       case 'merge_responsibility': return [c.reason];
       case 'add_responsibility': return [`added to ${name(other)}: "${said(subject)}"${why}`];
+      case 'update_rationale': return [`gave ${name(subject)} a new boundary rationale${why}`];
       case 'remove_component': return [`removed the component ${name(subject)}, left empty`];
       case 'add_relationship': return [`added ${dependency(subject)}${why}`];
       case 'drop_relationship': return [`dropped ${dependency(subject)}${why}`];

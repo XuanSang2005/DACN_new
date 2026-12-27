@@ -20,7 +20,15 @@ export interface ResolvedAnswers {
   assumedAnswers: AnsweredClarification[];
   /** Issue id → the recommended option the pipeline assumed for it, for every assumed question (later ones too). */
   assumed: Map<string, string>;
+  /**
+   * The questions steps 2-7 get no answer to, not even an assumed one: those needed only `later`, and those with nothing to
+   * assume. Step 6 asks questions of its own, so it is told about them (without an answer) and does not ask them again.
+   */
+  unanswered: AskedQuestion[];
 }
+
+/** A question put to the Solution Architect, without its answer. */
+export type AskedQuestion = Pick<AnsweredClarification, 'question' | 'requirementIds'>;
 
 type AskedIssue = ClarificationRecord & { question: string };
 
@@ -73,12 +81,16 @@ export function resolveAnswers(issues: readonly ClarificationRecord[], fromBa: r
 
   const assumed = new Map<string, string>();
   const assumedAnswers: AnsweredClarification[] = [];
+  const unanswered: AskedQuestion[] = [];
   for (const issue of asked) {
+    if (answeredKeys.has(questionKey(issue.question))) continue;
+    const { question, requirementIds } = issue;
     // Issues stored before ADR 0003 have neither `options` nor `recommended`: no recommended option.
     const option = typeof issue.recommended === 'number' ? issue.options?.[issue.recommended] : undefined;
-    if (option === undefined || answeredKeys.has(questionKey(issue.question)) || covered.has(issue.id)) continue;
-    assumed.set(issue.id, option);
-    if (issue.neededBy !== 'later') assumedAnswers.push({ question: issue.question, requirementIds: issue.requirementIds, answer: option });
+    const holds = option !== undefined && !covered.has(issue.id);
+    if (holds) assumed.set(issue.id, option);
+    if (holds && issue.neededBy !== 'later') assumedAnswers.push({ question, requirementIds, answer: option });
+    else unanswered.push({ question, requirementIds });
   }
-  return { answered: [...fromBa], assumedAnswers, assumed };
+  return { answered: [...fromBa], assumedAnswers, assumed, unanswered };
 }
