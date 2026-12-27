@@ -6,8 +6,9 @@ import type { User, UserStore } from '../store/user-store.js';
 import { isHttps, newToken, startSession, type AppEnv } from './session.js';
 
 // Sign-in with GitHub, an OAuth App (docs/adr/0004-accounts-and-per-user-data.md). Enabled only when
-// GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are set. The callback finds the user by GitHub id, else
-// links the account whose email is GitHub's primary verified email, else creates a user.
+// GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are set. The callback finds the user by GitHub id, else by GitHub's primary
+// verified email: an account without a password is linked, one with a password never is. Nobody checked the address when that
+// account was registered, so whoever registered it first would keep access to what its real owner does here. Else it creates a user.
 
 export interface GithubConfig {
   clientId: string;
@@ -36,6 +37,9 @@ export function githubFromEnv(env: NodeJS.ProcessEnv = process.env): GithubConfi
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
+/** The email of the GitHub account belongs to an account here that has a password. */
+class PasswordAccount extends Error {}
+
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 export function githubRoutes(app: Hono<AppEnv>, deps: GithubDeps): void {
@@ -63,7 +67,8 @@ export function githubRoutes(app: Hono<AppEnv>, deps: GithubDeps): void {
       return c.redirect('/#/', 302);
     } catch (error) {
       console.error(`GitHub sign-in failed: ${(error as Error).message}`);
-      return c.redirect('/#/login?error=github', 302);
+      // The sign-in page says what happened (web/src/screens/auth/messages.ts).
+      return c.redirect(`/#/login?error=${error instanceof PasswordAccount ? 'github-email' : 'github'}`, 302);
     }
   });
 
@@ -100,6 +105,7 @@ export function githubRoutes(app: Hono<AppEnv>, deps: GithubDeps): void {
     if (known) return known;
     const byEmail = p.email ? await users.userByEmail(p.email) : null;
     if (byEmail) {
+      if (byEmail.passwordHash !== null) throw new PasswordAccount('the account with this email has a password');
       if (byEmail.githubId !== null) throw new Error('the account with this email is linked to another GitHub account');
       await users.linkGithub(byEmail.id, p.githubId, p.avatarUrl);
       return (await users.userById(byEmail.id))!;

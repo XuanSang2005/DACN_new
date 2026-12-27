@@ -12,6 +12,9 @@ export type Artefact =
 
 export type Summary = Record<string, unknown>;
 
+/** How many LLM replies a run stored, and how many of them were not asked for but taken from the cache (llm/cache.ts). */
+export interface ReplyCount { stored: number; reused: number }
+
 export interface RunStore {
   /**
    * Creates the run when it does not exist yet; never touches one that does. `ownerId`: the user
@@ -19,7 +22,7 @@ export interface RunStore {
    */
   ensureRun(caseName: string, runId: string, ownerId?: string | null): Promise<void>;
   hasRun(caseName: string, runId: string): Promise<boolean>;
-  /** Run ids of a case, newest first (a run id is its start time); with `ownerId`, only that user's. */
+  /** Run ids of a case, the one started last first; with `ownerId`, only that user's. */
   listRuns(caseName: string, ownerId?: string): Promise<string[]>;
   /** The user who owns the run; null when it has no owner or does not exist. */
   runOwner(caseName: string, runId: string): Promise<string | null>;
@@ -35,6 +38,8 @@ export interface RunStore {
   has(caseName: string, runId: string, path: string): Promise<boolean>;
   /** Artefacts whose path ends with `suffix`, ordered by path. */
   readEnding(caseName: string, runId: string, suffix: string): Promise<Artefact[]>;
+  /** The LLM replies (`raw.json`) of steps 1-7, for each run of a case that has any; those of the later stages are left out. */
+  countReplies(caseName: string): Promise<Map<string, ReplyCount>>;
   /** Adds to the end of a text artefact, creating it when needed. */
   appendText(caseName: string, runId: string, path: string, text: string): Promise<void>;
   close(): Promise<void>;

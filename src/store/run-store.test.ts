@@ -48,6 +48,21 @@ function contract(name: string, open: () => Promise<RunStore>, close: () => Prom
       expect(await store.readSummary('clinic', '2026-01-01T00-00-00-000Z')).toBeNull();
     });
 
+    it('lists the runs of a case by when they started, whatever they are called', async () => {
+      const at = (runId: string, startedAt: string) => runOf(store, 'order', runId).writeSummary({ status: 'done', startedAt });
+      await store.ensureRun('order', 'zz-first', 'u1');
+      await at('zz-first', '2026-01-01T10:00:00.000Z');
+      await at('aa-last', '2026-01-03T10:00:00.000Z');
+      await at('mm-middle', '2026-01-02T10:00:00.000Z');
+      expect(await store.listRuns('order')).toEqual(['aa-last', 'mm-middle', 'zz-first']);
+      // Answered later: the run is on again, so it is the latest one.
+      await at('zz-first', '2026-01-04T10:00:00.000Z');
+      // Created a moment ago, nothing recorded yet.
+      await store.ensureRun('order', 'bb-new', 'u1');
+      expect(await store.listRuns('order')).toEqual(['bb-new', 'zz-first', 'aa-last', 'mm-middle']);
+      expect(await store.listRuns('order', 'u1')).toEqual(['bb-new', 'zz-first']);
+    });
+
     it('keeps the latest summary of a run and finds the runs that say running', async () => {
       const run = runOf(store, 'sum', 'r1');
       await run.writeSummary({ phase: 'clarify', status: 'running', pid: 42, startedAt: '2026-01-01T00:00:00.000Z', rows: [] });
@@ -91,6 +106,18 @@ function contract(name: string, open: () => Promise<RunStore>, close: () => Prom
         { path: '1-clarify/output.json', kind: 'json', value: {} },
       ]);
       expect((await run.ending('/findings.json')).map((a) => a.path)).toEqual(['1-clarify/findings.json', '5-interactions/rev-0/findings.json', '5-interactions/rev-1/findings.json']);
+    });
+
+    it('counts the LLM replies steps 1-7 of each run stored, and those that came from the cache', async () => {
+      const reply = (path: string, extra = {}) => ({ path, kind: 'json' as const, value: { status: 200, body: '{}', ...extra } });
+      await runOf(store, 'replies', 'r1').write([
+        reply('1-clarify/raw.json', { cached: true }), reply('5-interactions/rev-0/scenarios/raw.json'), reply('5-interactions/rev-0/scenarios/raw.attempt-1.json'),
+        reply('10-llm-review/rev-1/calls/x/iter-1/raw.json'), reply('11-quantum/rev-1/round-1/count/count/raw.json'), { path: '2-workflows/raw.json', kind: 'text', value: '{"cut short' },
+      ]);
+      await runOf(store, 'replies', 'r2').write([reply('1-clarify/raw.json', { cached: true })]);
+      await store.ensureRun('replies', 'r3');
+      expect(await store.countReplies('replies')).toEqual(new Map([['r1', { stored: 2, reused: 1 }], ['r2', { stored: 1, reused: 1 }]]));
+      expect(await store.countReplies('nope')).toEqual(new Map());
     });
 
     it('keeps the owner a run was created with, lists runs per owner and gives unowned runs to a user', async () => {

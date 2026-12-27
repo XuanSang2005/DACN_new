@@ -1,16 +1,16 @@
-import type { Artefact, RunStore, Summary } from './run-store.js';
+import type { Artefact, ReplyCount, RunStore, Summary } from './run-store.js';
 
 /** A store that lives in the process: the same behaviour as PostgreSQL, for tests. */
 export class MemoryRunStore implements RunStore {
   // Values are kept serialised, so a caller never shares an object with the store.
-  private readonly runs = new Map<string, { caseName: string; runId: string; ownerId: string | null; summary: string | null; artefacts: Map<string, { kind: 'json' | 'text'; body: string }> }>();
+  private readonly runs = new Map<string, { caseName: string; runId: string; ownerId: string | null; createdAt: number; summary: string | null; artefacts: Map<string, { kind: 'json' | 'text'; body: string }> }>();
   private readonly key = (caseName: string, runId: string) => `${caseName}\u0000${runId}`;
 
   private run(caseName: string, runId: string, ownerId: string | null = null) {
     const key = this.key(caseName, runId);
     let run = this.runs.get(key);
     if (!run) {
-      run = { caseName, runId, ownerId, summary: null, artefacts: new Map() };
+      run = { caseName, runId, ownerId, createdAt: Date.now(), summary: null, artefacts: new Map() };
       this.runs.set(key, run);
     }
     return run;
@@ -26,7 +26,11 @@ export class MemoryRunStore implements RunStore {
     return this.runs.has(this.key(caseName, runId));
   }
   async listRuns(caseName: string, ownerId?: string) {
-    return [...this.runs.values()].filter((r) => r.caseName === caseName && (ownerId === undefined || r.ownerId === ownerId)).map((r) => r.runId).sort().reverse();
+    return [...this.runs.values()]
+      .filter((r) => r.caseName === caseName && (ownerId === undefined || r.ownerId === ownerId))
+      .map((r) => ({ runId: r.runId, at: Date.parse(String((JSON.parse(r.summary ?? 'null') as Summary | null)?.startedAt)) || r.createdAt }))
+      .sort((a, b) => b.at - a.at || (a.runId < b.runId ? 1 : -1))
+      .map((r) => r.runId);
   }
   async runOwner(caseName: string, runId: string) {
     return this.runs.get(this.key(caseName, runId))?.ownerId ?? null;
@@ -62,6 +66,14 @@ export class MemoryRunStore implements RunStore {
   async readEnding(caseName: string, runId: string, suffix: string) {
     const artefacts = this.runs.get(this.key(caseName, runId))?.artefacts ?? new Map<string, { kind: 'json' | 'text'; body: string }>();
     return [...artefacts].filter(([path]) => path.endsWith(suffix)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([path, a]) => this.artefact(path, a));
+  }
+  async countReplies(caseName: string) {
+    const counts = new Map<string, ReplyCount>();
+    for (const run of [...this.runs.values()].filter((r) => r.caseName === caseName)) {
+      const replies = [...run.artefacts].filter(([path, a]) => a.kind === 'json' && /^[1-7]-.*\/raw\.json$/.test(path)).map(([, a]) => JSON.parse(a.body) as { cached?: boolean });
+      if (replies.length > 0) counts.set(run.runId, { stored: replies.length, reused: replies.filter((r) => r.cached === true).length });
+    }
+    return counts;
   }
   async appendText(caseName: string, runId: string, path: string, text: string) {
     const run = this.run(caseName, runId);

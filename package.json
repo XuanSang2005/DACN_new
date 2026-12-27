@@ -25,7 +25,7 @@
     "run-case": "tsx src/cli/run-case.ts",
     "db": "tsx src/cli/db.ts",
     "user": "tsx src/cli/user.ts",
-    "server": "tsx src/server/main.ts",
+    "api": "tsx src/server/main.ts",
     "web": "vite web",
     "ui": "vite build web && tsx src/server/main.ts"
   },

@@ -31,9 +31,10 @@ async function main(): Promise<number> {
   if (result.svg !== undefined) write('diagram.svg', result.svg);
   write('findings.json', JSON.stringify(result.findings, null, 2) + '\n');
 
+  const { componentIds, relationshipIds: drawn, foldedRelationshipIds: folded } = result.displayed;
   console.log(
-    `${result.ok ? 'ok' : 'FAILED'}: ${result.displayed.componentIds.length} components, ` +
-      `${result.displayed.relationshipIds.length} relationships, ${result.findings.length} findings`,
+    `${result.ok ? 'ok' : 'FAILED'}: ${componentIds.length} components, ` +
+      `${drawn.length} of ${drawn.length + folded.length} relationships drawn, ${result.findings.length} findings`,
   );
   for (const f of result.findings) console.log(`  [${f.severity}] ${f.ruleId} ${f.path}: ${f.message}`);
   return result.ok ? 0 : 1;

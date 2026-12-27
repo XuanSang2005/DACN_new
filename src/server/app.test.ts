@@ -77,12 +77,14 @@ describe('server API', () => {
       rows: [{ calls: 2, prompt: 100, completion: 20, ms: 3000 }, { calls: 1, prompt: 50, completion: 5, ms: 1000 }, { step: '8-render' }],
     });
     await write('r2', '1-clarify/request.json', { body: { model: 'claude-opus-5-5' } });
+    await write('r2', '1-clarify/raw.json', { status: 200, body: '{}' });
     await write('r2', 'model.json', {
       revision: 1, stopped: 'limit', openIssueIds: [],
       components: [{ id: 'C1' }, { id: 'C2' }], relationships: [{ id: 'REL1' }],
       openQuestions: [{ id: 'I1', assumedAnswer: 'x' }, { id: 'I2', assumedAnswer: null }],
     });
     const { runs } = await (await call('/api/cases/clinic/history')).json();
+    expect(runs.map((r: { run: string }) => r.run)).toEqual(['r1', 'r2']); // r1 has no start time: it was created a moment ago
     const byId = Object.fromEntries(runs.map((r: { run: string }) => [r.run, r]));
     expect(byId.r2).toMatchObject({
       state: 'done', finishedAt: '2026-11-29T10:07:00.000Z', useCache: false, llmModel: 'claude-opus-5-5',
@@ -90,6 +92,28 @@ describe('server API', () => {
     });
     expect(byId.r1).toMatchObject({ state: 'awaiting_answers', result: null, llmModel: null, useCache: null, cost: { calls: 0, tokens: 0, ms: 0 } });
     expect((await call('/api/cases/nope/history')).status).toBe(404);
+  });
+
+  it('says that LLM replies were reused only when some were, and counts no cost for a run that called nobody', async () => {
+    // A row counts the calls a step made to the wrapper, replayed or not; only the stored reply says where it came from.
+    const rows = [{ calls: 0, prompt: 0, completion: 0, ms: 0 }, { calls: 1, prompt: 100, completion: 20, ms: 3000 }, { calls: 1, prompt: 100, completion: 20, ms: 3000 }];
+    const shown = async (id: string, useCache: boolean, replies: (boolean | null)[]) => {
+      await write(id, 'summary.json', { phase: 'build', status: 'done', useCache, rows });
+      for (const [i, cached] of replies.entries()) await write(id, `${i + 1}-step/call/raw.json`, { status: 200, body: '{}', ...(cached ? { cached } : {}) });
+      const { runs } = await (await call('/api/cases/clinic/history')).json();
+      const run = runs.find((r: { run: string }) => r.run === id);
+      return [run.useCache, run.cost];
+    };
+    const SPENT = { calls: 2, tokens: 240, ms: 6000 };
+    // Allowed to reuse replies, but the case was new: every call reached the provider.
+    expect(await shown('new-case', true, [null, null])).toEqual([false, SPENT]);
+    expect(await shown('mixed', true, [true, null])).toEqual([true, SPENT]);
+    expect(await shown('again', true, [true, true])).toEqual([true, { calls: 0, tokens: 0, ms: 0 }]);
+    expect(await shown('fresh', false, [null, null])).toEqual([false, SPENT]);
+    expect((await shown('nothing-yet', true, []))[0]).toBeNull();
+    // The calls of the later stages are not the run's: here a 4.4 review of a run that was replayed.
+    await write('again', '10-llm-review/rev-1/calls/x/iter-1/raw.json', { status: 200, body: '{}' });
+    expect(await shown('again', true, [true, true])).toEqual([true, { calls: 0, tokens: 0, ms: 0 }]);
   });
 
   it('checks a candidate input and adds it as a new case once', async () => {
@@ -125,7 +149,28 @@ describe('server API', () => {
     expect(await res.json()).toEqual({ relationships: [] });
     expect((await call('/api/cases/clinic/runs/r2/files/nope/output.json')).status).toBe(404);
     expect((await call('/api/cases/clinic/runs/r2/files/..%2F..%2Finput.json')).status).toBe(400);
-    expect((await call('/api/cases/clinic/runs/r2/files/diagram.svg')).status).toBe(404);
+  });
+
+  it('serves a text artefact as plain text, whatever is in it, to its owner only', async () => {
+    await builtRun('r2');
+    await write('r2', 'console.log', 'Error: x\n<script>alert(1)</script>\n');
+    await write('r2', '1-clarify/attempts.jsonl', '{"attempt":1}\n');
+    for (const [path, body] of [['console.log', 'Error: x\n<script>alert(1)</script>\n'], ['1-clarify/attempts.jsonl', '{"attempt":1}\n'], ['diagram.svg', '<svg/>']]) {
+      const res = await call(`/api/cases/clinic/runs/r2/files/${path}`);
+      expect([res.status, res.headers.get('content-type'), res.headers.get('x-content-type-options'), await res.text()], path).toEqual([200, 'text/plain; charset=utf-8', 'nosniff', body]);
+    }
+    const other = await server.signUp('other@example.org');
+    expect((await server.call('/api/cases/clinic/runs/r2/files/console.log', {}, other)).status).toBe(404);
+    expect((await server.call('/api/cases/clinic/runs/r2/files/console.log')).status).toBe(401);
+  });
+
+  it('answers an address of the API that does not exist with 404 as JSON', async () => {
+    await builtRun('r2');
+    for (const [path, init] of [['/api/nothing-here', {}], ['/api/nothing-here', { body: {} }], ['/api/cases/clinic/runs/r2/nope', {}], ['/api/auth/nope', {}], ['/api/auth/demo', {}]] as const) {
+      const res = await call(path, init);
+      expect([res.status, res.headers.get('content-type')], path).toEqual([404, 'application/json']);
+      expect(await res.json(), path).toEqual({ error: 'not found' });
+    }
   });
 
   it('refuses names that are not plain directory names, and unknown cases', async () => {
@@ -187,21 +232,94 @@ describe('server API', () => {
     expect(jobs.started.at(-1)).toMatchObject({ phase: 'build', runId: 'r4', useCache: false });
   });
 
-  it('refuses answers on a finished run and reports a run whose process is gone as interrupted', async () => {
-    await builtRun('r2');
-    expect((await call('/api/cases/clinic/runs/r2/answers', { body: { answers: [] } })).status).toBe(409);
-    await write('r3', '0-input/output.json', {});
-    await write('r3', 'summary.json', { phase: 'clarify', status: 'running', rows: [] });
-    expect((await (await call('/api/cases/clinic/runs/r3')).json()).state).toBe('interrupted');
+  it('never builds a run that has a model: its artefacts and the decision on them stay', async () => {
+    const answers = { note: 'first', answers: [{ question: 'Ai được hủy lịch?', requirementIds: ['R2'], answer: 'Bệnh nhân.' }], issueIds: ['I1'] };
+    for (const status of ['done', 'failed', 'stopped', 'running']) {
+      await builtRun(status);
+      await write(status, 'summary.json', { phase: 'build', status, pid: null, rows: [] });
+      await write(status, 'answers.json', answers);
+      const refused = await call(`/api/cases/clinic/runs/${status}/answers`, { body: { answers: [{ issueId: 'I1', answer: 'Nhân viên.' }] } });
+      expect(refused.status, status).toBe(409);
+      expect((await refused.json()).error, status).toMatch(/already has a model.*new run/);
+      expect(await runOf(store, 'clinic', status).json('answers.json'), status).toEqual(answers);
+    }
+    expect(jobs.started).toEqual([]);
   });
 
+  it('takes the answers again after a build that ended before it had a model', async () => {
+    for (const status of ['failed', 'stopped']) {
+      await clarifiedRun(status);
+      await write(status, 'summary.json', { phase: 'build', status, rows: [], error: 'x' });
+      expect((await call(`/api/cases/clinic/runs/${status}/answers`, { body: { answers: [] } })).status, status).toBe(202);
+      jobs.stop();
+    }
+    await clarifiedRun('questions');
+    await write('questions', 'summary.json', { phase: 'clarify', status: 'failed', rows: [] });
+    expect((await call('/api/cases/clinic/runs/questions/answers', { body: { answers: [] } })).status).toBe(409);
+  });
+
+  it('shows a run that was stopped, or whose process is gone, as interrupted', async () => {
+    await write('r3', 'summary.json', { phase: 'clarify', status: 'running', rows: [] });
+    await write('r4', 'summary.json', { phase: 'clarify', status: 'stopped', rows: [], error: 'The run was stopped.' });
+    for (const id of ['r3', 'r4']) expect((await (await call(`/api/cases/clinic/runs/${id}`)).json()).state, id).toBe('interrupted');
+  });
+
+  /** The server again, on a machine with these processes, and with one signed-in user. */
+  const withProcesses = async (processes: Record<number, string>) => {
+    rmSync(root, { recursive: true, force: true });
+    server = testServer(['clinic'], { commandOf: async (pid) => processes[pid]?.split(' ') ?? null });
+    ({ root, jobs, store } = server);
+    cookie = await server.signUp('ba@example.org');
+    userId = (await (await call('/api/auth/me')).json()).user.id;
+  };
+
   it('treats a CLI run whose process lives as running and starts no job beside it', async () => {
-    await write('cli', '0-input/output.json', {});
-    await write('cli', 'summary.json', { phase: 'all', status: 'running', pid: process.pid, rows: [] });
+    await withProcesses({ 4242: 'node --import tsx src/cli/run-case.ts clinic --run cli' });
+    await write('cli', 'summary.json', { phase: 'all', status: 'running', pid: 4242, rows: [] });
     expect((await (await call('/api/cases/clinic/runs/cli')).json()).state).toBe('running');
     expect(await (await call('/api/cases')).json()).toMatchObject({ external: null, busy: true, job: null });
     expect((await call('/api/cases/clinic/runs', { body: {} })).status).toBe(409);
     expect(jobs.started).toEqual([]);
+  });
+
+  it('is not held up by a dead run whose process number was given to another program', async () => {
+    await withProcesses({ 4242: '/usr/sbin/cupsd -l' });
+    await write('cli', 'summary.json', { phase: 'all', status: 'running', pid: 4242, rows: [] });
+    expect((await (await call('/api/cases/clinic/runs/cli')).json()).state).toBe('interrupted');
+    expect(await (await call('/api/cases')).json()).toMatchObject({ busy: false });
+    expect((await call('/api/cases/clinic/runs', { body: {} })).status).toBe(201);
+  });
+
+  it('starts one of two runs asked for at the same moment, and the other leaves nothing behind', async () => {
+    rmSync(root, { recursive: true, force: true });
+    server = testServer(['clinic', 'mama-crm']);
+    ({ root, jobs, store } = server);
+    const [a, b] = [await server.signUp('a@example.org'), await server.signUp('b@example.org')];
+    const [first, second] = await Promise.all([server.call('/api/cases/clinic/runs', { body: {} }, a), server.call('/api/cases/mama-crm/runs', { body: {} }, b)]);
+    expect([first.status, second.status]).toEqual([201, 409]);
+    expect(await second.json()).toEqual({ error: 'Another run is in progress. Try again when it has finished.', job: null });
+    expect(jobs.started).toHaveLength(1);
+    expect(await store.listRuns('mama-crm')).toEqual([]);
+    // The one that was refused can start once the other is over.
+    jobs.stop();
+    expect((await server.call('/api/cases/mama-crm/runs', { body: {} }, b)).status).toBe(201);
+  });
+
+  it('keeps the answers it was sent only when the build starts', async () => {
+    await clarifiedRun('r1');
+    await call('/api/cases/clinic/runs', { body: {} });
+    expect((await call('/api/cases/clinic/runs/r1/answers', { body: { answers: [{ issueId: 'I1', answer: 'x' }] } })).status).toBe(409);
+    expect(await runOf(store, 'clinic', 'r1').has('answers.json')).toBe(false);
+  });
+
+  it('shows the answers a run was given in a file (answers.json of the case, or --answers), not only those of the UI', async () => {
+    await builtRun('r2');
+    const given = [{ question: 'Ai được phép hủy?', requirementIds: ['R2'], answer: 'Chỉ bệnh nhân.' }];
+    await write('r2', '2-workflows/input.json', { input: {}, answered: given, assumed: [{ question: 'q', requirementIds: [], answer: 'a' }] });
+    const answersOf = async () => (await (await call('/api/cases/clinic/runs/r2')).json()).answers;
+    expect(await answersOf()).toEqual(given);
+    await write('r2', 'answers.json', { note: 'n', answers: [], issueIds: [] });
+    expect(await answersOf()).toEqual([]);
   });
 
   it('records review decisions of the drawn revision through step 9, appending', async () => {
