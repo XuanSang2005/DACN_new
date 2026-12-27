@@ -7,7 +7,7 @@ import {
 } from './contract.js';
 import { buildPool, kendallTau, rankByCharacteristics, type ScopeContext, type SourceName } from './evidence.js';
 import { knownCharacteristic, lambda, normName, pairKey, type Knowledge } from './knowledge.js';
-import { bookFilter, buildBundles, bundleOrderStability, l1Range, overrideFor, scoreL2, type Overrides, type Prepared, type PreparedQuantum } from './rank.js';
+import { bookFilter, buildBundles, bundleOrderStability, closeToFirst, l1Range, NO_WINNER, overrideFor, scoreL2, type Overrides, type Prepared, type PreparedQuantum } from './rank.js';
 import { finding, flagFinding, RULES } from './rules.js';
 import { nodesOf, searchCombinations } from './combine.js';
 
@@ -208,6 +208,13 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   const { l1, bundles } = buildBundles(p, settings, overrides);
   const top3 = l1.slice(0, 3).map((r) => r.style);
 
+  // A near tie for first place. A finding, not a flag on the bundles: decisions store a hash of the recommendation.
+  const tied = closeToFirst(bundles);
+  if (tied.length > 1) {
+    const scored = tied.map((b) => `${b.id} ${b.l1} (${b.b.toFixed(3)})`).join(', ');
+    findings.push(finding(RULES.NO_CLEAR_WINNER, 'warning', '/bundles/0', `bundles ${scored} score less than ${NO_WINNER} apart, so the order between them is not a recommendation.`, tied[0]!.id));
+  }
+
   // Findings from the engine's flags.
   l1.forEach((r, i) => {
     for (const flag of r.flags) findings.push(flagFinding(flag, `/l1/${i}`, `${r.style} (U_L1 ${r.uL1.toFixed(3)}, N ${r.n.toFixed(2)}) is flagged ${flag}.`, r.style));
@@ -357,7 +364,8 @@ function weightSensitivity(k: Knowledge, w: Record<string, number>, ctx: ScopeCo
 
 // L2-V review cards (report 3.5.1) ------------------------------------------------------------------
 
-function answerLevel(c: number, k: Knowledge): ReviewAnswerValue {
+/** The answer that says what a compatibility value says: the level its E17 cut-offs give. */
+export function answerLevel(c: number, k: Knowledge): ReviewAnswerValue {
   const P = k.params;
   return c >= P.cNatural ? 'fits_naturally' : c >= P.cConditional ? 'extra_effort' : c >= P.cMin ? 'risky' : 'should_not';
 }

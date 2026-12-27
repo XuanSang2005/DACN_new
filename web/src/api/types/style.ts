@@ -66,6 +66,8 @@ export interface StyleRecommendation {
   state: 'RECOMMENDED' | 'INCOMPATIBLE';
   system: { id: string; name: string };
   assumptions: string[];
+  /** Quanta with no characteristic a source rates: they get no style, so no bundle lists them. */
+  insufficientQuanta: string[];
   l1: L1Row[];
   top3: Style[];
   bundles: Bundle[];
@@ -94,7 +96,7 @@ export interface StyleStatus {
   input: { quanta?: { id: string; label?: string }[] } | null;
   answers: ReviewAnswer[];
   recommendation: StyleRecommendation | null;
-  /** Why the result does not rest on the quanta stage 4.5 confirms now; null when it does, or when nothing is confirmed there yet. */
+  /** Why the result does not rest on what stage 4.5 confirms now; null when it does, or when nothing is confirmed there yet. */
   outdated: string | null;
   findings: Finding[];
   decisions: DecisionRecord[];

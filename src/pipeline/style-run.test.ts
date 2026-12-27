@@ -65,6 +65,44 @@ describe('whether a 4.6 decision still counts', () => {
     expect(await styleStatus(run)).toMatchObject({ outdated: expect.stringMatching(/STALE/), decisions: [{ current: false }] });
   });
 
+  /** Quanta confirmed in round 1 and computed; round 2 changes `review`, and the same quanta are confirmed again. */
+  async function confirmedAgain(review: Parameters<typeof recordRound>[1]) {
+    const run = await clinicRun();
+    await recordRound(run, WHO, NOW);
+    await confirmQuanta(run, GROUPS);
+    await computeStyle(run, undefined, NOW);
+    await approveFirst(run);
+    await startNextRound(run, 'Look again.', NOW);
+    await recordRound(run, review, NOW);
+    await confirmQuanta(run, GROUPS);
+    return run;
+  }
+
+  it.each([
+    ['a mode', { modes: { REL3: 'ASYNC' as const } }],
+    ['a store', { keepShared: { D1: true } }],
+    ['a label', { labels: [{ characteristicId: 'CH3', iso: 'Security' as const, componentIds: ['C1'], apply: false }] }],
+  ])('does not count once stage 4.5 changed %s and confirmed the same quanta again', async (_, change) => {
+    const run = await confirmedAgain({ ...WHO, ...change });
+    const status = await styleStatus(run);
+    expect(status.outdated).toBe('Stage 4.5 confirmed the same quanta again in round 2, on a problem whose modes, stores, labels or keep-apart pairs changed since this result was computed.');
+    expect(status.decisions).toMatchObject([{ id: 'D1', current: false }]);
+    await expect(approveFirst(run)).rejects.toThrow(/Compute it again/);
+    await computeStyle(run, undefined, NOW);
+    expect((await styleStatus(run)).outdated).toBeNull();
+  });
+
+  it('still counts when the round confirmed again changed nothing, and for a result stored without the digest of its round', async () => {
+    const same = await confirmedAgain(WHO);
+    expect(await styleStatus(same)).toMatchObject({ outdated: null, decisions: [{ id: 'D1', current: true }] });
+    // A result of before 2026-12-27 has no digest: its quanta are all there is to compare.
+    const run = await confirmedAgain({ ...WHO, modes: { REL3: 'ASYNC' } });
+    const { inputDigest, ...old } = (await run.json<{ inputDigest?: string }>('12-style/rev-0/profile.json'))!;
+    expect(inputDigest).toMatch(/^[0-9a-f]{64}$/);
+    await run.writeJson('12-style/rev-0/profile.json', old);
+    expect(await styleStatus(run)).toMatchObject({ outdated: null, decisions: [{ current: true }] });
+  });
+
   it('does not count once an answer on a card changed the recommendation', async () => {
     const run = await clinicRun();
     const first = await computeStyle(run, GROUPS, NOW);

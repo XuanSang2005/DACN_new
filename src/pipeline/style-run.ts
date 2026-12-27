@@ -3,7 +3,7 @@ import type { DecisionRecord, StyleRecommendation } from '../steps/12-style/cont
 import { type Knowledge, loadKnowledge } from '../steps/12-style/knowledge.js';
 import { decide, recommendationHash, recommendStyles } from '../steps/12-style/step.js';
 import type { RunHandle } from '../store/run-store.js';
-import { confirmedQuantum, QuantumRefused } from './quantum-run.js';
+import { confirmedQuantum, QuantumRefused, type StoredSelection } from './quantum-run.js';
 import { currentRevision, isAccepted } from './revision-artefacts.js';
 import { styleProfile, StyleProfileRefused } from './style-profile.js';
 
@@ -12,13 +12,16 @@ import { styleProfile, StyleProfileRefused } from './style-profile.js';
 // Artefacts under 12-style/rev-<n>/: profile.json (where the quanta came from, what was left out), input.json,
 // review.json, output.json, findings.json, decisions.json (append-only) and recommendations/<hash>.json, the
 // recommendation each decision was made on. A new profile starts with no answers; decisions are kept, and one
-// counts only while the result is still the one it was made on and rests on the quanta 4.5 confirms now.
+// counts only while the result is still the one it was made on and rests on the quanta, and the reviewed problem
+// behind them, that 4.5 confirms now.
 
 export { StyleProfileRefused };
 
 export interface StyleProfileInfo {
   groupsFrom: 'stage_4_5' | 'given';
   groups: string[][];
+  /** The digest of the reviewed 4.5 problem the profile was built from; absent by hand and in results of before 2026-12-27. */
+  inputDigest?: string;
   notes: string[];
   computedAt: string;
 }
@@ -32,7 +35,7 @@ export interface StyleStatus {
   input: Record<string, unknown> | null;
   answers: unknown[];
   recommendation: StyleRecommendation | null;
-  /** Why the result does not rest on the quanta stage 4.5 confirms now; null when it does, or when nothing is confirmed there yet. */
+  /** Why the result does not rest on what stage 4.5 confirms now; null when it does, or when nothing is confirmed there yet. */
   outdated: string | null;
   findings: Finding[];
   /** `current`: made on the result as it is now, and that result is not outdated. Stage 4.7 takes only such an approval. */
@@ -49,17 +52,25 @@ async function acceptedRevision(run: RunHandle): Promise<number> {
   return revision;
 }
 
-/** Compares the quanta the result was computed for with the ones stage 4.5 confirms now. */
+/**
+ * Compares what the result was computed for with what stage 4.5 confirms now: the quanta, and the reviewed problem they
+ * were confirmed on, whose modes, stores and labels the profile was built from.
+ */
 async function outdatedBy(run: RunHandle, revision: number, profile: StyleProfileInfo): Promise<string | null> {
-  let groups: string[][];
+  let selection: StoredSelection;
   try {
-    groups = (await confirmedQuantum(run, revision)).selection.groups;
+    selection = (await confirmedQuantum(run, revision)).selection;
   } catch (error) {
     if (!(error instanceof QuantumRefused)) throw error;
     return profile.groupsFrom === 'stage_4_5' ? error.message : null;
   }
   if (profile.groupsFrom !== 'stage_4_5') return 'This result is for quanta grouped by hand; stage 4.7 takes the quanta confirmed in 4.5.';
-  if (JSON.stringify(profile.groups) === JSON.stringify(groups)) return null;
+  const { groups, inputDigest, round } = selection;
+  if (JSON.stringify(profile.groups) === JSON.stringify(groups)) {
+    // A result stored without the digest has only its quanta to compare.
+    if (profile.inputDigest === undefined || profile.inputDigest === inputDigest) return null;
+    return `Stage 4.5 confirmed the same quanta again in round ${round}, on a problem whose modes, stores, labels or keep-apart pairs changed since this result was computed.`;
+  }
   const quanta = (n: number) => (n === 1 ? '1 quantum' : `${n} quanta`);
   return groups.length === profile.groups.length ? 'Stage 4.5 now confirms other quanta than the ones this result was computed for.'
     : `Stage 4.5 now confirms ${quanta(groups.length)}; this result was computed for ${profile.groups.length}.`;
@@ -96,10 +107,11 @@ async function writeResult(run: RunHandle, revision: number, input: unknown, rev
 export async function computeStyle(run: RunHandle, groups?: string[][], now = new Date(), k = loadKnowledge()): Promise<StyleStatus> {
   const revision = await acceptedRevision(run);
   const profile = await styleProfile(run, groups);
-  const info: StyleProfileInfo = { groupsFrom: profile.groupsFrom, groups: profile.groups, notes: profile.notes, computedAt: now.toISOString() };
+  const { input, ...from } = profile;
+  const info: StyleProfileInfo = { ...from, computedAt: now.toISOString() };
   await run.writeJson(`${dirOf(revision)}/profile.json`, info);
-  await run.writeJson(`${dirOf(revision)}/input.json`, profile.input);
-  await writeResult(run, revision, profile.input, { answers: [] }, k);
+  await run.writeJson(`${dirOf(revision)}/input.json`, input);
+  await writeResult(run, revision, input, { answers: [] }, k);
   return styleStatus(run);
 }
 

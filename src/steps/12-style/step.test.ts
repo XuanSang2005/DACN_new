@@ -2,12 +2,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { QualityKind } from '../../contracts/characteristics.js';
 import { parseCsv } from '../../core/csv.js';
 import { DISTRIBUTED_L1, L2_STYLES, STYLES, type StyleRecommendation } from './contract.js';
-import { buildPool } from './evidence.js';
-import { BOOK_SOURCE_ID, ENGINE_CASE_IDS, KNOWLEDGE_DIR, knownCharacteristic, lambda, loadKnowledge, loadParams, PARAM_KEYS } from './knowledge.js';
+import { buildPool, EMPTY_CONTEXT } from './evidence.js';
+import { BOOK_SOURCE_ID, canon, ENGINE_CASE_IDS, KNOWLEDGE_DIR, knownCharacteristic, lambda, loadKnowledge, loadParams, PARAM_KEYS } from './knowledge.js';
+import { NO_WINNER } from './rank.js';
 import { RULES } from './rules.js';
-import { decide, recommendStyles } from './step.js';
+import { decide, recommendationHash, recommendStyles } from './step.js';
 import { defaultScorer, nodesOf, oneTier, owa, rankCombinations, searchCombinations, subsets, type CombinationInput } from './combine.js';
 import type { Knowledge } from './knowledge.js';
 
@@ -105,10 +107,39 @@ describe('knowledge', () => {
 
   it('knows a characteristic when some source rates it for the styles in question', () => {
     expect(['scalability', 'Fault tolerance', 'maintainability', 'cost', 'evolvability'].filter((n) => !knownCharacteristic(k, n, DISTRIBUTED_L1))).toEqual([]);
-    expect(['data_integrity', 'privacy', 'auditability', 'interoperability', 'other'].filter((n) => knownCharacteristic(k, n, STYLES))).toEqual([]);
+    expect(['data_integrity', 'privacy', 'auditability', 'interoperability', 'deployment', 'other'].filter((n) => knownCharacteristic(k, n, STYLES))).toEqual([]);
     // Model A rates security for pipeline, layered and orchestration_soa only: an L2 choice, not an L1 one.
     expect(knownCharacteristic(k, 'security', DISTRIBUTED_L1)).toBe(false);
     expect(knownCharacteristic(k, 'security', L2_STYLES)).toBe(true);
+  });
+
+  it('does not take a row of char_map.csv for a rating: that file feeds the S2 filter, not the L1 and L2 scores', () => {
+    const onlyMapped = ['recoverability', 'capacity', 'installability', 'adaptability'];
+    expect(onlyMapped.filter((n) => !k.charMap.has(n))).toEqual([]);
+    expect(onlyMapped.filter((n) => knownCharacteristic(k, n, STYLES))).toEqual([]);
+  });
+
+  it('has a source that scores every step 6 quality it calls rated, and names the others', () => {
+    // The live data, as a run uses it. `scored`: some style has evidence for it in a scope with this quality alone.
+    const live = loadKnowledge();
+    const qualities = QualityKind.options;
+    const scored = (name: string) => {
+      const { pooled } = buildPool(live, { [name]: 1 }, EMPTY_CONTEXT);
+      return STYLES.some((s) => canon(name).some(([c]) => (pooled.get(`${s}|${c}`)?.n ?? 0) > 0));
+    };
+    expect(qualities.filter((q) => knownCharacteristic(live, q, STYLES) !== scored(q))).toEqual([]);
+    expect(qualities.filter((q) => !scored(q)).sort()).toEqual(['auditability', 'data_integrity', 'deployment', 'interoperability', 'other', 'privacy', 'unknown']);
+  });
+
+  it('scores testability and simplicity by the book rows of the same name', () => {
+    const { rec, findings } = run({ system: { id: 'x' }, quanta: [{ id: 'Q1', characteristics: [{ name: 'testability', weight: 0.5 }, { name: 'simplicity', weight: 0.5 }] }] });
+    const layered = rec.l1.find((r) => r.style === 'layered')!;
+    for (const name of ['testability', 'simplicity']) {
+      const row = layered.contributions.find((c) => c.char === name)!;
+      expect(row.sources).toContain(`book:${name}=${k.book.layered[name]}★`);
+    }
+    expect(rec.s2).toMatchObject({ coverage: 1, advisory: false });
+    expect(findings.filter((f) => f.ruleId === RULES.UNKNOWN_CHARACTERISTIC)).toEqual([]);
   });
 
   it('counts the book once: Model A rows copied from the book (FSA1_2020) are skipped, other Model A rows are kept', () => {
@@ -278,6 +309,15 @@ describe('weights from the stage 4.5 hand-off', () => {
     expect(findings.some((f) => f.ruleId === RULES.INSUFFICIENT_EVIDENCE && f.recordId === 'Q4' && f.severity === 'warning')).toBe(true);
   });
 
+  it('treats deployment (where the system runs) as unrated: it ranks nothing and removes no style on its deployability stars', () => {
+    const one = (characteristics: { name: string; weight: number }[]) => run({ system: { id: 'x' }, quanta: [{ id: 'Q1', characteristics }] });
+    expect(one([{ name: 'deployment', weight: 1 }]).rec).toMatchObject({ state: 'INCOMPATIBLE', insufficientQuanta: ['Q1'], bundles: [] });
+    const { rec, findings } = one([{ name: 'deployment', weight: 0.6 }, { name: 'performance', weight: 0.4 }]);
+    expect(rec.s2).toMatchObject({ coverage: 0.4, advisory: true });
+    expect(rec.s2.rows.every((r) => r.kept)).toBe(true);
+    expect(findings.filter((f) => f.ruleId === RULES.UNKNOWN_CHARACTERISTIC).map((f) => f.path)).toContain('/system/characteristics/deployment');
+  });
+
   it('is INCOMPATIBLE when no source rates any characteristic for the system styles, instead of ranking ties', () => {
     const input = clone(workedExample);
     for (const q of input.quanta) q.characteristics = [{ name: 'security', weight: 0.5 }, { name: 'data_integrity', weight: 0.5 }];
@@ -329,6 +369,30 @@ describe('S1 and S2', () => {
     expect(rec.cards).toEqual([]);
   });
 
+  it('with one quantum raises the flags the same choice gets with several: its style is the quantum\'s style', () => {
+    const input = {
+      system: { id: 'x' }, quanta: [{ id: 'Q1', characteristics: [{ name: 'performance', weight: 1 }] }],
+      edges: [] as object[], stores: [] as object[], mustLinks: [] as object[],
+    };
+    const eda = () => {
+      const { rec, findings } = run(input);
+      const i = rec.bundles.findIndex((b) => b.l1 === 'event_driven');
+      return { flags: rec.bundles[i]!.quanta[0]!.flags, found: findings.filter((f) => f.path === `/bundles/${i}/quanta/0`).map((f) => f.ruleId) };
+    };
+    expect(eda()).toEqual({ flags: ['L2_STYLE_UNSUPPORTED_BY_STRUCTURE'], found: [RULES.L2_STYLE_UNSUPPORTED_BY_STRUCTURE] });
+    // An asynchronous dependency alone is not the structure either; with a shared store it is.
+    input.edges.push({ from: 'Q1', to: 'Q1', mode: 'ASYNC' });
+    expect(eda().flags).toEqual(['L2_STYLE_UNSUPPORTED_BY_STRUCTURE']);
+    input.stores.push({ id: 'S1', policy: 'KEEP_SHARED', quanta: ['Q1'] });
+    expect(eda()).toEqual({ flags: [], found: [] });
+    input.mustLinks.push({ id: 'M1', quanta: ['Q1', 'Q1'] });
+    expect(eda()).toEqual({ flags: ['EVENTUAL_ON_ATOMIC'], found: [RULES.EVENTUAL_ON_ATOMIC] });
+    // A must-have on simplicity leaves only styles the book rates low on elasticity: LOW_FIT, as with several quanta.
+    const low = run({ system: { id: 'x' }, quanta: [{ id: 'Q1', characteristics: [{ name: 'elasticity', weight: 0.9 }, { name: 'simplicity', weight: 0.1, mandatory: true }] }] }).rec;
+    expect(low.bundles).toHaveLength(3);
+    for (const b of low.bundles) expect(b.quanta[0]).toMatchObject({ runnerUp: null, flags: ['LOW_FIT'] });
+  });
+
   it('removes the multi-unit L2 styles under an APPROVED single-deployable constraint, and only warns under review', () => {
     const input = clone(workedExample);
     input.quanta[2].deploymentUnits = { value: 'single', status: 'APPROVED' };
@@ -363,6 +427,86 @@ describe('S1 and S2', () => {
     expect(result.findings.every((f) => f.ruleId === RULES.SCHEMA && f.severity === 'blocking')).toBe(true);
   });
 
+});
+
+describe('no clear winner among the bundles', () => {
+  /** One quantum, so B = U_L1 and the book's stars set the gaps. */
+  const oneQuantum = (weights: Record<string, number>) => ({
+    system: { id: 'near-tie' },
+    quanta: [{ id: 'Q1', characteristics: Object.entries(weights).map(([name, weight]) => ({ name, weight })) }],
+  });
+  const near = (input: unknown) => {
+    const { rec, findings } = run(input);
+    const [first, second] = rec.bundles;
+    return { rec, gap: first && second ? first.b - second.b : null, found: findings.filter((f) => f.ruleId === RULES.NO_CLEAR_WINNER) };
+  };
+
+  it('names the first two bundles with their scores when they score exactly the same', () => {
+    const { gap, found } = near(oneQuantum({ performance: 1 }));
+    expect(gap).toBe(0);
+    expect(found).toEqual([{
+      ruleId: 'STEP12-NO-CLEAR-WINNER', severity: 'warning', path: '/bundles/0', recordId: 'B1',
+      message: 'bundles B1 event_driven (0.750), B2 space_based (0.750) score less than 0.01 apart, so the order between them is not a recommendation.',
+    }]);
+  });
+
+  it.each([
+    ['just under 0.01 is a finding', { performance: 0.921, reliability: 0.079 }, 0.009875, 1],
+    ['just over 0.01 is not', { performance: 0.919, reliability: 0.081 }, 0.010125, 0],
+  ])('a gap %s', (_, weights, expected, count) => {
+    const { gap, found } = near(oneQuantum(weights));
+    expect(gap).toBeCloseTo(expected, 12);
+    expect(found).toHaveLength(count);
+  });
+
+  it('does not take a gap of 0.01 for less because of float rounding', () => {
+    // 0.5675 − 0.5575: the sums give 0.009999999999999898.
+    const { gap, found } = near(oneQuantum({ simplicity: 0.46, deployability: 0.54 }));
+    expect(gap).toBeLessThan(NO_WINNER);
+    expect(gap).toBeCloseTo(0.01, 12);
+    expect(found).toEqual([]);
+  });
+
+  it('says nothing with a single bundle, or with a lead', () => {
+    const input = clone(workedExample);
+    // Only service_based has more than 1★ on simplicity among the distributed styles.
+    for (const q of input.quanta) q.characteristics = [{ name: 'simplicity', weight: 1, mandatory: true }];
+    const single = near(input);
+    expect(single.rec.bundles).toHaveLength(1);
+    expect(single.found).toEqual([]);
+    expect(near(workedExample).found).toEqual([]);
+  });
+
+  it('names every bundle that close to the first, and only those', () => {
+    const three = near(oneQuantum({ performance: 0.6, simplicity: 0.4 }));
+    expect(three.found.map((f) => f.message)).toEqual([expect.stringMatching(/^bundles B1 microkernel \(\S+\), B2 pipeline \(\S+\), B3 space_based \(\S+\) score/)]);
+    // B3 is less than 0.01 below B2 but not below B1.
+    const chain = near(oneQuantum({ overall_cost: 0.9, evolutionary: 0.1 }));
+    const [b1, b2, b3] = chain.rec.bundles.map((b) => b.b);
+    expect(b2! - b3!).toBeLessThan(0.0095);
+    expect(b1! - b3!).toBeGreaterThan(0.0105);
+    expect(chain.found.map((f) => f.message)).toEqual([expect.stringMatching(/^bundles B1 pipeline \(\S+\), B2 microkernel \(\S+\) score/)]);
+  });
+
+  it('keeps the recommendation, and so its hash, as it is: the finding is not part of it', () => {
+    // Decisions store this hash: with a new value, computing a run again drops the decisions made on it. Change it
+    // only when the data, the scores or the flags change on purpose. Last change, 2026-12-27: with one quantum the
+    // choice carries the structure flags it carries with several (here event_driven without an asynchronous dependency
+    // and a shared store), so a one-quantum result computed again is not the one an earlier decision was made on.
+    const { rec, found } = near(oneQuantum({ performance: 1 }));
+    expect(found).toHaveLength(1);
+    expect(rec.bundles[0]!.quanta[0]!.flags).toEqual(['L2_STYLE_UNSUPPORTED_BY_STRUCTURE']);
+    expect(recommendationHash(rec)).toBe('59fb88edbd2faafdb0634ca251881f77c3b8ce862ffa7b4e3ee17dcc0a3d75d1');
+  });
+
+  it('with several quanta keeps the hash it had before that change, so those decisions still count', () => {
+    expect(recommendationHash(run(workedExample, undefined, kV3).rec)).toBe('17640faafc3e66842952da68e170b3e1711ad1862de32fff322eab2e4eeef95f');
+  });
+
+  it('uses the number the 4.6 screen words its headline by, which cannot import this one', () => {
+    const lead = readFileSync(new URL('../../../web/src/screens/12-style/lead.ts', import.meta.url), 'utf8');
+    expect(/export const NO_WINNER = ([\d.]+);/.exec(lead)?.[1]).toBe(String(NO_WINNER));
+  });
 });
 
 describe('L2-V review answers', () => {

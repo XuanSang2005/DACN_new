@@ -33,7 +33,7 @@ export function ResultPanel({ rec, findings, groups, names }: Props) {
             {verdict && verdict.kind !== 'clear' && (
               <span className="block text-meta">
                 {verdict.kind === 'none' ? 'The first bundles score almost the same' : 'The lead over the next bundle is small'}
-                {verdict.lowEvidence ? ', and little evidence rates these styles' : ''}: treat the ranking as a shortlist and decide with the review cards.
+                {verdict.lowEvidence ? ', and little evidence rates these styles' : ''}: treat the ranking as a shortlist and decide {rec.cards.length > 0 ? 'with the review cards' : 'on what you know of the system'}.
               </span>
             )}
           </span>
@@ -51,7 +51,7 @@ export function ResultPanel({ rec, findings, groups, names }: Props) {
           <h2 className={cx('m-0 border-t-[1.5px] border-ink px-3.5 pb-1 pt-2.5', TAG)}>SYSTEM STYLE (L1) · RANKING</h2>
           <L1Table rows={rec.l1} top3={rec.top3} />
           <h2 className={cx('m-0 border-t-[1.5px] border-ink px-3.5 pb-1 pt-2.5', TAG)}>TOP BUNDLES · STYLE PER QUANTUM (L2)</h2>
-          <BundleList bundles={rec.bundles} groups={groups} names={names} />
+          <BundleList bundles={rec.bundles} unstyled={rec.insufficientQuanta} groups={groups} names={names} />
         </>
       )}
     </Sheet>
