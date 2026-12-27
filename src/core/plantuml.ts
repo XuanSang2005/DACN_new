@@ -1,7 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { COLORS } from './plantuml-colors.js';
 import { LEGEND_SKIN } from './plantuml-legend.js';
+import { fineSigns } from './plantuml-svg.js';
 
 // puml → svg through tools/plantuml.jar, shared by the steps that draw a diagram (8-render, 13-integration, 14-deployment).
 // Leaves the process; each step wraps the result into its own finding.
@@ -20,27 +22,31 @@ export interface PlantUmlResult {
   /** Why it failed, in one sentence; absent on success. The calling step turns it into its own finding. */
   error?: string;
 }
+/** The drawings of several diagrams, in the order given. */
+export interface PlantUmlResults extends Omit<PlantUmlResult, 'svg'> { svgs?: string[] }
 
 /**
- * One look for every generated diagram: light boxes with a dark outline and a white legend in a fine frame. The font
- * has a name, so that PlantUML measures the text with the font the SVG then asks for: with its default, sans-serif, a
- * browser shows another one and stretches it to the measured width. Colours that carry meaning (the basis of a
- * relationship, an unknown mode) are set per arrow and override this.
+ * One look for every generated diagram: white boxes with a fine dark outline on the pale sheet of their container, external systems
+ * grey, and a white legend in a fine frame. The font has a name, so that PlantUML measures the text with the font the SVG then asks
+ * for: with its default, sans-serif, a browser shows another one and stretches it to the measured width. Colours that carry meaning
+ * (the basis of a relationship, an unknown mode) are set per arrow and override this. The classes at the end are stereotypes:
+ * `<<external>>`, `<<node.external_node>>`, `<<shared>>`, and `<<use>>` on an arrow (`-->`) for finer dashes than `..>` has.
  */
 export const PLANTUML_SKIN: readonly string[] = [
   'skinparam defaultFontName Arial',
-  'skinparam ArrowColor #333333',
-  'skinparam ArrowFontColor #333333',
-  'skinparam componentBackgroundColor #F7FAFD',
-  'skinparam componentBorderColor #2F4F6F',
-  'skinparam nodeBackgroundColor #F7FAFD',
-  'skinparam nodeBorderColor #2F4F6F',
-  'skinparam artifactBackgroundColor #FFFFFF',
-  'skinparam artifactBorderColor #2F4F6F',
-  'skinparam databaseBackgroundColor #EEF1F4',
-  'skinparam databaseBorderColor #2F4F6F',
-  'skinparam packageBorderColor #8A97A6',
-  'skinparam frameBorderColor #8A97A6',
+  '<style>',
+  'document {', '  title {', `    FontColor ${COLORS.ink}`, '  }', '}',
+  'componentDiagram {',
+  '  component, node, artifact, database, package, frame, rectangle {', '    LineThickness 0.75', `    FontColor ${COLORS.ink}`, '    FontSize 13', '  }',
+  '  component, node {', '    BackgroundColor #FFFFFF', `    LineColor ${COLORS.ink2}`, '  }',
+  '  artifact, database, package, frame, rectangle {', `    BackgroundColor ${COLORS.wash}`, `    LineColor ${COLORS.rule}`, '  }',
+  '  package, frame, rectangle {', '    title {', '      FontSize 13', '      FontStyle bold', `      FontColor ${COLORS.ink2}`, '    }', '  }',
+  '  arrow {', `    LineColor ${COLORS.ink}`, `    FontColor ${COLORS.ink2}`, '    FontSize 12', '  }',
+  '}',
+  '.external, .nodeexternalnode {', `  BackgroundColor ${COLORS.external}`, `  LineColor ${COLORS.rule}`, '}',
+  '.shared {', `  BackgroundColor ${COLORS.shared}`, '}',
+  '.use {', '  LineStyle 4-3', '}',
+  '</style>',
   ...LEGEND_SKIN,
 ];
 
@@ -63,36 +69,23 @@ export function escapeText(text: string): string {
   return out;
 }
 
-/**
- * A label PlantUML can print on several lines, joined with PlantUML's `\n`. A joined name (`A + B + C`,
- * the name of a quantum) puts each part on its own line; any part or plain text longer than `width`
- * characters is wrapped on words, and a single longer word keeps its own line. Without this one
- * joined name makes a box as wide as the whole diagram.
- */
-export function wrapLabel(text: string, width = 30): string {
-  const words = (part: string): string[] => {
-    const lines: string[] = [];
-    let line = '';
-    for (const word of part.split(' ').filter(Boolean)) {
-      if (line !== '' && line.length + 1 + word.length > width) {
-        lines.push(line);
-        line = word;
-      } else {
-        line = line === '' ? word : `${line} ${word}`;
-      }
-    }
-    if (line !== '') lines.push(line);
-    return lines;
-  };
-  const parts = text.replace(/\s+/g, ' ').trim().split(' + ');
-  return parts.flatMap((part, i) => words(i < parts.length - 1 ? `${part} +` : part)).join('\\n');
+/** An SVG of PlantUML as we keep it. */
+function finished(svg: string): string {
+  // What holds the legend open (plantuml-legend.ts), the transparent spacers and the spaces beside its texts, is not needed once it is laid out.
+  return fineSigns(svg.replace(/<image\b[^>]*\/>|<text\b[^>]*>\s*<\/text>/g, ''));
 }
 
 /** Runs plantuml.jar on one diagram. Never throws: every failure is one `error` sentence. */
-export function runPlantUml(puml: string, options: RenderOptions = {}): Promise<PlantUmlResult> {
+export async function runPlantUml(puml: string, options: RenderOptions = {}): Promise<PlantUmlResult> {
+  const { svgs, error } = await runPlantUmlOnAll([puml], options);
+  return svgs ? { svg: svgs[0] } : { error };
+}
+
+/** The same on several diagrams with one start of Java, which takes most of the time. When one of them fails, all do. */
+export function runPlantUmlOnAll(pumls: readonly string[], options: RenderOptions = {}): Promise<PlantUmlResults> {
   const jar = options.jarPath ?? DEFAULT_JAR;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const failed = (message: string): PlantUmlResult => ({ error: message });
+  const failed = (message: string): PlantUmlResults => ({ error: message });
 
   if (!existsSync(jar)) {
     return Promise.resolve(failed(`PlantUML jar not found at ${jar}; see README.md for where to download it.`));
@@ -105,7 +98,7 @@ export function runPlantUml(puml: string, options: RenderOptions = {}): Promise<
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let settled = false;
-    const settle = (result: PlantUmlResult) => {
+    const settle = (result: PlantUmlResults) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -121,8 +114,8 @@ export function runPlantUml(puml: string, options: RenderOptions = {}): Promise<
     child.on('error', (error) => settle(failed(`Could not start java to run PlantUML: ${error.message}.`)));
     child.on('close', (code) => {
       if (code === 0) {
-        // What holds the legend open (plantuml-legend.ts), the transparent spacers and the spaces beside its texts, is not needed once it is laid out.
-        settle({ svg: Buffer.concat(stdout).toString('utf8').replace(/<image\b[^>]*\/>|<text\b[^>]*>\s*<\/text>/g, '') });
+        const svgs = Buffer.concat(stdout).toString('utf8').match(/<svg\b.*?<\/svg>/gs) ?? [];
+        settle(svgs.length === pumls.length ? { svgs: svgs.map(finished) } : failed(`PlantUML wrote ${svgs.length} drawings for ${pumls.length} diagrams.`));
         return;
       }
       const detail = Buffer.concat(stderr)
@@ -135,7 +128,7 @@ export function runPlantUml(puml: string, options: RenderOptions = {}): Promise<
     });
     // PlantUML may exit before reading all of stdin; the close handler reports that.
     child.stdin.on('error', () => {});
-    child.stdin.end(puml, 'utf8');
+    child.stdin.end(pumls.join('\n'), 'utf8');
   });
 }
 

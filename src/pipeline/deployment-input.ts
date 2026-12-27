@@ -101,7 +101,7 @@ export async function deploymentInput(run: RunHandle, revision: number): Promise
   return {
     input: parsed.data,
     components: all,
-    relationships: relationships.map((r) => ({ id: String(r.id), from: String(r.from), to: String(r.to), capability: String(r.capability ?? ''), requirementIds: strings(r.sourceRequirementIds) })),
+    relationships: relationships.map((r) => ({ id: String(r.id), from: String(r.from), to: String(r.to), capability: String(r.capability ?? ''), requirementIds: strings(r.sourceRequirementIds), basis: basisOf([{ basis: r.basis }]) })),
     characteristics: list(characteristics.characteristics).map((c) => ({
       id: String(c.id), quality: String(c.quality), name: String(c.name ?? c.id), sourceRequirementIds: strings(c.sourceRequirementIds),
       componentIds: strings(c.componentIds), goal: String(c.goal ?? ''), conditions: typeof c.conditions === 'string' ? c.conditions : null,

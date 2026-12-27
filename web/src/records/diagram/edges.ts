@@ -1,7 +1,7 @@
 // Which dependency of the model each line of the drawn SVG is, and which have no line.
-// src/steps/8-render/generate.ts labels a line of a compact diagram with the digits of the dependency's id and its mode
-// ("17", "17 (?) s", "9 «sync»"), and draws no line for most dependencies on a component that nearly all others need:
-// the marks on that component («used by 8» «7 not drawn») count them.
+// src/steps/8-render/generate.ts labels a line of a compact diagram with the digits of the dependency's id ("17", "17 (?)",
+// "30 async"), and draws no line for most dependencies on a component that nearly all others need. Runs from before
+// 28 December 2026 have the mode on every line ("17 (?) s", "9 «sync»").
 
 /** A line as the SVG has it: the ids of the components it joins (undefined when not found) and the text of its label. */
 export interface DrawnLine { from: string | undefined; to: string | undefined; label: string }
@@ -15,10 +15,10 @@ interface Ends { id: string; from: string; to: string }
 export const lineNumber = (id: string) => id.replace(/^REL/, '');
 
 /** The whole label of a numbered line; a written-out capability does not match. */
-const NUMBERED = /^(\d+)(?: \(\?\))?(?: (?:([sa])|«a?sync»))?$/;
+const NUMBERED = /^(\d+)(?: \(\?\))?(?: (?:([sa])|async|«a?sync»))?$/;
 const numberOn = (label: string) => NUMBERED.exec(label.trim())?.[1] ?? null;
 
-/** Whether the lines carry their mode as one letter, which a large diagram does. */
+/** Whether the lines carry their mode as one letter, which a large diagram of an older run does. */
 export const hasModeLetters = (labels: string[]) => labels.some((l) => NUMBERED.exec(l.trim())?.[2] !== undefined);
 
 /**

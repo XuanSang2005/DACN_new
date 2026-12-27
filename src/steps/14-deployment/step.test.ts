@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { legendRows } from '../../core/read-legend.js';
+import { bare, legendRows } from '../../core/read-puml.js';
 import type { StructuredDeps, StructuredResult } from '../../llm/structured.js';
 import { checkModel } from './check.js';
 import { buildFactsSchema, type DeploymentFact, type DeploymentInput, type DeploymentModel, deployedElements, type PlacementEdit, type PlacementRequest } from './contract.js';
@@ -471,37 +471,82 @@ describe('the diagram', () => {
   const legendOf = (puml: string) => legendRows(puml).filter((r) => r.length === 4);
 
   it('nests artifacts in nodes inside one environment frame and puts external systems outside, each said once', () => {
-    const { puml } = mama();
-    expect(puml).toContain('frame "Production environment (inferred) {F6}" as ENV1 <<environment.production>> {');
-    expect(puml).toContain('      artifact "<b>Quantum Q2</b>\\nCampaign runtime" as A2 <<instance-of:Q2>>');
+    const puml = bare(mama().puml);
+    expect(puml).toContain('frame "Production environment  (inferred) · {F6}" as ENV1 <<environment.production>> {');
+    expect(puml).toContain('    artifact "Quantum Q2\\nCampaign runtime" as A2 <<instance-of:Q2>>');
     // The node of an external system says what the artifact on it would repeat.
-    expect(puml).toContain('node "Mandator\\n(external system)" as N3 <<node.external_node>>\n');
+    expect(puml).toContain('\nnode "Mandator\\nexternal system" as N3 <<node.external_node>>\n');
     expect(puml).not.toContain('<<external>>');
     expect(puml.indexOf('node "Mandator')).toBeGreaterThan(puml.indexOf('\n}\n'));
-    // A client program says in words what it is, and its device which requirement says so: no id to look up.
-    expect(puml).toContain('  node "Client device · CON-012" as N2 <<node.client_device>> {');
-    expect(puml).toContain('    artifact "Client program\\n<U+201C>Campaigns are configured\\nthrough a custom Eclipse\\nplug-in or a browser.<U+201D>" as A5 <<client_app>>');
+    // So does a client: one box that says in words what it is, with the requirement that says so, no id to look up.
+    expect(puml).toContain('  node "Client device\\n<U+201C>Campaigns are configured through a\\ncustom Eclipse plug-in or a browser.<U+201D>\\nCON-012" as N2 <<node.client_device>>\n');
+    expect(puml).not.toContain('<<client_app>>');
   });
 
-  it('draws a node every instance has of its own inside a frame that says so, not as one node for all of them', () => {
+  it('draws a client program as a box of its own on any other node, and on a client device that holds more', () => {
+    const at = (nodeId: string | null, artifactId: string) => derive(mamaInput(), mamaFacts(), [edit({ id: 'E1', artifactId, ...(nodeId ? { nodeId } : { newNode: { name: 'Admin desk', kind: 'physical_host' as const } }) } as PlacementRequest & { id: string })]).model;
+    expect(generateDeployment(at(null, 'A5'), { facts: mamaFacts() })).toContain('    artifact "<b>Client program</b>');
+    expect(generateDeployment(at('N2', 'A1'), { facts: mamaFacts() })).toContain('    artifact "<b>Client program</b>');
+  });
+
+  it('declares the boxes of a node from the bottom up and links them, so Graphviz keeps their order: quanta, then stores', () => {
+    const lines = generateDeployment(derive(clinicInput(), clinicFacts()).model).split('\n').map((l) => l.trim());
+    expect(lines.flatMap((l) => / as (A\d+) </.exec(l)?.[1] ?? [])).toEqual(['A5', 'A4', 'A3', 'A2', 'A1']);
+    expect(lines.filter((l) => l.includes('[hidden]>'))).toEqual(['A5 -[hidden]> A4', 'A4 -[hidden]> A3', 'A3 -[hidden]> A2', 'A2 -[hidden]> A1']);
+  });
+
+  it('puts clients on the left and external systems on the right, each beside the middle of its node', () => {
+    const { model, puml } = mama();
+    const turned = generateDeployment({ ...model, paths: model.paths.map((p) => ({ ...p, fromNodeId: p.toNodeId, toNodeId: p.fromNodeId })) });
+    for (const text of [puml, turned]) {
+      expect(text).toMatch(/^N1 -- N3 : .*\nA2 -\[hidden\]- N3$/m);
+      expect(text).toMatch(/^N2 -- N1 : .*\nN2 -\[hidden\]- A2$/m);
+    }
+  });
+
+  it('says on a node how many of it there are and which platforms its facts name, not the requirement it comes from', () => {
     const { model, puml } = mama();
     expect(model.nodes[0]).toMatchObject({ name: 'Virtual machine · CON-010', repeatedFor: 'campaign instance' });
-    expect(puml).toContain('  rectangle "For each campaign instance [1..*]" as N1each #line:5B6877;line.dashed {\n    node "Virtual machine · CON-010\\n{F1, F3, F4}" as N1 <<node.virtual_machine>> {');
-    expect(puml).toContain('[1..*] one or more: what a dashed frame holds exists once for each');
+    expect(bare(puml)).toContain('  node "Virtual machine\\none for each campaign instance\\nJava, Linux\\n{F1, F3, F4}" as N1 <<node.virtual_machine>> {');
     // A node for one thing keeps the statement that sets it apart. CON-010 says "every … virtual machine": a reviewer who edits the fact has the last word.
     const facts = [fact({ id: 'F1', requirementId: 'CON-010', kind: 'isolation', appliesTo: 'Q1', statement: 'The configuration runs in a container.', review: 'edited' })];
     const one = derive(mamaInput(), facts).model;
     expect(one.nodes.every((n) => n.repeatedFor === undefined)).toBe(true);
-    expect(generateDeployment(one, { facts })).toContain('node "Container · Q1\\n<U+201C>The configuration runs in a\\ncontainer.<U+201D> (CON-010)" as');
+    expect(generateDeployment(one, { facts })).toContain('<b>Container · Q1</b>\\n<$gap>\\n<size:12><U+201C>The configuration runs in a container.<U+201D></size>\\n');
+    // A style that spreads a quantum over nodes does not say over how many.
+    const spread = clinicInput();
+    spread.quanta[0]!.distribution = 'multiple_nodes';
+    expect(bare(generateDeployment(derive(spread, []).model))).toContain('node "Nodes of Q1 (inferred)\\nnumber, kind and platform not stated" as N2');
   });
 
-  it('labels a path with its protocol in words, keeps the statement of the KB profile in the source, and hides its stereotypes', () => {
-    const { puml } = mama();
+  it('names the product of a store and its items: in the box when they fit, else in the legend', () => {
+    const product = fact({ id: 'F9', requirementId: 'CON-003', kind: 'database_product', statement: 'Oracle Database 19 shall be used, or MySQL.' });
+    const { input, model } = mama();
+    const drawn = bare(generateDeployment(derive(input, [...mamaFacts().filter((f) => f.kind !== 'database_product'), product]).model, { facts: [product], input }));
+    const store = model.artifacts.find((a) => a.kind === 'data_store')!;
+    expect(drawn).toMatch(new RegExp(`database "Data of Q\\d( and Q\\d)?\\\\nOracle Database 19 · ${store.dataIds.length} items\\\\n\\{${store.id}, F9\\}" as ${store.id} `));
+    // A product nothing confirms is not presented as one.
+    expect(bare(generateDeployment(model, { facts: [{ ...product, id: 'F2', basis: 'unknown' }], input }))).not.toMatch(/database .*Oracle/);
+    const clinic = bare(generateDeployment(derive(clinicInput(), []).model, { input: clinicInput() }));
+    expect(clinic).toMatch(/database "Data of Q\d\\nSlot, Lịch hẹn, Lịch sử hủy" as A4 /);
+    // Data two quanta use is named after both, data of none is just data.
+    const input2 = clinicInput();
+    const slot = input2.stores.find((s) => s.name === 'Slot')!;
+    slot.componentIds = input2.quanta.slice(0, 2).map((q) => q.componentIds[0]!);
+    expect(bare(generateDeployment(derive(input2, []).model, { input: input2 }))).toContain('database "Data of Q1 and Q2\\nSlot" as ');
+    slot.componentIds = [];
+    expect(bare(generateDeployment(derive(input2, []).model, { input: input2 }))).toContain('database "Data\\nSlot" as ');
+  });
+
+  it('labels a path with its number and its protocol, or (?) where none is stated, keeps the statement of the KB profile in the source, and hides its stereotypes', () => {
+    const puml = bare(mama().puml);
     expect(puml).toContain("' [P1] NETWORK(protocols=FTP|SFTP|HTTP|HTTPS,logical=REL8)\nN1 -- N3 : P1 · FTP, SFTP, HTTP, HTTPS (FR-015)\n");
-    expect(puml).toContain("' [P3] NETWORK(protocols=unknown,logical=F5)\nN2 -- N1 : P3 · protocol not stated\n");
+    expect(puml).toContain("' [P3] NETWORK(protocols=unknown,logical=F5)\nN2 -- N1 : P3 (?)\n");
+    // Said once, under the picture, not on every such path.
+    expect(puml.match(/protocol is not stated/g)).toHaveLength(1);
     expect(puml).toContain('\nhide stereotype\n');
-    // Without its stereotype, a node whose name does not tell its kind says it.
-    expect(generateDeployment(derive(clinicInput(), clinicFacts()).model)).toContain('node "Host (?)\\n(kind not stated)" as N1');
+    // Without its stereotype, a node whose name does not tell its kind says it, or that nobody has stated it.
+    expect(bare(generateDeployment(derive(clinicInput(), clinicFacts()).model))).toContain('node "Host (?)\\nkind and platform not stated" as N1');
   });
 
   it('explains each mark under the box or path it is on: what it means and which requirement states it', () => {
@@ -511,20 +556,24 @@ describe('the diagram', () => {
     expect(rows[0]).toEqual(['Where', 'Mark', 'Meaning', 'Source']);
     expect(rows).toContainEqual(['Production environment', 'F6', 'The system is operated exclusively by InDAC.', 'CON-013']);
     // The facts of one box follow each other, its name on the first.
-    const vm = rows.findIndex(([where]) => where === 'Virtual machine · CON-010');
-    expect(rows.slice(vm, vm + 3).map(([where, mark, , source]) => [where, mark, source])).toEqual([['Virtual machine · CON-010', 'F1', 'CON-010'], ['', 'F3', 'CON-002'], ['', 'F4', 'CON-004']]);
+    const vm = rows.findIndex(([where]) => where === 'Virtual machine');
+    expect(rows.slice(vm, vm + 3).map(([where, mark, , source]) => [where, mark, source])).toEqual([['Virtual machine', 'F1', 'CON-010'], ['', 'F3', 'CON-002'], ['', 'F4', 'CON-004']]);
     // Every item of a large store, broken between two names and never inside one.
     expect(store.name).toMatch(new RegExp(`^Data of Q\\d( and Q\\d)? \\(${store.dataIds.length} items\\)$`));
-    expect(puml).toContain(`listed below as ${store.id}`);
+    expect(bare(puml)).toMatch(new RegExp(`\\{${store.id}, F\\d+[^}]*\\}" as ${store.id} `)); // a mark of the store, as its facts are
     expect(rows.find(([, mark]) => mark === store.id)![2]!.split('; ')).toEqual(store.dataIds.map((id) => input.stores.find((s) => s.id === id)!.name));
     const carried = input.relationships.find((r) => r.id === 'REL8')!;
-    expect(rows).toContainEqual(['P1 to Mandator', 'REL8', carried.capability, carried.requirementIds!.join(', ')]);
-    // What the picture says in full is not said again: the client's statement, and the path that leads to it.
-    expect(rows.some(([where, mark]) => where!.startsWith('P3') || mark === 'F5')).toBe(false);
+    expect(rows).toContainEqual(['P1 · Mandator', 'REL8', carried.capability, carried.requirementIds!.join(', ')]);
+    // A dependency nothing confirms is marked here as in the component diagram.
+    const doubtful = { ...input, relationships: input.relationships.map((r) => ({ ...r, basis: 'unknown' as const })) };
+    expect(legendOf(generateDeployment(model, { facts: mamaFacts(), input: doubtful })).some(([, mark]) => mark === 'REL8 (?)')).toBe(true);
+    // What the picture says in full is not said again: the client's statement. The number on its path can still be looked up.
+    expect(rows.some(([, mark]) => mark === 'F5')).toBe(false);
+    expect(rows.at(-1)).toEqual(['P3', '(?)', 'How the clients reach the system: no requirement states a protocol.', '']);
     // Up to three names fit the store itself, and are not listed again.
     const clinic = derive(clinicInput(), clinicFacts()).model;
     expect(clinic.artifacts.filter((a) => a.kind === 'data_store').map((a) => a.name)).toContain('Slot, Lịch hẹn, Lịch sử hủy');
-    expect(generateDeployment(clinic, { input: clinicInput() })).not.toContain('listed below');
+    expect(generateDeployment(clinic, { input: clinicInput() })).not.toMatch(/\{A\d/);
   });
 
   it('explains a fact that several boxes name once, under all of them', () => {
@@ -547,20 +596,31 @@ describe('the diagram', () => {
     const { model } = derive(mamaInput(), facts);
     const puml = generateDeployment(model, { facts });
     const rows = legendOf(puml);
-    for (const id of [...puml.matchAll(/\{(F\d+(?:, F\d+)*)\}/g)].flatMap((m) => m[1]!.split(', '))) expect(rows.some(([, mark]) => mark!.split(' ')[0] === id)).toBe(true);
+    for (const id of [...bare(puml).matchAll(/\{([AF]\d[^}]*)\}/g)].flatMap((m) => m[1]!.match(/[AF]\d+/g)!)) expect(rows.some(([, mark]) => mark!.split(' ')[0] === id)).toBe(true);
     expect(puml).toContain('Peak load: 500 <U+007C> 1000 <U+003C>b<U+003E>users<U+003C>/b<U+003E>.');
     expect(rows.find(([, mark]) => mark === 'F7 (?)')![3]).toBe('none');
     expect(rows.some(([, mark]) => mark === 'F8')).toBe(false);
-    expect(puml).toContain('(inferred) derived, not stated');
+    expect(puml).toContain('(inferred): derived, not stated');
     expect(legendOf(generateDeployment(derive(clinicInput(), []).model))).toEqual([]);
   });
 
   it('marks what no requirement states, as the component diagram does', () => {
     const { model } = derive(clinicInput(), clinicFacts());
     const puml = generateDeployment(model, { facts: clinicFacts() });
-    expect(puml).toContain('node "Host (?)\\n(kind not stated)" as N1');
-    expect(puml).toContain('frame "Local environment {F1, F2}"');
-    expect(puml).toContain('(?) unknown, needs Solution Architect confirmation');
+    expect(puml).toContain('<b>Host</b> <size:11><color:#C2410C>(?)</color></size>\\n<size:11><color:#5C6887>kind and platform not stated</color></size>\\n<$wide>" as N1');
+    expect(bare(puml)).toContain('frame "Local environment  {F1, F2}"');
+    // A fact nothing confirms is marked on the box that rests on it, not in the legend only.
+    const doubtful = clinicFacts().map((f) => ({ ...f, basis: 'unknown' as const }));
+    expect(bare(generateDeployment(derive(clinicInput(), doubtful).model, { facts: doubtful }))).toContain('{F1 (?), F2 (?)}');
+  });
+
+  it('explains only the signs that are in the picture', () => {
+    const notes = (puml: string) => Object.fromEntries(legendRows(puml).filter((r) => r.length === 2) as [string, string][]);
+    expect(notes(mama().puml)).toMatchObject({ Boxes: 'cube: node · page: artifact · cylinder: stored data', Quantum: 'components that are built and deployed together' });
+    expect(notes(mama().puml).Marks).toContain('REL: dependency with that number in the component diagram');
+    const none = notes(generateDeployment(derive(clinicInput(), []).model));
+    expect(none.Marks).toBeUndefined();
+    expect(none.Basis).toBe('(?): unknown, needs Solution Architect confirmation');
   });
 
   it('prints input text literally: a new line in the title or a creole image in a name adds no PlantUML line', () => {
@@ -580,7 +640,7 @@ describe('the diagram', () => {
     const puml = generateDeployment({ ...model, artifacts: model.artifacts.map((a) => (a.id === 'A2' ? { ...a, name: long } : a)) });
     const line = puml.split('\n').find((l) => l.includes(' as A2 '))!;
     // The components of a quantum, one per line.
-    expect(line).toContain('"<b>Quantum Q2</b>\\nCampaign Instance Management\\nData Deletion and Campaign\\nClosure\\nMandator Data Isolation"');
+    expect(bare(line)).toContain('"Quantum Q2\\nCampaign Instance Management\\nData Deletion and Campaign Closure\\nMandator Data Isolation"');
   });
 
   it('checkRendered finds every element by its qualified name and counts the links', () => {
@@ -593,14 +653,13 @@ describe('the diagram', () => {
     expect(rules(checkRendered(svg.replace('<g class="link" id="l">', ''), model))).toEqual([RULES.RENDER_MISMATCH]);
   });
 
-  it('checkRendered misses the frame of a repeated node, and does not look for the artifact an external node stands for', () => {
+  it('checkRendered does not look for the artifact an external node or a client device stands for', () => {
     const { model } = mama();
     const tag = (cls: string, name: string) => `<g class="${cls}" data-qualified-name="${name}" id="x">`;
-    const outside = new Set(model.nodes.filter((n) => n.kind === 'external_node').map((n) => n.id));
-    const svg = [...['ENV1', 'ENV1.N1each', ...model.nodes.map((n) => n.id)].map((id) => tag('cluster', id)),
+    const outside = new Set(model.nodes.filter((n) => n.kind === 'external_node' || n.kind === 'client_device').map((n) => n.id));
+    const svg = [...['ENV1', ...model.nodes.map((n) => n.id)].map((id) => tag('cluster', id)),
       ...model.deployments.filter((d) => !outside.has(d.nodeId)).map((d) => tag('entity', `ENV1.${d.nodeId}.${d.artifactId}`)), ...model.paths.map(() => '<g class="link">')].join('\n');
     expect(checkRendered(svg, model)).toEqual([]);
-    expect(checkRendered(svg.replace('N1each', 'other'), model)[0]!.message).toBe('The SVG does not show N1each.');
   });
 });
 
@@ -613,7 +672,7 @@ describe.skipIf(!existsSync(JAR))('the diagram with the real plantuml.jar', { ti
     expect(rules(clinic.findings).filter((r) => r.startsWith('STEP14-RENDER'))).toEqual([]);
     const mama = await buildDeployment(mamaInput(), mamaFacts(), []);
     // The hairlines of the legend are drawn; the transparent spacers that held its rows open are gone.
-    expect(mama.svg).toMatch(/<rect [^>]*fill="#D5DCE4"/i);
+    expect(mama.svg).toMatch(/<rect [^>]*fill="#D5DCE8"/i);
     expect(mama.svg).not.toContain('<image');
     expect(rules(mama.findings).filter((r) => r.startsWith('STEP14-RENDER'))).toEqual([]);
   });

@@ -27,6 +27,8 @@ export interface MountedDiagram {
   folded: Folded[];
   /** The lines carry s and a for their mode. */
   letters: boolean;
+  /** Which signs are on the lines: a ball in a socket between two components, an arrow to or from an external system. */
+  signs: { ball: boolean; arrow: boolean };
 }
 
 /** The selected link in the accent; a wide transparent copy of each line makes it easy to hit. */
@@ -78,7 +80,7 @@ export function mountDiagram(host: HTMLElement, text: string, components: Compon
  * Tags each link with the dependency it draws (data-rel) and widens its hit line; returns where the labels are and
  * which dependencies have no line. PlantUML names on a link the two entities it joins (data-entity-1 needs data-entity-2).
  */
-function markLinks(svg: SVGSVGElement, components: Component[], relationships: Relationship[], percent: (e: DOMRect) => Edge['label']): Pick<MountedDiagram, 'edges' | 'folded' | 'letters'> {
+function markLinks(svg: SVGSVGElement, components: Component[], relationships: Relationship[], percent: (e: DOMRect) => Edge['label']): Pick<MountedDiagram, 'edges' | 'folded' | 'letters' | 'signs'> {
   const componentAt = new Map([...svg.querySelectorAll('g.entity')].map((entity) => [entity.id, componentOf(entity, components)?.id]));
   const links = [...svg.querySelectorAll<SVGGElement>('g.link')].map((g) => {
     const texts = [...g.querySelectorAll<SVGTextElement>('text')];
@@ -93,7 +95,8 @@ function markLinks(svg: SVGSVGElement, components: Component[], relationships: R
     widen(g);
     return [{ id, label: texts.length ? percent(union(texts.map((t) => t.getBBox()))) : null, drawnAs: drawnAs(label, id) }];
   });
-  return { edges, folded: foldedInto(ids, components.map((c) => c.id), relationships), letters: hasModeLetters(links.map((l) => l.label)) };
+  return { edges, folded: foldedInto(ids, components.map((c) => c.id), relationships), letters: hasModeLetters(links.map((l) => l.label)),
+    signs: { ball: links.some(({ g }) => g.querySelector('ellipse')), arrow: links.some(({ g }) => !g.querySelector('ellipse')) } };
 }
 
 /** A wide transparent copy of the line of a link, so that it is easy to hit. */

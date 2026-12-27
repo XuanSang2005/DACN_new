@@ -60,7 +60,7 @@ describe('stage 4.7 on a run', () => {
     expect(stored).toMatchObject({ quanta: [{ id: 'Q1' }, { id: 'Q2' }], connectors: [{ id: 'X1' }, { id: 'X2' }], inputDigest: expect.any(String) });
     expect(await run.json('13-integration/rev-0/input.json')).toMatchObject({ selection: { groups: GROUPS }, scenarios: expect.any(Array) });
     expect((await run.json<unknown[]>('13-integration/rev-0/findings.json'))!.length).toBe(status.findings.length);
-    expect(await run.text('13-integration/rev-0/system.puml')).toMatch(/package "Quantum Q1" <<style unknown>> as Q1[\s\S]*Q1 --> Q2 : X1 call · sync\/unknown\/unknown/);
+    expect(await run.text('13-integration/rev-0/system.puml')).toMatch(/package "[^"]*Quantum Q1 [^"]*«style unknown»[^"]*" as Q1[\s\S]*Q1 ---> Q2 : X1 call\\nsync\/unknown\/unknown/);
     expect(await run.text('13-integration/rev-0/system.svg')).toBe('<svg>system</svg>');
   });
 

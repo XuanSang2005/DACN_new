@@ -41,3 +41,25 @@ export function cycles(nodes: readonly string[], edges: readonly { from: string;
     .map((group) => nodes.filter((n) => group.has(n)))
     .sort((a, b) => nodes.indexOf(a[0]!) - nodes.indexOf(b[0]!));
 }
+
+/**
+ * The nodes in an order in which few edges point back: who needs others first, who is needed last (the greedy order of Eades, Lin
+ * and Smyth). Ties keep the order given.
+ */
+export function callersFirst(ids: readonly string[], edges: readonly { from: string; to: string }[]): string[] {
+  const left = new Set(ids);
+  const first: string[] = [];
+  const last: string[] = [];
+  const between = edges.filter((e) => e.from !== e.to);
+  const out = (id: string) => between.filter((e) => e.from === id && left.has(e.to)).length;
+  const into = (id: string) => between.filter((e) => e.to === id && left.has(e.from)).length;
+  const take = (id: string, to: 'first' | 'last') => { left.delete(id); if (to === 'first') first.push(id); else last.unshift(id); };
+  while (left.size > 0) {
+    const sink = [...left].find((id) => out(id) === 0);
+    const source = [...left].find((id) => into(id) === 0);
+    if (sink !== undefined) take(sink, 'last');
+    else if (source !== undefined) take(source, 'first');
+    else take([...left].reduce((best, id) => (out(id) - into(id) > out(best) - into(best) ? id : best)), 'first');
+  }
+  return [...first, ...last];
+}

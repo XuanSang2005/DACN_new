@@ -1,5 +1,6 @@
 import { digestOf } from '../core/digest.js';
 import { graphvizAvailable, runPlantUml } from '../core/plantuml.js';
+import { tidyLines } from '../core/tidy-lines.js';
 import {
   DecisionRequest, type IntegrationDecision, type IntegrationFinding, type IntegrationInputRaw, type IntegrationOutput, type Resolution, ResolutionRequest,
 } from '../steps/13-integration/contract.js';
@@ -238,7 +239,7 @@ export async function computeIntegration(run: RunHandle, now = new Date(), optio
     { path: `${dir}/output.json`, kind: 'json', value: output },
     { path: `${dir}/findings.json`, kind: 'json', value: findings },
     { path: `${dir}/system.puml`, kind: 'text', value: puml },
-    ...(drawn.svg ? [{ path: `${dir}/system.svg`, kind: 'text' as const, value: drawn.svg }] : []),
+    ...(drawn.svg ? [{ path: `${dir}/system.svg`, kind: 'text' as const, value: tidyLines(drawn.svg) }] : []),
   ]);
   return integrationStatus(run);
 }

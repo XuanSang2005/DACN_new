@@ -6,7 +6,8 @@ import type { DiagramFile } from './useDeployment';
 // artifact selects it for the drill-down. PlantUML names each element by its dotted alias path (ENV1.N1.A1), so
 // the last segment is the record id. It opens at a readable zoom (ui/ZoomFrame); Fit shows all of it.
 
-const SELECTED_CSS = '[data-selected] > rect, [data-selected] > path, [data-selected] > polygon { stroke: #1f4fe0; stroke-width: 3; }';
+/** PlantUML writes the outline of a box into its style attribute, which only `!important` overrules. */
+const SELECTED_CSS = '[data-selected] > :is(rect, path, polygon, line) { stroke: #1f4fe0 !important; stroke-width: 2 !important; }';
 
 interface Props {
   src: string;

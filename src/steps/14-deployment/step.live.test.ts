@@ -18,7 +18,7 @@ const dirOf = (name: string) => fileURLToPath(new URL(`../../../out/live/14-depl
 async function runCase(name: string, input: DeploymentInput) {
   const dir = dirOf(name);
   const result = await extractFacts(input, { artefactDir: dir, useCache: false });
-  const built = await buildDeployment(input, result.facts, [], { title: `${input.input.title} — deployment` });
+  const built = await buildDeployment(input, result.facts, [], { title: `${input.input.title} — deployment diagram` });
   writeFileSync(`${dir}/deployment.puml`, built.puml);
   if (built.svg) writeFileSync(`${dir}/deployment.svg`, built.svg);
   const shown = factRequirements(input).map((r) => r.id);

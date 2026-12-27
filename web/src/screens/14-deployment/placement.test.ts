@@ -36,4 +36,12 @@ describe('drawnAs', () => {
     expect(drawnAs(drawn, 'A3')).toBe('A3');
     expect([drawnAs(drawn, 'A1'), drawnAs(drawn, 'N1')]).toEqual(['A1', 'N1']);
   });
+
+  it('gives the device of a client that has it for itself', () => {
+    const clients = { ...model(on('A1', 'N1', 'explicit'), on('A2', 'N2', 'explicit'), on('A3', 'N2', 'explicit')), nodes: [node('N1', 'client_device'), node('N2', 'client_device')] };
+    clients.artifacts = clients.artifacts.map((a) => ({ ...a, kind: 'client_app' }));
+    expect(drawnAs(clients, 'A1')).toBe('N1');
+    // Two programs on one device: each has its own box there.
+    expect([drawnAs(clients, 'A2'), drawnAs(clients, 'A3')]).toEqual(['A2', 'A3']);
+  });
 });

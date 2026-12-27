@@ -23,7 +23,7 @@ export const RULES = {
   RENDER_FAILED: 'STEP8-RENDER-FAILED',
   /** The SVG does not show the boxes, marks, lines or numbers generate() declared. */
   RENDER_MISMATCH: 'STEP8-RENDER-MISMATCH',
-  /** Graphviz is not installed: drawn with smetana (curved arrows, no ball-and-socket). */
+  /** Graphviz is not installed: drawn with smetana (dashed arrows, no ball-and-socket). */
   LAYOUT_FALLBACK: 'STEP8-LAYOUT-FALLBACK',
 } as const;
 
@@ -31,15 +31,14 @@ export interface Displayed {
   componentIds: string[];
   /** Relationships drawn as arrows. */
   relationshipIds: string[];
-  /** Relationships into a shared component: listed in the table and counted in its «N not drawn», no arrow. */
+  /** Relationships into a shared component: listed in the table, no arrow. */
   foldedRelationshipIds: string[];
 }
 
-/** What the SVG has to show: each box by its alias with its marks, each line by the boxes it joins and, on a compact diagram, its label. */
+/** What the SVG has to show: each box by its alias with its marks, each line by the boxes it joins and its label. */
 export interface Drawing {
   boxes: { id: string; alias: string; marks: string[] }[];
-  /** `label` is null when the line carries its capability: free text, not compared. */
-  lines: { id: string; from: string; to: string; label: string | null }[];
+  lines: { id: string; from: string; to: string; label: string }[];
 }
 
 type Path = readonly PropertyKey[];
@@ -221,9 +220,9 @@ export function checkRendered(svg: string, drawing: Drawing): Finding[] {
 
   const { boxes, lines } = drawing;
   const count = links.length;
-  const wrongBoxes = boxes.filter((b) => !texts.has(b.alias) || b.marks.some((m) => !texts.get(b.alias)!.includes(`«${m}»`)));
+  const wrongBoxes = boxes.filter((b) => !texts.has(b.alias) || b.marks.some((m) => !texts.get(b.alias)!.join(' ').includes(m)));
   const wrongLines = lines.filter((line) => {
-    const at = links.findIndex((l) => alias.get(l.from) === line.from && alias.get(l.to) === line.to && (line.label ?? l.label) === l.label);
+    const at = links.findIndex((l) => alias.get(l.from) === line.from && alias.get(l.to) === line.to && line.label === l.label);
     if (at !== -1) links.splice(at, 1);
     return at === -1;
   });
@@ -244,6 +243,6 @@ export function layoutFallback(): Finding {
     RULES.LAYOUT_FALLBACK,
     'info',
     [],
-    'Graphviz (dot) was not found, so the diagram uses the smetana layout: curved arrows instead of orthogonal lines and ball-and-socket connectors. Install Graphviz (README) for the UML 2 style.',
+    'Graphviz (dot) was not found, so the diagram uses the smetana layout: every dependency is a dashed arrow instead of a ball-and-socket connector. Install Graphviz (README) for the UML 2 style.',
   );
 }

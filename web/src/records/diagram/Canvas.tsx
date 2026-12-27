@@ -109,7 +109,7 @@ export function Canvas({ src, components, relationships = NO_RELATIONSHIPS, coun
           {diagram?.edges.map((e) => e.label && <EdgeLabel key={e.id} id={e.id} box={e.label} name={edgeName(relationships, names, e.id)} selected={edge === e.id} onPick={pickEdge} />)}
         </ZoomFrame>
       )}
-      <Legend letters={diagram?.letters ?? false} folded={diagram?.folded ?? []} total={relationships.length} names={names}
+      <Legend signs={diagram?.signs ?? { ball: false, arrow: false }} letters={diagram?.letters ?? false} folded={diagram?.folded ?? []} total={relationships.length} names={names}
         picked={into} onPick={(id) => show(id === into ? {} : { into: id })} />
     </div>
   );

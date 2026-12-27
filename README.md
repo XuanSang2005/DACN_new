@@ -182,8 +182,8 @@ recommendation it was made on, and that recommendation, with its input and revie
 `recommendations/<hash>.json`, so a later run does not lose it. [`docs/style-selection-formulas.md`](docs/style-selection-formulas.md)
 explains every number it prints, in plain words, on the worked example.
 
-> **Graphviz** (`brew install graphviz`) gives step 8 the `dot` layout. Without it step 8 falls back to `smetana`
-> and records the finding `STEP8-LAYOUT-FALLBACK`. `pnpm test` needs neither a database nor an LLM.
+> **Graphviz** (`brew install graphviz`) gives step 8 the `dot` layout. Without it step 8 falls back to `smetana`,
+> draws dashed arrows instead of ball-and-socket connectors and records the finding `STEP8-LAYOUT-FALLBACK`. `pnpm test` needs neither a database nor an LLM.
 
 > **Stage 4.4 and 4.5 settings.** The advisory LLM review (4.4) and the LLM calls of 4.5 (partitions, quantum count and,
 > on request, user interfaces) use the same `LLM_*` settings. With Ollama or another local server, set `LLM_CONTEXT_TOKENS` to the server's
@@ -366,7 +366,8 @@ structure signals, and passes the mean of the quanta's weights as system weights
 src/          Pipeline and API (Node, TypeScript)
   contracts/    Shared types (Zod): input, operation, component, relationship, mapping, finding, patch
   core/         Pure code: ID assignment, reference checks, patch application, dependency-graph analysis; the look of every
-                diagram and the only call to plantuml.jar (plantuml.ts, plantuml-legend.ts)
+                diagram and the only call to plantuml.jar (plantuml*.ts, creole.ts, text-width.ts), the lines drawn on its
+                SVG (tidy-lines.ts, which calls the line-*.ts)
   llm/          Everything that touches the provider: client, structured call, retry, log, cache
   steps/        One folder per pipeline step, each with the same set of files
   pipeline/     The only place that knows the order of the steps; the 7 → 5–6 loop; answers and assumptions
@@ -477,7 +478,9 @@ the directory it is given; the pipeline stores them after every step under the s
 | A patch applied wrongly | `model.json` | `core/` |
 | Model right, PlantUML wrong | `diagram.puml` | `steps/8-render/generate.ts` |
 | PlantUML right, SVG wrong | `diagram.svg` | `steps/8-render/render.ts` |
-| The font, a colour or the frame of a legend, in any diagram | `diagram.puml`, `13-integration/rev-<n>/system.puml`, `14-deployment/rev-<n>/deployment.puml` | `core/plantuml.ts` (skin), `core/plantuml-legend.ts` (legend) |
+| The font, a colour or the frame of a legend, in any diagram | `diagram.puml`, `13-integration/rev-<n>/system.puml`, `14-deployment/rev-<n>/deployment.puml` | `core/plantuml.ts` (skin), `core/plantuml-colors.ts`, `core/plantuml-legend.ts` (legend and its width), `core/plantuml-svg.ts` (ball, socket, arrowhead) |
+| The size of the component boxes, or a text breaks at the wrong place | same files | `core/plantuml-box.ts`, `core/text-width.ts` |
+| A line takes an odd way, or a number stands at the wrong place, in any diagram | `diagram.svg`, `system.svg`, `deployment.svg` | `core/line-routes.ts` (its way), `core/line-spacing.ts` (its distance to the others), `core/line-labels.ts` (ball and number) ([ADR 0020](docs/adr/0020-lines-of-the-diagrams.md)) |
 | Steps in the wrong order or phase | `runs.summary` | `pipeline/run.ts`; the loop: `pipeline/refine.ts` |
 | Timeouts, retries, provider errors | `request.json`, `attempts.jsonl` | `llm/`; a setting of `.env` that is not picked up: `core/env.ts` |
 | Missing options, or the wrong question assumed | `1-clarify/output.json`, then `model.json` | `steps/1-clarify/`; which questions are assumed: `pipeline/answers.ts` |

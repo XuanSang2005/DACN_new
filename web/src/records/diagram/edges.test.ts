@@ -20,6 +20,7 @@ describe('lineNumber', () => {
 describe('matchLinks', () => {
   it('finds the dependency by the id its number names', () => {
     expect(matchLinks([line('C2', 'C3', '3 (?) s'), line('C1', 'C2', '1'), line('C2', 'C1', '7 «sync»')], rels)).toEqual(['REL3', 'REL1', 'REL7']);
+    expect(matchLinks([line('C2', 'C3', '3 (?) async'), line('C2', 'C1', '7 async')], rels)).toEqual(['REL3', 'REL7']);
     // Two dependencies between the same components: the number tells them apart.
     const twins = [...rels, { id: 'REL9', from: 'C1', to: 'C2' }];
     expect(matchLinks([line('C1', 'C2', '9 a'), line('C1', 'C2', '1 s')], twins)).toEqual(['REL9', 'REL1']);
@@ -52,7 +53,7 @@ describe('hasModeLetters', () => {
   it('tells a diagram with s and a on its lines from one with words or with no known mode', () => {
     expect(hasModeLetters(['1', '2 (?) s'])).toBe(true);
     expect(hasModeLetters(['35 a'])).toBe(true);
-    expect(hasModeLetters(['1', '2 (?)', '3 «sync»', 'Serves a'])).toBe(false);
+    expect(hasModeLetters(['1', '2 (?)', '3 «sync»', '4 async', 'Serves a'])).toBe(false);
   });
 });
 

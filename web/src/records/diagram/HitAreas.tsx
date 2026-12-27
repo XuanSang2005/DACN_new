@@ -21,9 +21,10 @@ export function HitArea({ box, open, focused, onPick }: { box: Box; open: number
       aria-label={`${box.id} ${box.name}${questions}`}
       className={cx('absolute cursor-pointer rounded-[3px] border-0 bg-transparent p-0', outline, FOCUS)} style={place(box)}>
       {open > 0 && (
-        // Kept at one screen size whatever the zoom, on the box's top-right corner, clear of the name.
-        <span aria-hidden className="pointer-events-none absolute right-0 top-0 size-0 origin-top-left" style={{ transform: 'scale(calc(1 / var(--zoom, 1)))' }}>
-          <span className="absolute -left-2.5 -top-3 grid size-[18px] place-items-center rounded-full border-[1.5px] border-white bg-wait font-mono text-[11px] font-semibold leading-none text-white">
+        // In the top-right corner of the box, over its component sign: outside the box it would cover the lines that end there and
+        // their numbers. Kept at one screen size down to a zoom of 75 %; below that it shrinks with the box, off the name.
+        <span aria-hidden className="pointer-events-none absolute right-0 top-0 size-0 origin-top-left" style={{ transform: 'scale(min(1.35, calc(1 / var(--zoom, 1))))' }}>
+          <span className="absolute -left-[21px] top-[3px] grid size-[18px] place-items-center rounded-full border-[1.5px] border-white bg-wait font-mono text-[11px] font-semibold leading-none text-white">
             {open}
           </span>
         </span>

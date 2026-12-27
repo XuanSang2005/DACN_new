@@ -57,8 +57,11 @@ export interface DeploymentInput {
    * responsibilities cite. Both are missing in inputs stored before they existed: those read as `unknown` and none.
    */
   components: { id: string; name: string; kind: string; basis?: Basis; requirementIds?: string[] }[];
-  /** `capability`: what `from` needs of `to`, and the requirements it rests on, for the legend of the drawing. Both are missing in inputs stored before 2026-12-27. */
-  relationships: { id: string; from: string; to: string; capability?: string; requirementIds?: string[] }[];
+  /**
+   * For the legend of the drawing: `capability` is what `from` needs of `to`, with the requirements it rests on and its basis. They are
+   * missing in inputs stored before 2026-12-27, the basis before 2026-12-28.
+   */
+  relationships: { id: string; from: string; to: string; capability?: string; requirementIds?: string[]; basis?: Basis }[];
   /** Step 6 characteristics of the revision (all of them; the prompt keeps the deployment-related qualities). */
   characteristics: { id: string; quality: string; name: string; sourceRequirementIds: string[]; componentIds: string[]; goal: string; conditions: string | null }[];
   laterQuestions: LaterQuestion[];

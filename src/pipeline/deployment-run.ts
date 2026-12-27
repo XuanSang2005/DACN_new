@@ -77,7 +77,7 @@ async function stored(run: RunHandle, revision: number): Promise<Stored | null> 
 async function rebuild(run: RunHandle, s: Stored, deps: Partial<DeploymentDeps> = {}, now = new Date()): Promise<void> {
   const build = deps.buildDeployment ?? DEFAULT_DEPS.buildDeployment;
   const facts = reviewedFacts(s.facts, s.reviews);
-  const built = await build(s.input, facts, s.edits, { title: `${s.input.input.title} — deployment (rev ${s.revision})` });
+  const built = await build(s.input, facts, s.edits, { title: `${s.input.input.title} — deployment diagram (rev ${s.revision})` });
   const dir = dirOf(s.revision);
   const model: ModelFile = { ...built.model, digest: digestOf(built.model), inputDigest: s.state.inputDigest, factsDigest: s.state.factsDigest, builtAt: now.toISOString() };
   await run.write([

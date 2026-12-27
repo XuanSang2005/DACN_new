@@ -408,7 +408,7 @@ describe('integration routes (stage 4.7)', () => {
     expect((await (await call(`${RUN}/integration`)).json() as any).output.connectors).toHaveLength(2);
     const puml = await call(`${RUN}/integration/system.puml`);
     expect(puml.status).toBe(200);
-    expect(await puml.text()).toContain('Q1 --> Q2 : X1 call');
+    expect(await puml.text()).toContain('Q1 ---> Q2 : X1 call');
     await run.writeText('13-integration/rev-0/system.svg', '<svg id="system"/>'); // PlantUML does not run in tests
     const system = await call(`${RUN}/integration/system.svg`);
     expect(system.headers.get('content-type')).toContain('image/svg+xml');

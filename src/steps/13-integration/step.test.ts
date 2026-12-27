@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { IntegrationFinding, IntegrationInputRaw } from './contract.js';
-import { legendRows } from '../../core/read-legend.js';
+import { bare, legendRows } from '../../core/read-puml.js';
 import { systemPuml } from './diagram.js';
 import { loadIntegrationKnowledge } from './knowledge.js';
 import { currentResolutions, decide, resolve } from './review.js';
@@ -445,13 +445,18 @@ describe('system architecture drawing', () => {
     const puml = systemPuml(output!, new Map([['C2', 'Hồ sơ bệnh nhân']]), 'Clinic');
     expect(puml).toContain('title Clinic — system architecture (rev 2, stage 4.7, provisional)');
     // A package is named by its id: the names of its components are on the boxes in it, and are not said twice.
-    expect(puml).toContain('package "Quantum Q1" <<style unknown>> as Q1 {\n  component "');
-    expect(puml).toContain('package "Quantum Q3" <<event-driven>> as Q3 {');
-    for (const q of output!.quanta) expect(puml).not.toContain(`"Quantum ${q.id} `);
-    expect(puml).toContain('  component "Hồ sơ bệnh nhân" as C2');
-    expect(puml).toContain('Q2 --> Q3 : X1 call · sync/unknown/unknown');
+    expect(bare(puml)).toContain('package "Quantum Q1 «style unknown»" as Q1 {\n  component "');
+    expect(bare(puml)).toContain('package "Quantum Q3 «event-driven»" as Q3 {');
+    expect(puml).toContain('\nhide stereotype\n');
+    expect(bare(puml)).toContain('  component "Hồ sơ bệnh nhân" as C2');
+    expect(puml).toContain('Q2 ---> Q3 : X1 call\\nsync/unknown/unknown');
     expect(puml).toContain('!pragma layout smetana');
-    expect(legendRows(puml).map(([name]) => name)).toEqual(['Package', 'Lines', 'Labels']);
+    // Only the signs that are in the picture: one connector, a call, and no external system.
+    expect(legendRows(puml)).toEqual([
+      ['Package', 'a quantum: components that are built and deployed together in «»: its architecture style'],
+      ['Lines', 'solid arrow: call that waits for the answer'],
+      ['Marks', 'X: connector between two quanta, with its communication / consistency / coordination'],
+    ]);
     expect(puml).not.toMatch(/not drawn|\(\?\)/i); // both dependencies are in X1, and both are inferred
   });
 
@@ -462,9 +467,10 @@ describe('system architecture drawing', () => {
     input.relationships = [...input.relationships!, at('REL9', 'C1', 'C9', 'async'), at('REL10', 'C1', 'C9', 'async', 'unknown'), at('REL11', 'C2', 'C9', 'sync'), at('REL12', 'C9', 'C1', 'unknown')];
     const { output } = integrate(input, K);
     const puml = systemPuml(output!, new Map(), 'Clinic');
-    expect(puml).toContain('component "SMS gateway" <<external>> as C9');
-    expect(puml.split('\n').filter((l) => /\bC9 :|^C9 /.test(l))).toEqual(['Q1 ..> C9 : REL9, REL10 (?)', 'Q2 --> C9 : REL11', 'C9 .[#D9480F].> Q1 : REL12']);
-    expect(legendRows(puml)).toContainEqual(['Marks', '(?): unknown, needs Solution Architect confirmation']);
+    expect(bare(puml)).toContain('component "«external»\\nSMS gateway" as C9 <<external>>');
+    expect(puml.split('\n').filter((l) => /\bC9 (?:<<use>> )?:|^C9 /.test(l))).toEqual(['Q1 ---> C9 <<use>> : REL9, REL10 (?)', 'Q2 ---> C9 : REL11', 'C9 -[#C2410C]--> Q1 <<use>> : REL12']);
+    expect(legendRows(puml).find(([name]) => name === 'Marks')![1]).toMatch(/^REL: dependency with that number in the component diagram.*\(\?\): unknown, needs Solution Architect confirmation$/);
+    expect(legendRows(puml).find(([name]) => name === 'Lines')![1]).toMatch(/dashed arrow: message.*orange arrow: not known/);
   });
 
   it('marks a connector nothing confirms and says how many dependencies inside quanta it leaves out', () => {
@@ -473,7 +479,7 @@ describe('system architecture drawing', () => {
     const { output } = integrate(input, K);
     expect(output!.quanta.map((q) => q.relationshipIds)).toEqual([[], ['REL4', 'REL5'], []]);
     const puml = systemPuml(output!, new Map(), 'Clinic');
-    expect(puml).toContain('Q2 --> Q3 : X1 (?) call · sync/unknown/unknown');
+    expect(puml).toContain('Q2 ---> Q3 : X1 (?) call\\nsync/unknown/unknown');
     expect(legendRows(puml)).toContainEqual(['Not drawn', '2 dependencies inside quanta, the component diagram shows them']);
   });
 
@@ -483,6 +489,6 @@ describe('system architecture drawing', () => {
     expect(puml).not.toContain('\nskinparam backgroundColor red');
     expect(puml).toContain('title Clinic skinparam backgroundColor red — system architecture');
     expect(puml).not.toContain('<img:');
-    expect(puml).toContain('component "Records <U+005D> <U+003C>img:/etc/hosts.png<U+003E>" as C2');
+    expect(bare(puml).replaceAll('\\n', ' ')).toContain('component "Records <U+005D> <U+003C>img:/etc/hosts.png<U+003E>" as C2');
   });
 });
