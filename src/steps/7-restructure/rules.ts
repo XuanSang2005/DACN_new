@@ -1,4 +1,5 @@
 import type { Finding, Severity } from '../../contracts/finding.js';
+import type { Basis } from '../../contracts/model.js';
 import type { PatchOp, RejectReason } from '../../contracts/patch.js';
 import {
   LlmAddRelationship,
@@ -55,12 +56,18 @@ export const RULES = {
   DUPLICATE_TARGET: 'STEP7-DUPLICATE-TARGET',
   /** A responsibility listed as both primary and supporting. Removed from supporting. */
   ROLE_CONFLICT: 'STEP7-ROLE-CONFLICT',
+  /** covered or partial with no primary responsibility left, as in step 4. The record stays; covered becomes unknown. */
+  NO_RESPONSIBILITY: 'STEP7-NO-RESPONSIBILITY',
   /** partial or not_covered without an uncovered text. The record stays. */
   NO_GAP_TEXT: 'STEP7-NO-GAP-TEXT',
   /** covered with an uncovered text. The text is cleared. */
   GAP_ON_COVERED: 'STEP7-GAP-ON-COVERED',
   /** An asked target the remap did not return. Its earlier mapping is kept. */
   NOT_REMAPPED: 'STEP7-NOT-REMAPPED',
+  /** A merged sentence does not say what one of the merged responsibilities says. That sentence is kept next to it. */
+  MERGE_LEFT_OUT: 'STEP7-MERGE-LEFT-OUT',
+  /** A merge of a responsibility that rests on an assumed answer with one that does not. Both stay; its issues are declined. */
+  MERGE_ASSUMPTION: 'STEP7-MERGE-ASSUMPTION',
   /** The model has no component, so no call is made. Blocking. */
   EMPTY_INPUT: 'STEP7-EMPTY-INPUT',
 } as const;
@@ -86,9 +93,12 @@ const SEVERITY: Record<RuleId, Severity> = {
   [RULES.UNKNOWN_TARGET]: 'warning',
   [RULES.DUPLICATE_TARGET]: 'info',
   [RULES.ROLE_CONFLICT]: 'info',
+  [RULES.NO_RESPONSIBILITY]: 'warning',
   [RULES.NO_GAP_TEXT]: 'warning',
   [RULES.GAP_ON_COVERED]: 'info',
   [RULES.NOT_REMAPPED]: 'info',
+  [RULES.MERGE_LEFT_OUT]: 'info',
+  [RULES.MERGE_ASSUMPTION]: 'info',
   [RULES.EMPTY_INPUT]: 'blocking',
 };
 
@@ -165,7 +175,8 @@ function keepKnown(ids: readonly string[], known: ReadonlySet<string>, at: strin
 export interface PatchContext {
   componentIds: ReadonlySet<string>;
   operationIds: ReadonlySet<string>;
-  responsibilityIds: ReadonlySet<string>;
+  /** The responsibilities of the model by id: a merge needs what each says and what it rests on. */
+  responsibilities: ReadonlyMap<string, { text: string; basis: Basis }>;
   relationshipIds: ReadonlySet<string>;
   requirementIds: ReadonlySet<string>;
   issueIds: ReadonlySet<string>;
@@ -179,6 +190,7 @@ export interface PlannedChange {
   list: PatchList;
   op: PatchOp | null;
   issueIds: string[];
+  /** The LLM's; for a merge, and for a decline that code decides, code's. */
   reason: string;
   /** For a decline: the issue declined. */
   declined: string | null;
@@ -196,6 +208,59 @@ const SCHEMAS = {
   dropRelationships: LlmDropRelationship,
   declined: LlmDecline,
 } as const;
+
+type MergeOp = Extract<PatchOp, { op: 'merge_responsibility' }>;
+
+const words = (text: string) => new Set(text.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+
+/** Share of the words of `sentence` that `text` uses too. */
+function covers(text: string, sentence: string): number {
+  const used = words(text);
+  const asked = [...words(sentence)];
+  return asked.length === 0 ? 1 : asked.filter((w) => used.has(w)).length / asked.length;
+}
+
+/**
+ * Below this share, `text` does not say what the sentence says. Measured on 24 merges of stored runs that a local model
+ * rewrote (2026-12-26): a merged sentence that says both keeps at least 0.62 of each, one that drops a side at most 0.50.
+ */
+const STATED = 0.6;
+
+const withStop = (sentence: string) => (/[.!?…]$/.test(sentence) ? sentence : `${sentence}.`);
+
+/**
+ * Gives each merge the sentence its target says afterwards, and its reason for the change log. Merges into one target
+ * share the sentence: the fullest one the LLM wrote, then each original sentence it leaves out, so none goes unseen.
+ */
+function writeMerges(merges: readonly PlannedChange[], responsibilities: PatchContext['responsibilities']): StepFinding[] {
+  const findings: StepFinding[] = [];
+  const says = new Map([...responsibilities].map(([id, r]) => [id, r.text]));
+  const gone = new Set<string>();
+  const groups = new Map<string, { plan: PlannedChange; op: MergeOp }[]>();
+  for (const plan of merges) {
+    const op = plan.op as MergeOp;
+    // The applier rejects a merge into itself and a second merge of the same responsibility.
+    if (op.responsibilityId === op.into || gone.has(op.responsibilityId)) continue;
+    gone.add(op.responsibilityId);
+    groups.set(op.into, [...(groups.get(op.into) ?? []), { plan, op }]);
+  }
+  for (const [target, group] of groups) {
+    const before = says.get(target)!;
+    const originals = [{ id: target, at: group[0]!.plan.at }, ...group.map(({ plan, op }) => ({ id: op.responsibilityId, at: plan.at }))];
+    const said = (text: string) => originals.reduce((sum, o) => sum + covers(text, says.get(o.id)!), 0);
+    const given = group.map(({ op }) => op.text).filter((text) => text !== '');
+    const best = given.length === 0 ? before : given.reduce((a, b) => (said(b) > said(a) ? b : a));
+    const leftOut = originals.filter((o) => covers(best, says.get(o.id)!) < STATED);
+    const text = leftOut.length === 0 ? best : [best, ...leftOut.map((o) => says.get(o.id)!)].map(withStop).join(' ');
+    for (const { id, at } of leftOut) findings.push(finding(RULES.MERGE_LEFT_OUT, `${at}/text`, at, `Field 'text' does not say what ${id} says, so that sentence was kept next to it.`));
+    for (const { plan, op } of group) {
+      plan.reason = `Merged "${says.get(op.responsibilityId)}" into "${before}". It now says: "${text}"`;
+      op.text = text;
+    }
+    says.set(target, text);
+  }
+  return findings;
+}
 
 /**
  * Checks the changes of every list, in the order they are applied, and turns
@@ -260,7 +325,7 @@ export function checkPatch(lists: Record<PatchList, unknown[]>, context: PatchCo
         }
         case 'moves': {
           const isOperation = context.operationIds.has(r.id);
-          if (!isOperation && !context.responsibilityIds.has(r.id)) {
+          if (!isOperation && !context.responsibilities.has(r.id)) {
             return drop(RULES.UNKNOWN_MOVED, 'id', `Field 'id' holds ${r.id}, which is neither an operation of the step 2 output nor a responsibility of the model, so the change was dropped.`);
           }
           const to = component('toComponentId');
@@ -270,11 +335,22 @@ export function checkPatch(lists: Record<PatchList, unknown[]>, context: PatchCo
         }
         case 'mergeResponsibilities': {
           for (const field of ['responsibilityId', 'intoResponsibilityId'] as const) {
-            if (!context.responsibilityIds.has(r[field])) {
+            if (!context.responsibilities.has(r[field])) {
               return drop(RULES.UNKNOWN_RESPONSIBILITY, field, `Field '${field}' holds ${r[field]}, which is not a responsibility of the model, so the change was dropped.`);
             }
           }
-          op = { op: 'merge_responsibility', responsibilityId: r.responsibilityId, into: r.intoResponsibilityId };
+          const gone = context.responsibilities.get(r.responsibilityId)!;
+          const kept = context.responsibilities.get(r.intoResponsibilityId)!;
+          if ((gone.basis === 'unknown') !== (kept.basis === 'unknown')) {
+            // One sentence cannot be both confirmed and assumed (ADR 0003), so the overlap is kept on purpose.
+            const [assumed, stated] = gone.basis === 'unknown' ? [gone, kept] : [kept, gone];
+            own(RULES.MERGE_ASSUMPTION, at, `Fields 'responsibilityId' and 'intoResponsibilityId' hold ${r.responsibilityId} and ${r.intoResponsibilityId}; one rests on an assumed answer and the other does not, so they were not merged.`);
+            findings.push(...pending);
+            const reason = `"${assumed.text}" rests on an answer the Solution Architect has not confirmed and "${stated.text}" does not, so they stay two responsibilities.`;
+            for (const id of issueIds) planned.push({ at, list, op: null, issueIds: [id], reason, declined: id, question: null });
+            return;
+          }
+          op = { op: 'merge_responsibility', responsibilityId: r.responsibilityId, into: r.intoResponsibilityId, text: r.text };
           break;
         }
         case 'addResponsibilities': {
@@ -306,9 +382,10 @@ export function checkPatch(lists: Record<PatchList, unknown[]>, context: PatchCo
         }
       }
       findings.push(...pending);
-      planned.push({ at, list, op, issueIds, reason: list === 'addRelationships' ? r.rationale : r.reason, declined: null, question: null });
+      planned.push({ at, list, op, issueIds, reason: list === 'addRelationships' ? r.rationale : (r.reason ?? ''), declined: null, question: null });
     });
   }
+  findings.push(...writeMerges(planned.filter((p) => p.op?.op === 'merge_responsibility'), context.responsibilities));
 
   return { planned, findings, newIds };
 }
@@ -352,13 +429,18 @@ export function checkRemap(records: readonly unknown[], context: RemapContext): 
       else supporting.push(id);
     });
     if (replaced.status !== undefined) own(RULES.UNKNOWN_VALUE, `${at}/status`, `Field 'status' held ${replaced.status}, which is not one of the offered values, so it was replaced by unknown.`);
+    let status = record.status;
+    if ((status === 'covered' || status === 'partial') && primary.length === 0) {
+      own(RULES.NO_RESPONSIBILITY, `${at}/primaryResponsibilityIds`, `Field 'primaryResponsibilityIds' is empty although status is ${status}${status === 'covered' ? ', so the status was replaced by unknown' : ''}.`);
+      if (status === 'covered') status = 'unknown';
+    }
     let uncovered = record.uncovered;
     if ((record.status === 'partial' || record.status === 'not_covered') && uncovered === null) own(RULES.NO_GAP_TEXT, `${at}/uncovered`, `Field 'uncovered' is null although status is ${record.status}.`);
     if (record.status === 'covered' && uncovered !== null) {
       own(RULES.GAP_ON_COVERED, `${at}/uncovered`, "Field 'uncovered' holds a text although status is covered, so it was cleared.");
       uncovered = null;
     }
-    kept.push({ index, record: { ...record, primaryResponsibilityIds: primary, supportingResponsibilityIds: supporting, uncovered } });
+    kept.push({ index, record: { ...record, status, primaryResponsibilityIds: primary, supportingResponsibilityIds: supporting, uncovered } });
   });
 
   return { kept, findings };

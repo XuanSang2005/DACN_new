@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, setUnauthorizedHandler } from '../api/client';
 import type { User } from '../api/types';
+import { dropAllDrafts } from '../run/saved-draft';
 
 // Who is signed in. /api/auth/me is asked once; after that the session changes only by signing in,
 // signing out, or a request that answers 401 (the session expired or was revoked on the server).
@@ -57,6 +58,7 @@ export function useSession(): SessionApi {
     } catch {
       // The cookie is gone or the server is down: either way nobody is signed in here any more.
     }
+    dropAllDrafts(); // the next person in this tab does not get what was typed here
     before?.();
     setSession({ status: 'signed-out', expired: false });
   }, []);

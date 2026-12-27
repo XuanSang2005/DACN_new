@@ -17,7 +17,8 @@ export const VIOLATION: Record<ViolationKind, string> = {
 export const ACCEPTANCE_NOTE =
   'Unacceptable: a SYNC dependency across quanta, or one quantum holding SYNC clusters with different characteristic sets that '
   + 'no dependency inside it joins. Taxed: an UNKNOWN dependency across quanta (× SYNC weight). Sets joined only by UNKNOWN '
-  + 'dependencies may share a quantum: an unknown mode is no basis for a split. Ranking: acceptable first, then score + tax.';
+  + 'dependencies may share a quantum: an unknown mode is no basis for a split. Ranking: acceptable first, then fewer '
+  + 'SYNC calls cut, then fewer ASYNC calls kept inside, then score + tax, then fewer quanta.';
 
 /** Verdict, taxed score and the violations of one option. */
 export function Verdict({ a }: { a?: Acceptability }) {

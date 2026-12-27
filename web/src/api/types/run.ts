@@ -70,6 +70,8 @@ export interface OpenQuestion {
   responsibilityIds: string[];
   relationshipIds: string[];
 }
+/** An issue the restructure loop left open on the drawn revision (src/pipeline/open-issues.ts). */
+export interface OpenIssue { id: string; kind: string; text: string; componentIds: string[] }
 /** openQuestions is absent from runs made before it was written. */
 export interface Model {
   revision: number;

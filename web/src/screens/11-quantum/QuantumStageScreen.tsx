@@ -19,7 +19,7 @@ import { useQuantum } from './useQuantum';
 // feedback that opens the next round. Earlier rounds can be looked at, read-only.
 
 export function QuantumStageScreen({ step, quantum }: { step?: QuantumSubstepKey; quantum: QuantumData }) {
-  const { detail, go } = useRun();
+  const { detail, go, redirect } = useRun();
   const q = useQuantum(quantum);
   const { status, loadError } = quantum;
   const progress = quantumProgress(detail, status);
@@ -31,8 +31,8 @@ export function QuantumStageScreen({ step, quantum }: { step?: QuantumSubstepKey
   useEffect(() => setViewRound(currentRound), [currentRound]);
   // The bare stage address opens the step the round is on, then stays there while the user reads it.
   useEffect(() => {
-    if (!step && progress.loaded) go(QUANTUM_SUBSTEPS.find((item) => item.key === current)!.view);
-  }, [step, progress.loaded, current, go]);
+    if (!step && progress.loaded) redirect(QUANTUM_SUBSTEPS.find((item) => item.key === current)!.view);
+  }, [step, progress.loaded, current, redirect]);
   const names = useMemo(() => new Map([...(status?.proposal?.components ?? []), ...(status?.proposal?.externalSystems ?? []),
     ...(status?.rounds.flatMap((r) => r.review?.state.components ?? []) ?? [])].map((c) => [c.id, c.name])), [status]);
 
@@ -64,7 +64,7 @@ export function QuantumStageScreen({ step, quantum }: { step?: QuantumSubstepKey
   const round = status.rounds.find((r) => r.round === viewRound) ?? status.rounds.at(-1);
 
   return (
-    <Scroll className="grid-cols-[minmax(0,1fr)]">
+    <Scroll className="grid-cols-[minmax(0,1fr)]" resetKey={current}>
       {head}
       <StationStrip detail={detail} status={status} current={current} viewRound={viewRound} onStep={go} onRound={setViewRound} />
       {round?.feedback && current === 'ranking' && <p className="m-0 border-l-2 border-accent pl-2 text-meta text-ink-2">Round {round.round} started from the feedback: {round.feedback}</p>}

@@ -78,6 +78,12 @@ export class RunProgress {
     });
   }
 
+  /** The 7 → 5-6 loop has ended: a reader knows at once that the diagram comes next, not another pass. */
+  async endLoop(loop: LoopSummary): Promise<void> {
+    this.loop = loop;
+    await this.writeSummary('running');
+  }
+
   /** A row taken over as it is, e.g. step 1's from the clarify phase of the same run. */
   async addRow(row: Row): Promise<void> {
     this.rows.push(row);

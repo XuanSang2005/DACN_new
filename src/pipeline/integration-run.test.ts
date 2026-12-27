@@ -109,6 +109,40 @@ describe('stage 4.7 on a run', () => {
     expect(again.output!.quanta.every((q) => q.styleSource === 'approved_bundle')).toBe(true);
   });
 
+  it('stays current when the same 4.6 bundle is approved a second time', async () => {
+    const run = await clinicRun();
+    await confirmQuanta(run);
+    await computeStyle(run, undefined, NOW);
+    const l1 = ((await run.json('12-style/rev-0/output.json')) as { bundles: { l1: string }[] }).bundles[0]!.l1;
+    const approve = (comment: string) => decideStyle(run, { decision: 'HUMAN_APPROVED', l1, comment }, NOW);
+    await approve('ok');
+    await computeIntegration(run, NOW, DRAW);
+    await approve('still ok');
+    expect(await integrationStatus(run)).toMatchObject({ stale: false, readiness: { style: { status: 'approved', decisionId: 'D1' } } });
+
+    // A rejection in between is a change of mind: 4.7 has to be computed again.
+    await decideStyle(run, { decision: 'HUMAN_REJECTED', l1: null, comment: 'no' }, NOW);
+    expect((await integrationStatus(run)).stale).toBe(true);
+    await approve('after all');
+    expect((await integrationStatus(run)).readiness.style).toMatchObject({ status: 'approved', decisionId: 'D4' });
+  });
+
+  it.each(['HUMAN_NO_STYLE', 'HUMAN_REJECTED'] as const)('stays current when 4.6 leaves the quanta without a style after the computation (%s)', async (decision) => {
+    const run = await clinicRun();
+    await confirmQuanta(run);
+    const first = await computeIntegration(run, NOW, DRAW);
+    for (const f of first.findings.filter((x) => x.severity === 'warning')) await resolveFinding(run, { findingId: f.id, resolution: 'accepted_outstanding', comment: 'later' });
+    await decideIntegration(run, { decision: 'HUMAN_APPROVED', comment: 'provisional' });
+    await computeStyle(run, undefined, NOW);
+    await decideStyle(run, { decision, l1: null, comment: 'no evidence' }, NOW);
+
+    const after = await integrationStatus(run);
+    expect(after).toMatchObject({ stale: false, readiness: { style: { status: 'none', note: expect.stringContaining('D1') } } });
+    expect(after.decisions.at(-1)).toMatchObject({ provisional: true, current: true });
+    // What the finding says stays true: it tells how things were at the computation.
+    expect(after.findings.find((f) => f.ruleId === 'STEP13-NO-APPROVED-STYLE')!.message).toContain('(at this computation: stage 4.6 has no decision)');
+  });
+
   it('turns STALE when stage 4.5 changes the problem after the selection was confirmed', async () => {
     const run = await clinicRun();
     await confirmQuanta(run);

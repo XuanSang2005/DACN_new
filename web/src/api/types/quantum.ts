@@ -144,6 +144,8 @@ export interface GuardResult {
   warnings: string[];
   score?: number;
   vector?: AxisVector;
+  /** Whether the partition breaks a quantum rule; absent when its shape was blocked, and in older checks. */
+  acceptability?: Acceptability;
   baseOption?: OptionLabel | null;
   modified?: boolean;
   deltaVsBase?: string[];

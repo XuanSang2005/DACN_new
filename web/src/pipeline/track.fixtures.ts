@@ -5,7 +5,7 @@ import type { Row, RunDetail } from '../api/types';
 export const row = (step: string, summary = 's', ok = true): Row => ({ step, ok, summary, calls: 1, findings: '-', prompt: 1, completion: 1, reasoning: null, ms: 1 });
 export const detail = (over: Partial<RunDetail>): RunDetail => ({
   run: 'r1', state: 'done', phase: 'build', startedAt: null, revision: null, stopped: null, decision: null,
-  summary: { rows: [], loop: null }, issues: [], answers: null, model: null, hasSvg: false, findings: [], package: null, reviews: [], llmReview: null, log: '', job: null,
+  summary: { rows: [], loop: null }, issues: [], answers: null, model: null, hasSvg: false, findings: [], package: null, openIssues: [], reviews: [], llmReview: null, log: '', job: null,
   ...over,
 });
 export const ISSUE = { id: 'I1', kind: 'business_gap', requirementIds: ['R1'], summary: 's', affects: 'a', question: 'q?', neededBy: 'component_modelling' };

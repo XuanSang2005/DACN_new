@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Hono, type Context } from 'hono';
 import { prepareCase, checkInput, writeCase, type AddCaseResult } from '../pipeline/add-case.js';
 import {
-  computeDeployment, decideDeployment, DeploymentBadRequest, type DeploymentDeps, DeploymentLlmFailed, DeploymentRefused, deploymentStatus, deploymentSvg,
+  computeDeployment, decideDeployment, DeploymentBadRequest, type DeploymentDeps, DeploymentLlmFailed, DeploymentRefused, deploymentDiagram, deploymentStatus,
   editPlacement, reviewFact,
 } from '../pipeline/deployment-run.js';
 import { reviewRun } from '../pipeline/review-run.js';
@@ -332,7 +332,7 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     });
   });
 
-  // Stage 4.4: the advisory review loop on the local model. Refused before any call when the body,
+  // Stage 4.4: the advisory review loop of LLM calls. Refused before any call when the body,
   // the revision or the input guard says no; never writes a Human Review decision.
   app.post('/api/cases/:case/runs/:run/llm-review', async (c) => {
     const run = runOf(c);
@@ -359,7 +359,7 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
       return c.json({ artifact });
     } catch (error) {
       if (error instanceof LlmReviewBlocked) return c.json({ error: error.message, status: 'BLOCKED_BY_INPUT_GUARD', inputGuard: error.inputGuard }, 422);
-      const message = error instanceof LlmReviewUnavailable ? error.message : 'The local model review could not be completed.';
+      const message = error instanceof LlmReviewUnavailable ? error.message : 'The LLM review could not be completed.';
       if (!(error instanceof LlmReviewUnavailable)) console.error(error);
       return c.json({ error: message, status: 'UNAVAILABLE', provenance: 'NONE' }, 503);
     } finally {
@@ -556,9 +556,14 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   });
 
   app.get('/api/cases/:case/runs/:run/deployment.svg', async (c) => {
-    const svg = await deploymentSvg(runOf(c));
+    const svg = await deploymentDiagram(runOf(c), 'svg');
     if (svg === null) return c.text('no deployment diagram', 404);
     return c.body(svg, 200, SVG_HEADERS);
+  });
+
+  app.get('/api/cases/:case/runs/:run/deployment.puml', async (c) => {
+    const puml = await deploymentDiagram(runOf(c), 'puml');
+    return puml === null ? c.text('no deployment diagram', 404) : c.text(puml);
   });
 
   // The facts call runs in-process like the 4.4 review and the 4.5 calls: one model call at a time over the server.

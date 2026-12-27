@@ -5,22 +5,29 @@ import { coverageDetail, coverageHeadline, coverageOf, coverageShort } from './c
 const cov = (over: Partial<Coverage>): Coverage => ({
   targets: 0, mapped: 0, unmapped: 0, covered: 0, partial: 0, notCovered: 0, systemWide: 0, unknown: 0, criterionTargets: 0, criterionCovered: 0, ...over,
 });
-const mapping = (requirementId: string, criterionIndex: number | null, status: string): Mapping => ({
+const mapping = (requirementId: string, criterionIndex: number | null, status: string, componentIds: string[] = []): Mapping => ({
   id: `${requirementId}-${criterionIndex}`, target: { requirementId, criterionIndex }, status,
-  primaryResponsibilityIds: [], supportingResponsibilityIds: [], componentIds: [], uncovered: null,
+  primaryResponsibilityIds: [], supportingResponsibilityIds: [], componentIds, uncovered: null,
 });
 
 describe('coverage', () => {
-  it('mama-crm: every target linked, one not covered, so the headline says so', () => {
+  it('mama-crm: every target mapped, one not covered, so the headline says so', () => {
     const v = coverageOf(cov({ targets: 51, mapped: 51, covered: 26, notCovered: 1, systemWide: 24 }));
     expect(coverageHeadline(v)).toBe('50/51 covered · 1 not covered');
     expect(coverageShort(v)).toBe('50/51 covered · 1 gap');
-    expect(coverageDetail(v)).toBe('26 by a component · 24 system-wide · 51/51 linked to a component');
+    expect(coverageDetail(v)).toBe('26 by a component · 24 system-wide');
+  });
+
+  it('counts a target as linked only when its mapping names a component', () => {
+    const mappings = [mapping('R1', null, 'covered', ['C1']), mapping('R2', null, 'system_wide'), mapping('R3', null, 'system_wide', ['C2'])];
+    const v = coverageOf(cov({ targets: 3, mapped: 3, covered: 1, systemWide: 2 }), mappings);
+    expect(v.linked).toBe(2);
+    expect(coverageDetail(v)).toBe('1 by a component · 2 system-wide · 2/3 name a component');
   });
 
   it('counts partial, unknown and unmapped targets as not covered', () => {
     const v = coverageOf(cov({ targets: 40, mapped: 37, unmapped: 3, covered: 11, partial: 1, systemWide: 22, unknown: 3 }));
-    expect(v).toMatchObject({ covered: 33, partial: 1, notCovered: 6, linked: 37 });
+    expect(v).toMatchObject({ covered: 33, partial: 1, notCovered: 6, linked: null });
     expect(coverageHeadline(v)).toBe('33/40 covered · 1 partial · 6 not covered');
   });
 

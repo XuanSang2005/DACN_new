@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Loading, Scroll } from '../../layout/Page';
 import { StageNav } from '../../layout/StageNav';
+import { StaleNote } from '../../layout/StaleNote';
 import type { IntegrationStatus } from '../../api/types';
 import { useRun } from '../../run/context';
 import type { StageData } from '../../run/stage-status';
@@ -44,9 +45,7 @@ export function IntegrationStageScreen({ data, onChanged }: { data: StageData<In
       {head}
       <IntegrationReadiness status={status} />
       {status.stale && status.staleFinding && (
-        <p role="alert" className="m-0 rounded-[3px] border-[1.5px] border-bad bg-sheet px-3.5 py-2.5 text-meta">
-          <b className="text-bad">STALE · {status.staleFinding.ruleId}</b> {status.staleFinding.message} Resolutions and decisions below were made on the old input.
-        </p>
+        <StaleNote rule={status.staleFinding.ruleId}>{status.staleFinding.message} Resolutions and decisions below were made on the old input.</StaleNote>
       )}
       {!status.accepted ? (
         <Empty>
@@ -76,9 +75,12 @@ export function IntegrationStageScreen({ data, onChanged }: { data: StageData<In
             )}
           </div>
           <aside className="flex min-w-0 flex-col gap-3.5">
-            <ComputePanel status={status} integration={integration} />
+            {/* The decision comes first while there is something to decide, so it is in view on a small window. */}
+            {out && !status.stale && <DecisionPanel key={out.inputDigest} status={status} integration={integration} />}
+            {(!out || status.stale) && <ComputePanel status={status} integration={integration} />}
             {out && <IntegrationFindings status={status} integration={integration} />}
-            {out && <DecisionPanel status={status} integration={integration} />}
+            {out && !status.stale && <ComputePanel status={status} integration={integration} />}
+            {out && status.stale && <DecisionPanel key={out.inputDigest} status={status} integration={integration} />}
           </aside>
         </div>
       )}

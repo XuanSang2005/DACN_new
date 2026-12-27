@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sheet, Spinner, svgElement, ZoomFrame } from '../../ui';
+import type { DiagramFile } from './useDeployment';
 
 // The deployment diagram (14-deployment/rev-<n>/deployment.svg), mounted as real SVG so a click on a node or an
 // artifact selects it for the drill-down. PlantUML names each element by its dotted alias path (ENV1.N1.A1), so
@@ -9,13 +10,15 @@ const SELECTED_CSS = '[data-selected] > rect, [data-selected] > path, [data-sele
 
 interface Props {
   src: string;
+  /** The diagram, its source and its model, to save. */
+  files: DiagramFile[];
   /** Ids that can be selected (nodes and artifacts). */
   ids: Set<string>;
   selected: string | null;
   onSelect: (id: string | null) => void;
 }
 
-export function DeploymentDiagram({ src, ids, selected, onSelect }: Props) {
+export function DeploymentDiagram({ src, files, ids, selected, onSelect }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -54,7 +57,12 @@ export function DeploymentDiagram({ src, ids, selected, onSelect }: Props) {
   }, [selected, state]);
 
   return (
-    <Sheet strip={['Deployment diagram', selected ? `selected ${selected}` : 'click a node or artifact']}>
+    <Sheet strip={['Deployment diagram', (
+      <span key="files" className="flex flex-wrap justify-end gap-x-3">
+        <span className="max-sm:hidden">{selected ? `selected ${selected}` : 'click a node or artifact'}</span>
+        {files.map((f) => <a key={f.text} href={f.href} download={f.saveAs} className="normal-case underline underline-offset-[3px] hover:no-underline">{f.text}</a>)}
+      </span>
+    )]}>
       {state === 'failed' ? <img src={src} alt="Deployment diagram" className="max-h-[460px] max-w-full" /> : (
         <ZoomFrame size={size} resetKey={src} label="Deployment diagram" onClick={click} className="h-[460px] bg-sheet"
           overlay={state === 'loading' && <span className="absolute inset-0 grid place-items-center text-ink-2"><span className="inline-flex items-center gap-2"><Spinner />Loading diagram…</span></span>}>

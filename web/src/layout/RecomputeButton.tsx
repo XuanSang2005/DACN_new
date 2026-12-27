@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, Spinner } from '../ui';
 
 // "Compute again" on a stage that already has a result (4.7, 4.8): a secondary button, never the most prominent
-// one, and when a decision rests on the current result it asks first, saying what computing again costs.
+// one, and when something a person did rests on the current result it asks first, saying what computing again costs.
 
 interface RecomputeButtonProps {
   /** The first computation: the primary action of the screen. */
@@ -12,8 +12,8 @@ interface RecomputeButtonProps {
   computed: boolean;
   /** The result no longer matches its input: computing again is the thing to do, so the button stays primary. */
   stale?: boolean;
-  /** A human decision was made on the current result. */
-  decided: boolean;
+  /** A decision, a review or an edit was made on the current result. */
+  atStake: boolean;
   /** What computing again costs or replaces, shown before it runs. */
   warning: string;
   busy: boolean;
@@ -21,7 +21,7 @@ interface RecomputeButtonProps {
   onCompute: () => void;
 }
 
-export function RecomputeButton({ first, again, computed, stale = false, decided, warning, busy, disabled, onCompute }: RecomputeButtonProps) {
+export function RecomputeButton({ first, again, computed, stale = false, atStake, warning, busy, disabled, onCompute }: RecomputeButtonProps) {
   const secondary = computed && !stale;
   const [asking, setAsking] = useState(false);
   if (asking) {
@@ -35,7 +35,7 @@ export function RecomputeButton({ first, again, computed, stale = false, decided
   }
   return (
     <Button variant={secondary ? 'outline' : 'accent'} size={secondary ? 'sm' : 'md'} disabled={busy || disabled}
-      onClick={() => (computed && decided ? setAsking(true) : onCompute())}>
+      onClick={() => (computed && atStake ? setAsking(true) : onCompute())}>
       {busy && <Spinner />}{computed ? again : first}
     </Button>
   );

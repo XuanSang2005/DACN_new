@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Loading, Scroll } from '../../layout/Page';
 import { StageNav } from '../../layout/StageNav';
+import { StaleNote } from '../../layout/StaleNote';
 import type { DeploymentStatus } from '../../api/types';
 import { useRun } from '../../run/context';
 import type { StageData } from '../../run/stage-status';
@@ -15,6 +16,7 @@ import { LaterQuestions } from './LaterQuestions';
 import { NodesTable } from './NodesTable';
 import { PathsTable } from './PathsTable';
 import { PlacementEditor } from './PlacementEditor';
+import { isStale } from './stale';
 import { TraceDrill } from './TraceDrill';
 import { useDeployment } from './useDeployment';
 
@@ -43,11 +45,19 @@ export function DeploymentStageScreen({ data }: { data: StageData<DeploymentStat
   }
   if (deployment.loadError) return <Scroll>{head}<p role="alert" className="m-0 text-bad">Could not load stage 4.8: {deployment.loadError}</p></Scroll>;
   if (!status) return <Scroll>{head}<Loading /></Scroll>;
+  const stale = isStale(status);
 
   return (
     <Scroll className="grid-cols-[minmax(0,1fr)]">
       {head}
       <DeploymentReadiness status={status} />
+      {stale && (
+        <StaleNote>
+          {status.integration.stale ? 'Stage 4.7 changed after this model was derived from it. Compute 4.7 again, then this stage.' : 'The input changed after this model was computed. Compute it again.'}
+          {' '}Reviews, edits and decisions below were made on the earlier result.
+          {status.integration.stale && <Button size="sm" className="ml-2.5" onClick={() => go('stage-4.7')}>Go to 4.7 Integration →</Button>}
+        </StaleNote>
+      )}
       {!status.accepted ? (
         <Empty>
           <span className="grid justify-items-center gap-2.5">
@@ -60,7 +70,7 @@ export function DeploymentStageScreen({ data }: { data: StageData<DeploymentStat
           <div className="flex min-w-0 flex-col gap-3.5">
             {!model ? <Empty>No deployment model yet.{status.integration.computed ? ' Compute it: one LLM call, then code.' : ' Stage 4.7 must be computed first.'}</Empty> : (
               <>
-                {status.hasSvg ? <DeploymentDiagram src={deployment.svgUrl(model.digest)} ids={ids} selected={focus} onSelect={setSelected} />
+                {status.hasSvg ? <DeploymentDiagram src={deployment.svgUrl(model.digest)} files={deployment.files(status.revision ?? 0, model.digest)} ids={ids} selected={focus} onSelect={setSelected} />
                   : <Empty>No diagram: see the findings.</Empty>}
                 <NodesTable model={model} names={names} selected={focus} onSelect={setSelected} />
                 <PathsTable model={model} />
@@ -69,13 +79,14 @@ export function DeploymentStageScreen({ data }: { data: StageData<DeploymentStat
             )}
           </div>
           <aside className="flex min-w-0 flex-col gap-3.5">
-            <DeploymentComputePanel status={status} deployment={deployment} />
+            {/* The decision comes first while there is something to decide, so it is in view on a small window. */}
+            {model && !stale ? <DeploymentDecisionPanel key="decision" status={status} deployment={deployment} /> : <DeploymentComputePanel status={status} deployment={deployment} />}
             {model && (
               <>
                 {focus ? <TraceDrill status={status} selected={focus} /> : <Empty>Click a node or an artifact to trace it to components and requirements.</Empty>}
                 <PlacementEditor key={model.digest} model={model} edits={status.placements.length} deployment={deployment} />
                 <DeploymentFindings findings={[...status.callFindings, ...status.findings]} />
-                <DeploymentDecisionPanel status={status} deployment={deployment} />
+                {stale ? <DeploymentDecisionPanel key="decision" status={status} deployment={deployment} /> : <DeploymentComputePanel status={status} deployment={deployment} />}
                 <LaterQuestions questions={status.laterQuestions} />
               </>
             )}

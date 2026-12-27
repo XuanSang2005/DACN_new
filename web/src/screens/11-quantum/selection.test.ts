@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CountOption, GuardResult } from '../../api/types';
 import { draftFrom, toGroups } from '../../ui';
 import { AXES, axisRows, groupLines } from './axes';
-import { guardPasses, initialSelection, preferredOption, sameGroups } from './selection';
+import { guardPasses, guardVerdict, initialSelection, preferredOption, sameGroups } from './selection';
 
 const vector = { syncCross: 1, dataSplit: 0, asyncShared: 2, characteristicSpread: 3, characteristicMix: 4 };
 const guard = (over: Partial<GuardResult> = {}): GuardResult => ({
@@ -49,6 +49,20 @@ describe('selection editor', () => {
     const ids = ['C1', 'C2', 'C3'];
     const draft = draftFrom(ids, [['C2', 'C3'], ['C1']]);
     expect(toGroups(draft, ids)).toEqual([['C2', 'C3'], ['C1']]);
+  });
+});
+
+describe('guardVerdict', () => {
+  const guard = (over: Partial<GuardResult>) => ({ status: 'PASSED', blocking: [], warnings: [], ...over }) as GuardResult;
+  const acceptability = (acceptable: boolean) => ({ acceptable, tax: acceptable ? 0 : 2000, taxedScore: 0, violations: [] });
+
+  it('never calls a partition that breaks a quantum rule passed', () => {
+    expect(guardVerdict(guard({ status: 'PASSED_WITH_WARNINGS', acceptability: acceptability(false) }))).toMatchObject({ text: 'Allowed, but it breaks a quantum rule', tone: 'bad' });
+    expect(guardVerdict(guard({ status: 'PASSED_WITH_WARNINGS', acceptability: acceptability(true) }))).toMatchObject({ text: 'Check passed with warnings', tone: 'warn' });
+    expect(guardVerdict(guard({ acceptability: acceptability(true) }))).toMatchObject({ text: 'Check passed', tone: 'ok' });
+    expect(guardVerdict(guard({ status: 'BLOCKED' }))).toMatchObject({ text: 'Check failed', tone: 'bad' });
+    // A check stored before it carried the verdict.
+    expect(guardVerdict(guard({ status: 'PASSED_WITH_WARNINGS' }))).toMatchObject({ text: 'Check passed with warnings' });
   });
 });
 

@@ -20,7 +20,7 @@ export interface StageMeta {
 
 /** Stage 4.4 in two steps, shown one at a time: the advisory model check, then the human decision. */
 export const REFINEMENT_SUBSTEPS = [
-  { key: 'llm', view: 'stage-4.4-llm', mark: '1', name: 'LLM review', title: 'Check the model with the local LLM' },
+  { key: 'llm', view: 'stage-4.4-llm', mark: '1', name: 'LLM review', title: 'Check the model with the LLM' },
   { key: 'decision', view: 'stage-4.4-decision', mark: '2', name: 'Human review', title: 'Accept or reject this revision' },
 ] as const;
 export type RefinementSubstepKey = (typeof REFINEMENT_SUBSTEPS)[number]['key'];
@@ -43,7 +43,7 @@ export const QUANTUM_SUBSTEPS = [
   { key: 'review', phase: 'review', view: 'stage-4.5-review', mark: '5', name: 'Record', title: 'Record the round',
     lead: 'Who records the round and why. Recording computes the candidate partitions at once; a recorded round is never changed.' },
   { key: 'candidates', phase: 'candidates', view: 'stage-4.5-candidates', mark: '6', name: 'Candidates', title: 'Compare the candidates',
-    lead: 'The cheapest partitions the search found, optionally with partitions the LLM proposes.' },
+    lead: 'The best partitions the search found, optionally with partitions the LLM proposes.' },
   { key: 'count', phase: 'candidates', view: 'stage-4.5-count', mark: '7', name: 'Count', title: 'How many quanta',
     lead: 'Characteristics first, then SYNC: the LLM proposes counts, a check caps them by the hard rules and code builds options A/B/C.' },
   { key: 'surfaces', phase: 'candidates', view: 'stage-4.5-surfaces', mark: '8', name: 'UIs & DBs', title: 'User interfaces and data stores',

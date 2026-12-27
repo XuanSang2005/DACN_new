@@ -1,4 +1,4 @@
-import type { AnswerScope, Confidence, ReasonCode, ReviewAnswerValue } from '../../api/types';
+import type { AnswerScope, Confidence, DecisionRecord, ReasonCode, ReviewAnswerValue } from '../../api/types';
 
 // How stage 4.6 writes its ids on screen: style names, scores, and the words of the review card form.
 
@@ -34,6 +34,9 @@ export const flagLabel = (flag: string) => FLAG_LABEL[flag] ?? flag.toLowerCase(
 
 /** `data_integrity` → `data integrity`. */
 export const charName = (name: string) => name.replace(/_/g, ' ');
+
+/** The architect's decision, as the readiness strip and the history name it. */
+export const DECIDED: Record<DecisionRecord['decision'], string> = { HUMAN_APPROVED: 'Approved', HUMAN_REJECTED: 'Rejected', HUMAN_NO_STYLE: 'No style' };
 
 export const ANSWER_LABEL: Record<ReviewAnswerValue, string> = {
   fits_naturally: 'Fits naturally',

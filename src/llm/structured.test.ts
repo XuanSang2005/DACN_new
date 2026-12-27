@@ -119,6 +119,18 @@ describe('llm callStructured (fake fetch)', () => {
     ]);
   });
 
+  it('1a. reads its settings at every call, so a new key counts without a restart', async () => {
+    const env = { LLM_BASE_URL: 'https://example.test/v1', LLM_MODEL: 'm', LLM_MAX_CALLS: '9' };
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const fetchFn = fakeFetch(() => completion({ items: [] }));
+    for (const [sample, key] of ['old key', 'new key'].entries()) {
+      vi.stubEnv('LLM_API_KEY', key);
+      await call(fetchFn, { sample }, { config: undefined });
+    }
+    vi.unstubAllEnvs();
+    expect(fetchFn.mock.calls.map(([, init]) => (init!.headers as Record<string, string>).Authorization)).toEqual(['Bearer old key', 'Bearer new key']);
+  });
+
   it('1b. sends reasoning_effort only when configured', async () => {
     config.reasoningEffort = 'low';
     const fetchFn = fakeFetch(() => completion(GOOD));

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { readEnvFile } from '../core/env.js';
 
 // The provider also accepts "medium" (measured 13/11/2026 by eval/clarify-empty.ts, arm E2, on
 // step 1 of clinic: 0/10 empty answers against 1/10 for low, but about 14x the reasoning tokens
@@ -28,7 +28,7 @@ export interface LlmConfig {
   reasoningEffort: ReasoningEffort | null;
   /** Sent as max_completion_tokens. */
   maxOutputTokens: number;
-  /** HTTP calls allowed per process, retries included. */
+  /** HTTP calls allowed in one run phase (a process of its own), or in one action of stages 4.4, 4.5 and 4.8; retries included. */
   maxCalls: number;
 }
 
@@ -68,9 +68,9 @@ export function loadConfig(env: Env): LlmConfig {
   };
 }
 
-/** Loads `.env` from the working directory (variables already set win), then reads process.env. */
+/** The settings as `.env` and the environment have them now (core/env.ts): asked for at each call, so a new key works at once. */
 export function loadConfigFromProcess(): LlmConfig {
-  if (existsSync('.env')) process.loadEnvFile('.env');
+  readEnvFile();
   return loadConfig(process.env);
 }
 

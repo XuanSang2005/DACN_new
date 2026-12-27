@@ -94,11 +94,11 @@ flowchart LR
 | `4-mapping` | Maps every requirement and acceptance criterion to components | ✓ | 4.3.3 |
 | `5-interactions` | Dependencies between components and scenario walkthroughs | ✓ | 4.3.4 |
 | `6-characteristics` | Quality needs per operation; boundary proposals only when needs differ | ✓ | 4.3.5 |
-| `7-restructure` | Patch operations on the model; loops back to 5–6 at most twice | ✓ | 4.3.5 |
+| `7-restructure` | Patch operations on the model; a merge keeps every obligation ([ADR 0013](docs/adr/0013-merged-responsibilities-keep-every-obligation.md)); loops back to 5–6 at most twice | ✓ | 4.3.5 |
 | `8-render` | Model → PlantUML → SVG; checks the drawing against the model | – | 4.3.6 |
 | `9-review` | Accept / reject a revision with a comment, appended per revision | – | 4.3.6 |
 | `11-quantum` | Groups the accepted revision's components into quanta: reviewed rounds, five-axis solver, LLM partitions and quantum count, guard, confirmed selection ([ADR 0006](docs/adr/0006-quantum-stage-in-repo.md)) | ✓ | 4.5 |
-| `12-style` | From the 4.5 hand-off (quanta with weights w_q,c): top 3 system styles (L1), one style per quantum (L2) each, ranked bundles, review cards, decision ([ADR 0009](docs/adr/0009-style-weights-from-quantum-handoff.md)) | – | 4.6 |
+| `12-style` | From the 4.5 hand-off (quanta with weights w_q,c): top 3 system styles (L1), one style per quantum (L2) each, ranked bundles, review cards, decision ([ADR 0009](docs/adr/0009-style-weights-from-quantum-handoff.md)), which may be to go on without a style ([ADR 0014](docs/adr/0014-going-on-without-a-style.md)) | – | 4.6 |
 | `13-integration` | From the confirmed quanta: connectors with the saga cell, obligations, scenario checks, reflexion / mismatch / quality findings in ATAM vocabulary, resolutions and decision | – | 4.7 |
 | `14-deployment` | One call for sourced deployment facts; code derives environment, nodes, artifacts (UML manifest → deploy), paths from 4.7 connectors; three check tiers; nested-node PlantUML ([ADR 0007](docs/adr/0007-integration-and-deployment-stages.md)) | ✓ | 4.8 |
 
@@ -434,9 +434,10 @@ the directory it is given; the pipeline stores them after every step under the s
 | Model right, PlantUML wrong | `diagram.puml` | `steps/8-render/generate.ts` |
 | PlantUML right, SVG wrong | `diagram.svg` | `steps/8-render/render.ts` |
 | Steps in the wrong order or phase | `runs.summary` | `pipeline/run.ts`; the loop: `pipeline/refine.ts` |
-| Timeouts, retries, provider errors | `request.json`, `attempts.jsonl` | `llm/` |
+| Timeouts, retries, provider errors | `request.json`, `attempts.jsonl` | `llm/`; a setting of `.env` that is not picked up: `core/env.ts` |
 | Missing options, or the wrong question assumed | `1-clarify/output.json`, then `model.json` | `steps/1-clarify/`; which questions are assumed: `pipeline/answers.ts` |
 | Review blocked or recorded wrongly | `9-review/<time>/findings.json` | `steps/9-review/rules.ts` |
+| An open issue at the review has no text, or the wrong one | `openIssues` of `/api/cases/<case>/runs/<run>`, then `5-interactions/rev-<n>/output.json` | `pipeline/open-issues.ts` |
 | A style score differs from the report's engine | `out/style/<system>/output.json` (`l1[].contributions`) | data or parameter: `knowledge/style-selection/`; pooling: `steps/12-style/evidence.ts`; gate, L1, L2, bundle: `steps/12-style/rank.ts`; combination plans: `steps/12-style/combine.ts` |
 | Weights, review cards or the decision wrong | `out/style/<system>/output.json`, `findings.json` | `steps/12-style/step.ts`, by `STEP12-` rule ID |
 | Stage 4.5 proposal wrong (an edge, store or label missing, a wrong mode or ISO characteristic) | `11-quantum/rev-<n>/proposal.json`, then `round-<r>/review.json` | `pipeline/quantum-proposal.ts` (from the run's artefacts, the ISO/IEC 25010 table, applying a review) |

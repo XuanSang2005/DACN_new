@@ -6,7 +6,7 @@ import { buildDeployment, type DeploymentFact, type FactsResult } from '../steps
 import { MemoryRunStore } from '../store/memory-run-store.js';
 import { runOf, type RunHandle } from '../store/run-store.js';
 import {
-  computeDeployment, decideDeployment, DeploymentBadRequest, type DeploymentDeps, DeploymentLlmFailed, DeploymentRefused, deploymentStatus, deploymentSvg,
+  computeDeployment, decideDeployment, DeploymentBadRequest, type DeploymentDeps, DeploymentLlmFailed, DeploymentRefused, deploymentDiagram, deploymentStatus,
   editPlacement, reviewFact,
 } from './deployment-run.js';
 
@@ -95,7 +95,7 @@ describe('stage 4.8 on a run', () => {
     expect(status.stale).toBe(false);
     expect(await run.text('14-deployment/rev-0/deployment.puml')).toContain('<<environment.local>>');
     expect(await run.json('14-deployment/rev-0/input.json')).toMatchObject({ quanta: INTEGRATION.quanta });
-    expect(await deploymentSvg(run)).toBeNull();
+    expect(await deploymentDiagram(run, 'svg')).toBeNull();
   });
 
   it('a provider failure records nothing and says why', async () => {
@@ -180,5 +180,24 @@ describe('stage 4.8 on a run', () => {
     await checkPartition(run, { groups: other }, NOW);
     await confirmPartition(run, { groups: other, actor: 'reviewer', rationale: 'Regrouped.' }, NOW);
     expect((await deploymentStatus(run)).integration).toMatchObject({ stale: true });
+  });
+
+  it('does not let a model be decided, or an earlier approval count, while the 4.7 it rests on is STALE', async () => {
+    const run = await clinicRun();
+    await computeDeployment(run, fakeDeps(), NOW);
+    expect((await decideDeployment(run, { decision: 'HUMAN_APPROVED', comment: 'ok' }, NOW)).decisions).toMatchObject([{ id: 'D1', current: true }]);
+    const other = [['C1', 'C2'], ['C3']];
+    await checkPartition(run, { groups: other }, NOW);
+    await confirmPartition(run, { groups: other, actor: 'reviewer', rationale: 'Regrouped.' }, NOW);
+    const status = await deploymentStatus(run);
+    expect(status).toMatchObject({ stale: false, integration: { stale: true }, decisions: [{ id: 'D1', current: false }] });
+    await expect(decideDeployment(run, { decision: 'HUMAN_APPROVED', comment: 'again' }, NOW)).rejects.toThrow(/4\.7 is STALE/);
+  });
+
+  it('gives the diagram source of the last computation', async () => {
+    const run = await clinicRun();
+    expect(await deploymentDiagram(run, 'puml')).toBeNull();
+    await computeDeployment(run, fakeDeps(), NOW);
+    expect(await deploymentDiagram(run, 'puml')).toContain('@startuml');
   });
 });

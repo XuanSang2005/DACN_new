@@ -1,10 +1,11 @@
 import type { Characteristic, CharacteristicsOutput } from '../../api/types';
 import { Loading } from '../../layout/Page';
+import { NotWritten } from '../../layout/NotWritten';
 import { StepPage } from '../../layout/StepPage';
 import { label, plural } from '../../pipeline/format';
 import { HEAD, ROW } from '../../records/table';
 import { useComponentsAt, useFile } from '../../run/files';
-import { cx, Empty, Sheet, useMore } from '../../ui';
+import { cx, Sheet, useMore } from '../../ui';
 import { LoopNotRun, useLoopRevision, type LoopScreenProps } from '../../layout/loop-revision';
 
 const STEP = '6-characteristics';
@@ -17,7 +18,7 @@ export function CharacteristicsScreen({ rev: asked }: LoopScreenProps) {
   const comps = useComponentsAt(rev ?? 0);
   if (rev === undefined) return <LoopNotRun step={STEP} />;
   if (out === undefined) return <StepPage step={STEP} rev={rev} right={picker} title="Characteristics"><Loading /></StepPage>;
-  if (out === null) return <StepPage step={STEP} rev={rev} right={picker} title="Step 6 did not run on this revision"><Empty>No output.</Empty></StepPage>;
+  if (out === null) return <NotWritten step={STEP} rev={rev} right={picker} title="Step 6 did not run on this revision">No output.</NotWritten>;
 
   const names = new Map((comps ?? []).map((c) => [c.id, c.name]));
   const architectural = out.characteristics.filter((c) => c.architectural).length;

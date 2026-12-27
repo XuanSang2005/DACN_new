@@ -27,7 +27,8 @@ export interface Candidate {
 export function useCandidate(caseName: string | null): Candidate {
   const [source, setSource] = useState<Source | null>(caseName ? { kind: 'case', name: caseName } : null);
   const [raw, setRaw] = useState<unknown>(null);
-  const [check, setCheck] = useState<Check | null>(null);
+  /** Kept with the source it is about, so the verdict on one input is never read as the verdict on the next. */
+  const [checked, setChecked] = useState<{ source: Source; verdict: Check } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,7 +38,6 @@ export function useCandidate(caseName: string | null): Candidate {
   // The input of the chosen source, then step 0 on it.
   useEffect(() => {
     let live = true;
-    setCheck(null);
     setError(null);
     if (!source) {
       setRaw(null);
@@ -49,7 +49,7 @@ export function useCandidate(caseName: string | null): Candidate {
         if (!live) return;
         setRaw(value);
         const result = await api.checkInput(value);
-        if (live) setCheck(result);
+        if (live) setChecked({ source, verdict: result });
       })
       .catch((e: Error) => live && setError(e.message));
     return () => {
@@ -58,5 +58,7 @@ export function useCandidate(caseName: string | null): Candidate {
   }, [source]);
 
   const input = useMemo(() => asInput(raw), [raw]);
+  const check = checked !== null && checked.source === source ? checked.verdict : null;
+  const setCheck = (verdict: Check) => source && setChecked({ source, verdict });
   return { source, setSource, input, check, setCheck, error, setError };
 }

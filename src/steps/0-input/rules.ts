@@ -99,8 +99,11 @@ function schemaMessage(issue: z.core.$ZodIssue, raw: unknown): string {
       return `${label(path)} must be of type ${issue.expected}, got ${describe(actual)}.`;
     case 'too_small':
       return `${label(path)} must contain at least ${String(issue.minimum)} item(s).`;
-    case 'invalid_value':
-      return `${label(path)} must be one of ${issue.values.map((v) => JSON.stringify(v)).join(', ')}, got ${describe(actual)}.`;
+    case 'invalid_value': {
+      const allowed = `must be one of ${issue.values.map((v) => JSON.stringify(v)).join(', ')}`;
+      if (!isPresent(raw, path)) return `${label(path)} is required but missing; it ${allowed}.`;
+      return `${label(path)} ${allowed}, got ${describe(actual)}.`;
+    }
     case 'invalid_format':
       return `${label(path)} ${issue.message}, got ${describe(actual)}.`;
     default:

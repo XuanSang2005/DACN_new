@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Finding } from '../../contracts/finding.js';
 import { toProviderSchema } from '../../llm/schema.js';
-import type { StructuredCall, StructuredResult } from '../../llm/structured.js';
+import type { StructuredCall, StructuredDeps, StructuredResult } from '../../llm/structured.js';
 import type { Analysis, Preferences, QuantumContext, QuantumProblem, Ranking } from './contract.js';
 import { buildCountSchema, buildPartitionSchema, buildSurfacesSchema, DEFAULT_PREFERENCES, evidenceIds, quantumLabels, SLIDE_RULES, SurfaceBasis } from './contract.js';
 import { acceptability, candidateId, canonicalGroups, costDrivers, Fnv64, groupKey, hardConstraints, isFeasible, rankPrefix, scoreBounds, syncClusters, vectorOf } from './costs.js';
@@ -17,7 +17,7 @@ import { type Json, fixture, studioProfiles, toPrefs, toProblem, toSignals } fro
 import { buildCountMessages, buildPartitionMessages, buildSurfacesMessages, FOCI } from './prompt.js';
 import { RULES } from './rules.js';
 import { acceptableAnchors, analyze, bestByCount, closure, combine, conflictWitnesses, optimalOptions, partitionIssues, tiedWithLeader, topOptions } from './solver.js';
-import { proposeCounts, proposePartitions, proposeSurfaces } from './step.js';
+import { PARTITION_FOCI, proposeCounts, proposePartitions, proposeSurfaces } from './step.js';
 
 // Parity with Quantum Studio (knowledge/quantum/parity/*.json, produced by Studio's own code at
 // commit 30f8f19). Up to 8 components every field must match exactly, ids included. For the 10-component
@@ -397,15 +397,18 @@ type Answer = Record<string, unknown> | 'fail';
 /** Fake callStructured answering the calls in order; 'fail' is a timeout. */
 function fakeLlm(answers: Answer[]) {
   const calls: StructuredCall[] = [];
-  const callStructured = async (call: StructuredCall): Promise<StructuredResult> => {
+  /** The call budget each call was given, in order. */
+  const budgets: unknown[] = [];
+  const callStructured = async (call: StructuredCall, deps?: Partial<StructuredDeps>): Promise<StructuredResult> => {
     calls.push(call);
+    budgets.push(deps?.budget);
     const answer = answers[calls.length - 1] ?? { candidates: [] };
     if (answer === 'fail') {
       return { ok: false, findings: [{ ruleId: 'LLM-TIMEOUT', severity: 'blocking', path: '', message: 'Timed out.' }], usage: LLM_USAGE, latencyMs: 5, attempts: 2, cached: false };
     }
     return { ok: true, data: answer, findings: [], usage: LLM_USAGE, latencyMs: 5, attempts: 1, cached: false };
   };
-  return { calls, deps: { callStructured } };
+  return { calls, budgets, deps: { callStructured } };
 }
 
 let llmDir: string;
@@ -565,6 +568,18 @@ describe('prompts', () => {
     expect(user).toContain('- Acceptable baseline computed by code (one quantum per characteristic set): Q1 = Orders (A), Billing (B); Q2 = Reports (C), Audit (D)');
     expect(system).toContain('assign every SYNC cluster (S1, S2, …');
     expect(system).toContain('The application REJECTS a quantum that joins SYNC clusters with different characteristic sets');
+  });
+});
+
+describe('the call budget of an action', () => {
+  it('is its own, and its calls share it: a server that stays up never uses LLM_MAX_CALLS up', async () => {
+    const fake = fakeLlm([]);
+    for (let round = 0; round < 2; round++) await proposePartitions(llmContext(), { artefactDir: llmDir }, fake.deps);
+    await proposeCounts({ ...llmContext(), leaderCount: 1 }, { artefactDir: llmDir }, fake.deps);
+    const n = PARTITION_FOCI.length;
+    expect(fake.budgets).toHaveLength(2 * n + 1);
+    expect(fake.budgets[0]).toEqual({ used: 0 });
+    expect([0, n, 2 * n].map((first) => fake.budgets.lastIndexOf(fake.budgets[first]) - first + 1)).toEqual([n, n, 1]);
   });
 });
 

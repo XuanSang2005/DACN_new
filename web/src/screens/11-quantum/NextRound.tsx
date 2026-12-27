@@ -1,19 +1,22 @@
-import { useState } from 'react';
 import type { QuantumStatus } from '../../api/types';
 import { Button, cx, INPUT, Sheet } from '../../ui';
+import { useRun } from '../../run/context';
 import { ActionNote } from './ActionNote';
+import { useFeedbackDraft } from './review-drafts';
 import type { QuantumActions } from './useQuantum';
 
 const MAX_FEEDBACK = 1500;
 
 /** Feedback on the current round opens the next one, prefilled with this round's decisions (at most maxRounds). */
 export function NextRound({ status, q, onStarted }: { status: QuantumStatus; q: QuantumActions; onStarted: () => void }) {
-  const [feedback, setFeedback] = useState('');
+  const { caseName, run } = useRun();
+  const [feedback, setFeedback, forget] = useFeedbackDraft(`${caseName}/${run}`, `${status.revision}/${status.currentRound}`);
   const next = status.currentRound + 1;
   const full = status.currentRound >= status.maxRounds;
   const start = async () => {
     if (await q.nextRound(feedback.trim())) {
       setFeedback('');
+      forget();
       onStarted();
     }
   };

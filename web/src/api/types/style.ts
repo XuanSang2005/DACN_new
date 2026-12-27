@@ -74,11 +74,14 @@ export interface StyleRecommendation {
 
 export interface DecisionRecord {
   id: string;
-  decision: 'HUMAN_APPROVED' | 'HUMAN_REJECTED';
+  /** HUMAN_NO_STYLE: the architect went on without a style. */
+  decision: 'HUMAN_APPROVED' | 'HUMAN_REJECTED' | 'HUMAN_NO_STYLE';
   l1: Style | null;
   comment: string | null;
   recommendationHash: string;
   decidedAt: string;
+  /** Made on the result as it is now, and that result is not outdated: only then stage 4.7 takes an approval. */
+  current: boolean;
 }
 
 export interface StyleProfileInfo { groupsFrom: 'stage_4_5' | 'given'; groups: string[][]; notes: string[]; computedAt: string }
@@ -91,6 +94,8 @@ export interface StyleStatus {
   input: { quanta?: { id: string; label?: string }[] } | null;
   answers: ReviewAnswer[];
   recommendation: StyleRecommendation | null;
+  /** Why the result does not rest on the quanta stage 4.5 confirms now; null when it does, or when nothing is confirmed there yet. */
+  outdated: string | null;
   findings: Finding[];
   decisions: DecisionRecord[];
 }

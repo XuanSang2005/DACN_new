@@ -137,7 +137,7 @@ export function qualityChecks(
     const all = unstyled.length === quanta.length;
     drafts.push({
       ruleId: RULES.NO_APPROVED_STYLE, severity: 'warning', path: '/style', family: 'readiness', atamKind: 'risk', relatedIds: unstyled,
-      message: `${all ? 'No quantum has' : `${unstyled.join(', ')} ${unstyled.length === 1 ? 'has' : 'have'}`} a style from an approved 4.6 bundle${input.style.note ? ` (${input.style.note})` : ''}; style checks are skipped there and the proposal is provisional.`,
+      message: `${all ? 'No quantum has' : `${unstyled.join(', ')} ${unstyled.length === 1 ? 'has' : 'have'}`} a style from an approved 4.6 bundle${input.style.note ? ` (at this computation: ${input.style.note})` : ''}; style checks are skipped there and the proposal is provisional.`,
     });
   }
   return drafts;

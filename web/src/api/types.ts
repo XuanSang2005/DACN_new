@@ -4,7 +4,7 @@
 
 import type { Answer, Issue } from './records';
 import type { LlmReviewArtifact } from './types/review';
-import type { Finding, Job, Model, RunBrief, RunSummary, Review } from './types/run';
+import type { Finding, Job, Model, OpenIssue, RunBrief, RunSummary, Review } from './types/run';
 
 export * from './records';
 export * from './types/integration';
@@ -23,6 +23,8 @@ export interface RunDetail extends RunBrief {
   hasSvg: boolean;
   findings: { step: string; findings: Finding[] }[];
   package: { revision: number; rendered: boolean; stopped: string; openIssueIds: string[] } | null;
+  /** The package's open issues in words. */
+  openIssues: OpenIssue[];
   reviews: Review[];
   /** Advisory model output for the exact current revision; never a Human Review decision. */
   llmReview: LlmReviewArtifact | null;

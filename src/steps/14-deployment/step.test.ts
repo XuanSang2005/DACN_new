@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { StructuredResult } from '../../llm/structured.js';
+import type { StructuredDeps, StructuredResult } from '../../llm/structured.js';
 import { checkModel } from './check.js';
 import { buildFactsSchema, type DeploymentFact, type DeploymentInput, deployedElements, type PlacementEdit, type PlacementRequest } from './contract.js';
 import { derive, kindFromText } from './derive.js';
@@ -86,6 +86,17 @@ describe('the facts call', () => {
       findings: [{ ruleId: 'LLM-HTTP-ERROR', severity: 'blocking', path: '', message: 'HTTP 500' }] }) });
     expect(failed.facts).toEqual([]);
     expect(rules(failed.findings)).toEqual(['LLM-HTTP-ERROR']);
+  });
+
+  it('has a call budget of its own each time, so a server that stays up never uses LLM_MAX_CALLS up', async () => {
+    const budgets: unknown[] = [];
+    const callStructured = async (_call: unknown, deps?: Partial<StructuredDeps>): Promise<StructuredResult> => {
+      budgets.push(deps?.budget);
+      return { ok: true, data: { facts: [] }, findings: [], usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, reasoningTokens: null, cachedTokens: null }, latencyMs: 5, attempts: 1, cached: false };
+    };
+    for (let i = 0; i < 2; i++) await extractFacts(clinicInput(), { artefactDir: tmp() }, { callStructured });
+    expect(budgets).toEqual([{ used: 0 }, { used: 0 }]);
+    expect(budgets[0]).not.toBe(budgets[1]);
   });
 
   it('makes no call when the input has no NFR or constraint', async () => {

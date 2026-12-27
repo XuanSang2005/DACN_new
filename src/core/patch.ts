@@ -1,5 +1,6 @@
 import type { ComponentCandidate } from '../contracts/components.js';
 import type { InteractionRecord } from '../contracts/interactions.js';
+import type { Basis } from '../contracts/model.js';
 import type { PatchOp, PatchOutcome } from '../contracts/patch.js';
 
 // Applies patch operations to a component model, one after the other. Pure:
@@ -26,6 +27,12 @@ function next(ids: readonly string[], prefix: string): number {
 
 const applied = (subjectIds: string[], droppedRelationshipIds: string[] = []): PatchOutcome => ({ status: 'applied', subjectIds, droppedRelationshipIds });
 const rejected = (reason: Extract<PatchOutcome, { status: 'rejected' }>['reason']): PatchOutcome => ({ status: 'rejected', reason });
+
+/** What rests on an assumed answer in any part stays unknown; otherwise one side that a requirement states makes it explicit. */
+function mergedBasis(a: Basis, b: Basis): Basis {
+  if (a === 'unknown' || b === 'unknown') return 'unknown';
+  return a === 'explicit' || b === 'explicit' ? 'explicit' : 'inferred';
+}
 
 export function applyPatch(model: PatchModel, ops: readonly PatchOp[]): { model: PatchModel; outcomes: PatchOutcome[] } {
   const components: ComponentCandidate[] = model.components.map((c) => ({ ...c, responsibilities: [...c.responsibilities], operationIds: [...c.operationIds] }));
@@ -65,8 +72,12 @@ export function applyPatch(model: PatchModel, ops: readonly PatchOp[]): { model:
         const from = components.find((c) => c.responsibilities.some((r) => r.id === op.responsibilityId));
         const owner = components.find((c) => c.responsibilities.some((r) => r.id === op.into));
         if (!from || !owner) return rejected('unknown_responsibility');
-        // The one kept stays as it is: its sources are those of its own text. Mappings carry the trace (step 7 points them at it).
+        // Text and sources change together: the one kept cites the other's requirements because it now says what they ask for.
+        const gone = from.responsibilities.find((r) => r.id === op.responsibilityId)!;
         from.responsibilities = from.responsibilities.filter((r) => r.id !== op.responsibilityId);
+        owner.responsibilities = owner.responsibilities.map((r) => (r.id !== op.into ? r : {
+          ...r, text: op.text, sourceRequirementIds: [...new Set([...r.sourceRequirementIds, ...gone.sourceRequirementIds])], basis: mergedBasis(r.basis, gone.basis),
+        }));
         return applied([op.responsibilityId, op.into, from.id, ...(owner === from ? [] : [owner.id])]);
       }
       case 'add_responsibility': {

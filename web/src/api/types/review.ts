@@ -33,7 +33,7 @@ export interface LlmReviewIteration {
   latencyMs: number;
 }
 
-/** src/pipeline/llm-review.ts: an advisory loop of local model calls, checked by code. */
+/** src/pipeline/llm-review.ts: an advisory loop of LLM calls, checked by code. */
 export interface LlmReviewArtifact {
   schemaVersion: '1.0.0' | '1.1.0';
   status: 'PROPOSED' | 'UNAVAILABLE' | 'INVALID_OUTPUT';

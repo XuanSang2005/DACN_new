@@ -160,6 +160,7 @@ export async function decideDeployment(run: RunHandle, request: { decision?: unk
   const status = await deploymentStatus(run);
   if (!status.model || status.revision === null) throw new DeploymentRefused('Compute the deployment model first.');
   if (status.stale) throw new DeploymentRefused('The deployment model is STALE: its input changed. Compute it again before deciding.');
+  if (status.integration.stale) throw new DeploymentRefused('Stage 4.7 is STALE, and this model rests on it. Compute 4.7 again, then this stage, before deciding.');
   const blocking = status.findings.filter((f) => f.severity === 'blocking');
   if (decision === 'HUMAN_APPROVED' && blocking.length) throw new DeploymentRefused(`The model cannot be approved: ${blocking.map((f) => f.message).join(' ')}`);
   const outstanding = outstandingItems(status);
@@ -180,10 +181,8 @@ function outstandingItems(status: DeploymentStatus): string[] {
   return [
     ...[...warnings].map(([rule, n]) => `${n} × ${rule}`),
     ...(pending ? [`${pending} fact(s) not reviewed`] : []),
-    ...(status.integration.stale ? ['stage 4.7 is STALE'] : [
-      ...(!status.integration.approved ? ['stage 4.7 is not approved'] : []),
-      ...(status.integration.provisional ? ['stage 4.7 is provisional'] : []),
-    ]),
+    ...(!status.integration.approved ? ['stage 4.7 is not approved'] : []),
+    ...(status.integration.provisional ? ['stage 4.7 is provisional'] : []),
   ];
 }
 
@@ -240,10 +239,11 @@ export async function deploymentStatus(run: RunHandle): Promise<DeploymentStatus
     s ? run.json<ModelFile>(`${dir}/model.json`) : null, s ? run.json<Finding[]>(`${dir}/findings.json`) : null,
     s ? run.text(`${dir}/deployment.svg`) : null, run.json<{ decisions: DeploymentDecision[] }>(`${dir}/decisions.json`),
   ]);
+  const stale = s !== null && (current === null || digestOf(current) !== s.state.inputDigest);
   return {
     revision, accepted: true, reason, integration,
     computedAt: s?.state.computedAt ?? null,
-    stale: s !== null && (current === null || digestOf(current) !== s.state.inputDigest),
+    stale,
     facts: s ? reviewedFacts(s.facts, s.reviews) : [],
     callFindings: s?.state.callFindings ?? [],
     usage: s?.state.usage ?? null,
@@ -252,16 +252,16 @@ export async function deploymentStatus(run: RunHandle): Promise<DeploymentStatus
     findings: findings ?? [],
     hasSvg: Boolean(svg),
     placements: s?.edits ?? [],
-    decisions: (decisions?.decisions ?? []).map((d) => ({ ...d, current: model !== null && d.modelDigest === model.digest })),
+    decisions: (decisions?.decisions ?? []).map((d) => ({ ...d, current: model !== null && !stale && !integration.stale && d.modelDigest === model.digest })),
     laterQuestions: input?.laterQuestions ?? [],
     components: input?.components ?? [],
     trace: input ? await traceRows(run, revision, input) : {},
   };
 }
 
-/** The SVG of the current deployment model; null when there is none. */
-export async function deploymentSvg(run: RunHandle): Promise<string | null> {
+/** The drawing of the current deployment model, or its PlantUML source; null when there is none. */
+export async function deploymentDiagram(run: RunHandle, kind: 'svg' | 'puml'): Promise<string | null> {
   const revision = await currentRevision(run);
   if (revision === null) return null;
-  return (await run.text(`${dirOf(revision)}/deployment.svg`)) || null;
+  return (await run.text(`${dirOf(revision)}/deployment.${kind}`)) || null;
 }

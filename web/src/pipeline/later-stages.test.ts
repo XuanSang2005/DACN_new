@@ -7,7 +7,7 @@ import { built, detail } from './track.fixtures';
 
 const accepted = detail({ ...built, reviews: [{ id: 'REV-1', revision: 1, decision: 'accept', comment: null, reviewedAt: 'x', stopped: 'no_issues', openIssueIds: [] }] });
 
-type Decision = { decision: 'HUMAN_APPROVED' | 'HUMAN_REJECTED'; provisional?: boolean; current?: boolean };
+type Decision = { decision: 'HUMAN_APPROVED' | 'HUMAN_REJECTED' | 'HUMAN_NO_STYLE'; provisional?: boolean; current?: boolean };
 const decisions = (list: Decision[]) => list.map((d) => ({ provisional: false, current: true, ...d }));
 
 /** GET .../integration of revision 1: computed or not, STALE, with decisions. */
@@ -55,28 +55,36 @@ describe('stage 4.7 station', () => {
   });
 });
 
-/** GET .../style of revision 1: computed (at `computedAt`) or not, with decisions at given times. */
-const style = (over: { computedAt?: string; decisions?: { decision: 'HUMAN_APPROVED' | 'HUMAN_REJECTED'; at: string }[]; revision?: number } = {}): StyleStatus => ({
+/** GET .../style of revision 1: computed or not, on the confirmed quanta or not, with decisions. */
+const style = (over: { computed?: boolean; incompatible?: boolean; outdated?: string; byHand?: boolean; decisions?: Decision[]; revision?: number } = {}): StyleStatus => ({
   revision: over.revision ?? 1, accepted: true,
-  profile: over.computedAt ? { groupsFrom: 'stage_4_5', groups: [], notes: [], computedAt: over.computedAt } : null,
-  input: null, answers: [], findings: [],
-  recommendation: over.computedAt ? ({ state: 'RECOMMENDED' } as StyleStatus['recommendation']) : null,
-  decisions: (over.decisions ?? []).map((d, i) => ({ id: `D${i + 1}`, decision: d.decision, l1: null, comment: null, recommendationHash: 'h', decidedAt: d.at })),
+  profile: over.computed ? { groupsFrom: over.byHand ? 'given' : 'stage_4_5', groups: [], notes: [], computedAt: 't' } : null,
+  input: null, answers: [], findings: [], outdated: over.outdated ?? null,
+  recommendation: over.computed ? ({ state: over.incompatible ? 'INCOMPATIBLE' : 'RECOMMENDED' } as StyleStatus['recommendation']) : null,
+  decisions: decisions(over.decisions ?? []) as unknown as StyleStatus['decisions'],
 });
 
 describe('stage 4.6 station', () => {
   it('reads the recorded style status: not computed, computed, approved or rejected', () => {
     expect(line('stage-4.6', { style: style() })).toEqual(['available', 'not computed']);
-    expect(line('stage-4.6', { style: style({ computedAt: '2026-12-05T10:00:00Z' }) })).toEqual(['waiting', 'computed · decide']);
-    expect(line('stage-4.6', { style: style({ computedAt: '2026-12-05T10:00:00Z', decisions: [{ decision: 'HUMAN_APPROVED', at: '2026-12-05T11:00:00Z' }] }) }))
-      .toEqual(['done', 'approved']);
-    expect(line('stage-4.6', { style: style({ computedAt: '2026-12-05T10:00:00Z', decisions: [{ decision: 'HUMAN_REJECTED', at: '2026-12-05T11:00:00Z' }] }) }))
-      .toEqual(['failed', 'rejected']);
-    // Computed again after the decision: the decision was on an earlier result.
-    expect(line('stage-4.6', { style: style({ computedAt: '2026-12-05T12:00:00Z', decisions: [{ decision: 'HUMAN_APPROVED', at: '2026-12-05T11:00:00Z' }] }) }))
-      .toEqual(['waiting', 'computed · decide']);
+    expect(line('stage-4.6', { style: style({ computed: true }) })).toEqual(['waiting', 'computed · decide']);
+    expect(line('stage-4.6', { style: style({ computed: true, decisions: [{ decision: 'HUMAN_APPROVED' }] }) })).toEqual(['done', 'approved']);
+    expect(line('stage-4.6', { style: style({ computed: true, decisions: [{ decision: 'HUMAN_REJECTED' }] }) })).toEqual(['failed', 'rejected']);
+    // The recommendation changed after the decision.
+    expect(line('stage-4.6', { style: style({ computed: true, decisions: [{ decision: 'HUMAN_APPROVED', current: false }] }) })).toEqual(['waiting', 'computed · decide']);
     // A status of another revision does not count.
-    expect(line('stage-4.6', { style: style({ computedAt: 't', revision: 0 }) })).toEqual(['available', 'group quanta, compute']);
+    expect(line('stage-4.6', { style: style({ computed: true, revision: 0 }) })).toEqual(['available', 'group quanta, compute']);
+  });
+
+  it('is done when the architect goes on without a style, which is all a result without one leaves to decide', () => {
+    expect(line('stage-4.6', { style: style({ computed: true, incompatible: true }) })).toEqual(['waiting', 'no style · decide']);
+    expect(line('stage-4.6', { style: style({ computed: true, incompatible: true, decisions: [{ decision: 'HUMAN_NO_STYLE' }] }) })).toEqual(['done', 'no style']);
+  });
+
+  it('is not done once stage 4.5 confirms other quanta, or when the quanta were grouped by hand', () => {
+    const approved: Decision[] = [{ decision: 'HUMAN_APPROVED', current: false }];
+    expect(line('stage-4.6', { style: style({ computed: true, outdated: 'Stage 4.5 now confirms 2 quanta.', decisions: approved }) })).toEqual(['waiting', 'STALE · compute again']);
+    expect(line('stage-4.6', { style: style({ computed: true, byHand: true, outdated: 'Grouped by hand.', decisions: approved }) })).toEqual(['waiting', 'not on the 4.5 quanta']);
   });
 });
 

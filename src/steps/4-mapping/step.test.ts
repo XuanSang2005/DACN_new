@@ -528,7 +528,7 @@ describe('rules.ts', () => {
     expect(result.output.mappings[0]).toMatchObject({ primaryResponsibilityIds: ['C1.R1'], supportingResponsibilityIds: ['C1.R2'] });
   });
 
-  it('NO-RESPONSIBILITY: covered and partial, also after an unknown id; not for the other statuses', async () => {
+  it('NO-RESPONSIBILITY: covered by nobody becomes unknown, also after an unknown id; partial keeps its gap; not for the other statuses', async () => {
     const { result } = await run([
       maps(
         rec({ target: 'R1', primaryResponsibilityIds: [] }),
@@ -544,7 +544,9 @@ describe('rules.ts', () => {
       ['warning', '/mappings/1/primaryResponsibilityIds', 'M2'],
       ['warning', '/mappings/2/primaryResponsibilityIds', 'M3'],
     ]);
-    expect(result.output.mappings).toHaveLength(5);
+    // clinic run of 2026-12-26: 3 of 15 targets were called covered with no responsibility named, and counted as covered.
+    expect(result.output.mappings.map((m) => m.status)).toEqual(['unknown', 'partial', 'unknown', 'not_covered', 'system_wide']);
+    expect(result.output.coverage).toMatchObject({ covered: 0, unknown: 2 });
   });
 
   it('NO-GAP-TEXT: partial and not_covered without uncovered', async () => {

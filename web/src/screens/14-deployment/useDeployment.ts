@@ -8,6 +8,9 @@ import type { StageData } from '../../run/stage-status';
 // Opening the screen fetches it again (or joins the fetch the track already asked for); each action answers with
 // the new status, which replaces the held one. No polling (the facts call is in the request).
 
+/** A file of the diagram as a download link. */
+export interface DiagramFile { text: string; href: string; saveAs: string }
+
 export type DeploymentAction = 'compute' | 'placement' | 'fact' | 'decision';
 
 /** A refused or failed action: which one, the server's message, and its HTTP status (409: refused, 502: provider). */
@@ -42,6 +45,15 @@ export function useDeployment(data: StageData<DeploymentStatus>) {
     reviewFact: (body: FactReviewBody) => act('fact', () => api.reviewDeploymentFact(caseName, run, body)),
     decide: (decision: 'HUMAN_APPROVED' | 'HUMAN_REJECTED', comment: string) => act('decision', () => api.decideDeployment(caseName, run, { decision, comment })),
     svgUrl: (version: string) => api.deploymentSvgUrl(caseName, run, version),
+    /** The diagram, its source and its model, each saved under a name that says case and revision. */
+    files: (revision: number, version: string): DiagramFile[] => {
+      const name = `${caseName}-rev${revision}-deployment`;
+      return [
+        { text: 'SVG', href: api.deploymentSvgUrl(caseName, run, version), saveAs: `${name}.svg` },
+        { text: 'PlantUML', href: api.deploymentPumlUrl(caseName, run), saveAs: `${name}.puml` },
+        { text: 'model.json', href: api.deploymentModelUrl(caseName, run, revision), saveAs: `${name}.json` },
+      ];
+    },
   };
 }
 

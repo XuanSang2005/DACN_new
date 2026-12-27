@@ -37,7 +37,7 @@ interface Script {
 
 /** Fake steps 5-7 recording what each call received. */
 function fakeSteps(script: Script = {}) {
-  const seen: { step: string; artefactDir: string; relationships?: unknown; components: string[]; mapping: MappingOutput; settled?: unknown }[] = [];
+  const seen: { step: string; artefactDir: string; relationships?: unknown; components: string[]; mapping: MappingOutput; settled?: unknown; earlier?: unknown }[] = [];
   const steps: RefineSteps = {
     analyseInteractions: async (_i, _a, comps, map, options) => {
       seen.push({ step: '5', artefactDir: options.artefactDir, relationships: options.relationships, components: comps.components.map((c) => c.id), mapping: map, settled: options.settled });
@@ -51,7 +51,7 @@ function fakeSteps(script: Script = {}) {
     },
     collectIssues: (model) => script.issues?.[model.revision] ?? [],
     restructure: async (_i, _a, model, map, _int, _ch, options) => {
-      seen.push({ step: '7', artefactDir: options.artefactDir, components: model.components.map((c) => c.id), mapping: map, settled: options.settled });
+      seen.push({ step: '7', artefactDir: options.artefactDir, components: model.components.map((c) => c.id), mapping: map, settled: options.settled, earlier: options.earlier });
       const changed = script.changes?.[model.revision] ?? true;
       const ask = (script.askBa ?? []).includes(model.revision);
       const next: RestructuredModel = changed
@@ -61,7 +61,7 @@ function fakeSteps(script: Script = {}) {
       const changes = ask ? [{ id: 'CHG1', kind: 'ask_ba' as const, subjectIds: ['CN1'], reason: `Input không nói (rev ${model.revision}).`, issueIds: ['CN1'] }] : [];
       const questions = ask ? [{ issueId: 'CN1', issueText: 'concern', question: `Hỏi Solution Architect ở rev ${model.revision}?` }] : [];
       const open = changed || ask ? [] : ['CN1'];
-      return { ...base, ok: true, changed, output: { model: next, mapping: revisedMapping, issues: [ISSUE], changes, openIssueIds: open, questions } } as RestructureResult;
+      return { ...base, ok: true, changed, applied: changed ? [`added at rev ${model.revision}`] : [], output: { model: next, mapping: revisedMapping, issues: [ISSUE], changes, openIssueIds: open, questions } } as RestructureResult;
     },
   };
   return { steps, seen };
@@ -119,6 +119,11 @@ describe('refine', () => {
     const { result, seen } = await run({ issues: { 0: [ISSUE] }, changes: { 0: false }, askBa: [0] });
     expect(order(seen)).toEqual(['5@rev-0', '6@rev-0', '7@rev-0']);
     expect(result).toMatchObject({ stopped: 'settled', openIssueIds: [], questions: [{ issueId: 'CN1', question: 'Hỏi Solution Architect ở rev 0?' }] });
+  });
+
+  it('a later pass is told what every earlier pass changed, so it does not undo it', async () => {
+    const { seen } = await run({ issues: { 0: [ISSUE], 1: [ISSUE], 2: [ISSUE] } }, 3);
+    expect(seen.filter((s) => s.step === '7').map((s) => s.earlier)).toEqual([[], ['added at rev 0'], ['added at rev 0', 'added at rev 1']]);
   });
 
   it('a later pass receives what earlier passes settled, and questions accumulate', async () => {

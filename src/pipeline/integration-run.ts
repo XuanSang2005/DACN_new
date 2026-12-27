@@ -43,13 +43,21 @@ async function acceptedRevision(run: RunHandle): Promise<number> {
 
 type StyleInfo = IntegrationInputRaw['style'];
 const noStyle = (note: string): StyleInfo => ({ status: 'none', decisionId: null, l1: null, quanta: [], note });
+const NO_DECISION = 'stage 4.6 has no decision';
+
+/**
+ * What a result was computed from. Why there is no approved style changes nothing in it, so every reason counts as the
+ * first one: going on without a style, or rejecting one, after the computation leaves 4.7 and its decision current.
+ */
+const inputDigestOf = (input: IntegrationInputRaw): string => digestOf(input.style.status === 'none' ? { ...input, style: noStyle(NO_DECISION) } : input);
 
 /** The 4.6 bundle the architect approved, when it is the latest decision, on the current recommendation and on these quanta. */
 async function approvedStyle(run: RunHandle, revision: number, groups: string[][]): Promise<StyleInfo> {
   const dir = `12-style/rev-${revision}`;
   const decisions = list(await run.json(`${dir}/decisions.json`));
   const last = decisions.at(-1);
-  if (!last) return noStyle('stage 4.6 has no decision');
+  if (!last) return noStyle(NO_DECISION);
+  if (last.decision === 'HUMAN_NO_STYLE') return noStyle(`the architect went on without a style (4.6 decision ${last.id})`);
   if (last.decision !== 'HUMAN_APPROVED') return noStyle(`the latest 4.6 decision ${last.id} is a rejection`);
   const [recommendation, profile] = await Promise.all([run.json<StyleRecommendation>(`${dir}/output.json`), run.json(`${dir}/profile.json`)]);
   if (!recommendation || recommendationHash(recommendation) !== last.recommendationHash) return noStyle(`the 4.6 recommendation changed after decision ${last.id}`);
@@ -63,7 +71,15 @@ async function approvedStyle(run: RunHandle, revision: number, groups: string[][
     const members = profileGroups[Number(q.quantumId.slice(1)) - 1];
     return q.best && members ? [{ componentIds: members, style: q.best.style }] : [];
   });
-  return { status: 'approved', decisionId: String(last.id), l1: bundle.l1, quanta, note: '' };
+  return { status: 'approved', decisionId: approvedSince(decisions), l1: bundle.l1, quanta, note: '' };
+}
+
+/** The first of the approvals that repeat the latest one: approving the same bundle again changes nothing for 4.7. */
+function approvedSince(decisions: Record<string, any>[]): string {
+  const last = decisions.at(-1)!;
+  let i = decisions.length - 1;
+  while (i > 0 && (['decision', 'l1', 'recommendationHash'] as const).every((k) => decisions[i - 1]![k] === last[k])) i -= 1;
+  return String(decisions[i]!.id);
 }
 
 /** The step's input, from the run. Throws IntegrationRefused when there is no CURRENT confirmed 4.5 selection. */
@@ -170,7 +186,7 @@ export async function integrationStatus(run: RunHandle): Promise<IntegrationStat
     if (!(error instanceof IntegrationRefused)) throw error;
     reason = error.message;
   }
-  const digest = now ? digestOf(now) : null;
+  const digest = now ? inputDigestOf(now) : null;
   const stale = !!output && output.inputDigest !== digest;
   const staleFinding: IntegrationFinding | null = stale ? {
     id: 'F0', ruleId: RULES.STALE_QUANTA, severity: 'blocking', path: '', family: 'readiness', atamKind: 'risk', bridge: null, relatedIds: [],
@@ -197,7 +213,7 @@ export async function computeIntegration(run: RunHandle, now = new Date(), optio
   const result = integrate(input, options.k ?? loadIntegrationKnowledge());
   if (!result.output) throw new IntegrationRefused(`The integration input does not parse: ${result.findings[0]?.message ?? ''}`);
   const dir = dirOf(revision);
-  const output: StoredOutput = { ...result.output, inputDigest: digestOf(input), computedAt: now.toISOString() };
+  const output: StoredOutput = { ...result.output, inputDigest: inputDigestOf(input), computedAt: now.toISOString() };
   const names = new Map((input.components ?? []).map((c) => [c.id, c.name ?? c.id]));
   const title = String(object(await run.json('0-input/output.json')).title ?? run.caseName);
   const puml = systemPuml(result.output, names, title, graphvizAvailable() ? 'dot' : 'smetana');

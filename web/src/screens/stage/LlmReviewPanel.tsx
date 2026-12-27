@@ -43,7 +43,7 @@ export function LlmReviewPanel() {
   }
 
   return (
-    <Sheet strip={['LLM review', review?.model ?? 'local model']}>
+    <Sheet strip={['LLM review', review?.model ?? 'not run']}>
       <div className="grid gap-3 px-3.5 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="accent" disabled={!canRun} onClick={runReview}>
@@ -54,7 +54,7 @@ export function LlmReviewPanel() {
               {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
-          {busy && <span className="text-meta text-muted">Each round is one call to the local model (about 15–60 s).</span>}
+          {busy && <span className="text-meta text-muted">Each round is one LLM call (about 15–60 s).</span>}
         </div>
         {error && <p role="alert" className="m-0 border border-wait px-2.5 py-2 text-meta text-wait">Review not run: {error}</p>}
         {review && <Result review={review} />}
@@ -66,7 +66,7 @@ export function LlmReviewPanel() {
 function Result({ review }: { review: LlmReviewArtifact }) {
   if (review.status !== 'PROPOSED') {
     return <div role="status" className="grid gap-1 border border-wait px-2.5 py-2 text-meta text-wait">
-      <b>The local model gave no usable answer.</b>
+      <b>The LLM gave no usable answer.</b>
       {review.providerFindings.slice(0, 3).map((f, i) => <span key={i}>{f.ruleId}: {f.message}</span>)}
     </div>;
   }
@@ -95,7 +95,7 @@ function Result({ review }: { review: LlmReviewArtifact }) {
           {review.prechecks?.map((c, i) => <span key={i} className="text-ink-2"><span className="font-mono text-tag">{c.code}</span> {c.message}</span>)}
         </div>
       </details>
-      <span className="font-mono text-tag text-muted">Advisory · human decision not recorded · entailment not measured</span>
+      <span className="font-mono text-tag text-muted">Advisory: it decides nothing · entailment not measured</span>
     </div>
   );
 }

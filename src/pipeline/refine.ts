@@ -102,6 +102,8 @@ export async function refine(
   let currentMapping = mapping;
   // Decisions that carry over: a later pass sees what earlier passes declined or asked the Solution Architect about.
   const settled: SettledIssue[] = [];
+  // What earlier passes changed, in plain words: a later pass must not undo it.
+  const earlier: string[] = [];
   const questions: BaQuestion[] = [];
   for (let pass = 0; ; pass++) {
     const r5 = await s.analyseInteractions(input, analysis, { components: current }, currentMapping, {
@@ -123,7 +125,7 @@ export async function refine(
     if (issues.length === 0) return done('no_issues', []);
     if (pass >= maxPasses) return done('limit', issues.map((i) => i.id));
 
-    const r7 = await s.restructure(input, analysis, model, currentMapping, r5.output, r6.output, { ...common, settled: [...settled], artefactDir: dir('7-restructure', revision) });
+    const r7 = await s.restructure(input, analysis, model, currentMapping, r5.output, r6.output, { ...common, settled: [...settled], earlier: [...earlier], artefactDir: dir('7-restructure', revision) });
     await record({ step: '7-restructure', revision, result: r7 });
     if (!r7.ok) return done('blocked', issues.map((i) => i.id));
     for (const c of r7.output.changes) {
@@ -132,6 +134,7 @@ export async function refine(
       const question = r7.output.questions.find((q) => q.issueId === c.subjectIds[0])?.question ?? null;
       if (issue) settled.push({ issueId: issue.id, source: issue.source, issueText: issue.text, decision: c.kind, reason: c.reason, question });
     }
+    earlier.push(...r7.applied);
     // A later pass asks a settled question again on purpose; the Solution Architect sees it once.
     const key = (q: BaQuestion) => q.question.trim().toLowerCase().replace(/\s+/g, ' ');
     for (const q of r7.output.questions) if (!questions.some((earlier) => key(earlier) === key(q))) questions.push(q);

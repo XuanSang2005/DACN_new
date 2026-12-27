@@ -123,7 +123,7 @@ export async function runCase(options: RunCaseOptions, run: RunHandle, scratch: 
     ...common,
     onRun: (stepRun) => progress.add({ step: `${stepRun.step}@rev${stepRun.revision}`, ok: stepRun.result.ok, summary: loopSummary(stepRun), findings: stepRun.result.findings, llm: stepRun.result }),
   });
-  progress.loop = { stopped: loop.stopped, revision: loop.model.revision, openIssueIds: loop.openIssueIds };
+  await progress.endLoop({ stopped: loop.stopped, revision: loop.model.revision, openIssueIds: loop.openIssueIds });
   console.log(`  loop stopped: ${loop.stopped} at revision ${loop.model.revision}; open issues: ${loop.openIssueIds.join(', ') || '-'}`);
   for (const q of loop.questions) console.log(`  question for the Solution Architect (${q.issueId}): ${q.question}`);
 

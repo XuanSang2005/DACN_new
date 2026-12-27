@@ -348,7 +348,7 @@ export async function runLlmReview({
   let attempts = 0;
   let latencyMs = 0;
   const providerFindings: StructuredResult['findings'] = [];
-  // Each loop has its own call budget, so reviews never use up the server process's LLM_MAX_CALLS.
+  // Each loop has its own call budget: LLM_MAX_CALLS limits one review, not the server's life.
   const budget = { used: 0 };
 
   for (let index = 1; index <= maxIterations; index += 1) {

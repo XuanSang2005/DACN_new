@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MemoryRunStore } from '../store/memory-run-store.js';
 import { runOf, type RunHandle } from '../store/run-store.js';
+import { checkPartition, confirmPartition, recordRound, startNextRound } from './quantum-run.js';
 import { answerStyleCards, computeStyle, decideStyle, StyleProfileRefused, styleStatus } from './style-run.js';
 
 const gold = (name: string) => JSON.parse(readFileSync(new URL(`../../cases/clinic/gold/${name}.json`, import.meta.url), 'utf8'));
@@ -23,6 +24,66 @@ async function clinicRun(accepted = true): Promise<RunHandle> {
   if (accepted) await run.writeJson('9-review/reviews.json', { reviews: [{ id: 'V1', revision: 0, decision: 'accept', comment: 'ok', reviewedAt: 'x', stopped: 'no_issues', openIssueIds: [] }] });
   return run;
 }
+
+const WHO = { actor: 'reviewer', rationale: 'Checked.' };
+async function confirmQuanta(run: RunHandle, groups: string[][]) {
+  await checkPartition(run, { groups }, NOW);
+  await confirmPartition(run, { groups, ...WHO }, NOW);
+}
+/** Approves the first bundle of the current recommendation. */
+async function approveFirst(run: RunHandle) {
+  const l1 = (await styleStatus(run)).recommendation!.bundles[0]!.l1;
+  return (await decideStyle(run, { decision: 'HUMAN_APPROVED', l1, comment: 'ok' }, NOW)).status;
+}
+
+describe('whether a 4.6 decision still counts', () => {
+  it('counts while the result and the confirmed quanta stand, and not once stage 4.5 confirms others', async () => {
+    const run = await clinicRun();
+    await recordRound(run, WHO, NOW);
+    await confirmQuanta(run, GROUPS);
+    await computeStyle(run, undefined, NOW);
+    expect(await approveFirst(run)).toMatchObject({ outdated: null, decisions: [{ id: 'D1', current: true }] });
+
+    await confirmQuanta(run, [['C1', 'C2', 'C3']]);
+    const changed = await styleStatus(run);
+    expect(changed.outdated).toBe('Stage 4.5 now confirms 1 quantum; this result was computed for 2.');
+    expect(changed.decisions).toMatchObject([{ id: 'D1', current: false }]);
+    await expect(approveFirst(run)).rejects.toThrow(/this result was computed for 2\. Compute it again/);
+
+    await computeStyle(run, undefined, NOW);
+    expect(await styleStatus(run)).toMatchObject({ outdated: null, decisions: [{ id: 'D1', current: false }] });
+  });
+
+  it('does not count while a later 4.5 round is not confirmed', async () => {
+    const run = await clinicRun();
+    await recordRound(run, WHO, NOW);
+    await confirmQuanta(run, GROUPS);
+    await computeStyle(run, undefined, NOW);
+    await approveFirst(run);
+    await startNextRound(run, 'REL3 is asynchronous.', NOW);
+    await recordRound(run, { ...WHO, modes: { REL3: 'ASYNC' } }, NOW);
+    expect(await styleStatus(run)).toMatchObject({ outdated: expect.stringMatching(/STALE/), decisions: [{ current: false }] });
+  });
+
+  it('does not count once an answer on a card changed the recommendation', async () => {
+    const run = await clinicRun();
+    const first = await computeStyle(run, GROUPS, NOW);
+    expect((await approveFirst(run)).decisions).toMatchObject([{ current: true }]);
+    const card = first.recommendation!.cards[0]!;
+    const answer = { l1: card.l1, quantumId: card.quantumId, l2: card.proposed, answer: 'should_not', reasons: [{ code: 'RC1', text: '' }], confidence: 'very_sure', scope: 'project', explanation: 'no' };
+    const answered = await answerStyleCards(run, [answer]);
+    expect(answered).toMatchObject({ outdated: null, decisions: [{ current: false }] });
+  });
+
+  it('says that quanta grouped by hand are not the ones 4.7 takes', async () => {
+    const run = await clinicRun();
+    await computeStyle(run, GROUPS, NOW);
+    expect((await styleStatus(run)).outdated).toBeNull(); // nothing is confirmed in 4.5 to compare with
+    await recordRound(run, WHO, NOW);
+    await confirmQuanta(run, GROUPS);
+    expect((await styleStatus(run)).outdated).toMatch(/grouped by hand/);
+  });
+});
 
 describe('stage 4.6 on a run', () => {
   it('works only on an accepted revision', async () => {

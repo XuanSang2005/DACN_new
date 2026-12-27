@@ -1,7 +1,6 @@
-import type { OpenQuestion } from '../../api/types';
-import { useFade } from '../../ui';
-import { useRun } from '../../run/context';
-import { cx, Sheet } from '../../ui';
+import type { OpenQuestion } from '../api/types';
+import { useRun } from '../run/context';
+import { cx, Sheet, useFade } from '../ui';
 
 // The Solution Architect questions that are still unanswered and so may change the model. A question the pipeline
 // went on with by assuming its recommended option shows that assumption. Focusing a component in
@@ -13,13 +12,15 @@ interface OpenQuestionsProps {
   /** The component focused in the diagram, if any. */
   focus: string | null;
   onFocus: (id: string | null) => void;
+  /** Sizes the sheet in its column. */
+  className?: string;
 }
 
 /** Fades the last lines out while more of the list is below, so a cut line reads as "scroll for more". */
 const FADE = '[mask-image:linear-gradient(to_bottom,black_calc(100%-40px),transparent)]';
 const LINK = 'border-0 bg-transparent p-0 font-semibold underline underline-offset-2';
 
-export function OpenQuestions({ names, focus, onFocus }: OpenQuestionsProps) {
+export function OpenQuestions({ names, focus, onFocus, className }: OpenQuestionsProps) {
   const { detail, go } = useRun();
   // Runs made before run-case wrote openQuestions have none to show; that is not the same as zero.
   const recorded = detail.model?.openQuestions !== undefined;
@@ -32,7 +33,7 @@ export function OpenQuestions({ names, focus, onFocus }: OpenQuestionsProps) {
     : 'No questions touch this component.';
 
   return (
-    <Sheet className="flex min-h-0 flex-col xl:flex-shrink">
+    <Sheet className={cx('flex flex-col', className ?? 'min-h-0 xl:flex-shrink')}>
       <div className="flex flex-none flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1 border-b border-line px-3.5 pb-2 pt-2.5">
         <h2 className="m-0 text-lead font-semibold">
           {recorded ? <><span className={open.length ? 'text-wait' : ''}>{open.length}</span> open question{open.length === 1 ? '' : 's'} for the Solution Architect</> : 'Open questions for the Solution Architect'}

@@ -29,7 +29,7 @@ export function InputCheck({ chosen, check }: InputCheckProps) {
         ) : (
           <>
             <p className={cx('m-0 px-3.5 py-2 font-semibold', check.ok ? 'text-ink' : 'text-bad')}>
-              {check.ok ? 'Can run, but some findings need a look.' : 'Cannot run: blocking finding.'}
+              {check.ok ? 'Can run, but some findings need a look.' : 'Cannot run until the blocking findings are fixed.'}
             </p>
             <FindingList findings={check.findings} />
           </>
