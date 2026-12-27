@@ -94,3 +94,6 @@ export function screenFor(hash: string, signedIn: boolean): Screen {
 export const replaceHash = (hash: string) => {
   window.location.replace(`#${hash}`);
 };
+
+/** From an address that only leads on (a case, a stage) to the screen it opens: the browser's Back skips it. */
+export const redirect = (route: Route) => replaceHash(toHash(route));

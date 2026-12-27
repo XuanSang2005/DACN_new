@@ -1,6 +1,7 @@
-import { useState } from 'react';
 import type { StyleRecommendation } from '../../api/types';
 import { plural } from '../../pipeline/format';
+import { useRun } from '../../run/context';
+import { useSavedDraft } from '../../run/saved-draft';
 import { Button, cx, FindingList, Sheet, Spinner } from '../../ui';
 import { AnswerForm } from './AnswerForm';
 import { cardKey, emptyDraft, missing, prefill, sortCards, toAnswers, touched, type AnswerDraft } from './answers';
@@ -10,6 +11,8 @@ import type { useStyle } from './useStyle';
 
 interface Props {
   rec: StyleRecommendation;
+  /** What the result was computed from (revision and time): the unsent answers belong to it. */
+  computed: string;
   saved: unknown[];
   groups: string[][];
   names: Map<string, string>;
@@ -20,9 +23,10 @@ interface Props {
 const isReviewFinding = (ruleId: string) => ruleId.startsWith('STEP12-REVIEW-') || ruleId === 'STEP12-SCHEMA' || ruleId === 'STEP12-REQUIRED-CARDS-OPEN';
 
 /** L2-V: the review cards, required ones first, each with its answer form; one save sends the whole list. */
-export function ReviewCards({ rec, saved, groups, names, style }: Props) {
+export function ReviewCards({ rec, computed, saved, groups, names, style }: Props) {
   const cards = sortCards(rec.cards);
-  const [drafts, setDrafts] = useState<Record<string, AnswerDraft>>(() => prefill(rec.cards, saved));
+  const { caseName, run } = useRun();
+  const [drafts, setDrafts, forget] = useSavedDraft<Record<string, AnswerDraft>>(`${caseName}/${run}/style-cards`, computed, () => prefill(rec.cards, saved));
   const draftOf = (key: string, card: (typeof cards)[number]) => drafts[key] ?? emptyDraft(card);
   const unfinished = cards.filter((c) => { const d = draftOf(cardKey(c), c); return touched(d) && missing(d).length > 0; });
   const open = cards.filter((c) => c.required && !c.answered).length;
@@ -64,7 +68,7 @@ export function ReviewCards({ rec, saved, groups, names, style }: Props) {
         {findings.length > 0 && <FindingList findings={findings} />}
         {error && <p role="alert" className="m-0 text-meta text-bad">{error.message}</p>}
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="accent" disabled={busy || unfinished.length > 0} onClick={() => void style.saveAnswers(toAnswers(rec.cards, drafts))}>
+          <Button variant="accent" disabled={busy || unfinished.length > 0} onClick={() => void style.saveAnswers(toAnswers(rec.cards, drafts)).then((ok) => ok && forget())}>
             {style.busy === 'answers' ? <><Spinner /> Saving…</> : 'Save answers'}
           </Button>
           <span className="text-meta text-ink-2">

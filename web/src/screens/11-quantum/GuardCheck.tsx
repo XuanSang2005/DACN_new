@@ -1,16 +1,18 @@
 import type { GuardResult } from '../../api/types';
 import { cx } from '../../ui';
 import { axisRows } from './axes';
+import { guardVerdict } from './selection';
 
-const TONE = { PASSED: 'border-accent', PASSED_WITH_WARNINGS: 'border-wait', BLOCKED: 'border-bad' } as const;
-const TEXT = { PASSED: 'Check passed', PASSED_WITH_WARNINGS: 'Check passed with warnings', BLOCKED: 'Check failed' } as const;
+const BORDER = { ok: 'border-accent', warn: 'border-wait', bad: 'border-bad' } as const;
+const TEXT = { ok: 'text-ink', warn: 'text-wait', bad: 'text-bad' } as const;
 
 /** One guard result: blocking rules, warnings, the score and what changed against the base option. */
 export function GuardCheck({ guard, title }: { guard: GuardResult; title?: string }) {
+  const verdict = guardVerdict(guard);
   return (
-    <div role="status" className={cx('grid gap-1 border-l-[3px] pl-2.5 text-meta', TONE[guard.status])}>
-      <b className={guard.status === 'BLOCKED' ? 'text-bad' : guard.status === 'PASSED_WITH_WARNINGS' ? 'text-wait' : 'text-ink'}>
-        {title ? `${title}: ` : ''}{TEXT[guard.status]} · k={guard.k}{guard.score !== undefined ? ` · score ${guard.score}` : ''}
+    <div role="status" className={cx('grid gap-1 border-l-[3px] pl-2.5 text-meta', BORDER[verdict.tone])}>
+      <b className={TEXT[verdict.tone]}>
+        {title ? `${title}: ` : ''}{verdict.text} · k={guard.k}{guard.score !== undefined ? ` · score ${guard.score}` : ''}
         {guard.baseOption ? ` · from option ${guard.baseOption}${guard.modified ? ' (edited)' : ''}` : ''}
       </b>
       {guard.blocking.map((m) => <span key={m} className="text-bad">✕ {m}</span>)}

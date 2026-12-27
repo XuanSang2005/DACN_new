@@ -11,7 +11,7 @@ interface Props {
   onChange: (id: string, mode: EdgeMode) => void;
 }
 
-const COST = 'SYNC costs when a boundary cuts it, ASYNC costs when kept inside one quantum, UNKNOWN costs nothing (the quantum-count check treats it as SYNC).';
+const COST = 'A SYNC call cut by a boundary costs points and breaks a quantum rule. An UNKNOWN call that is cut costs as much as a SYNC one, so set every mode you know. An ASYNC call costs a little when it is kept inside one quantum.';
 
 /** Step 3: the mode of every dependency between internal components, prefilled from DACN. */
 export function EdgeModes({ edges, modes, changed, names, readOnly, onChange }: Props) {

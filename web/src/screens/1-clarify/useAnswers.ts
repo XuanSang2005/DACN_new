@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import type { Issue } from '../../api/types';
 import { useRun } from '../../run/context';
+import { answerOf } from './answer-of';
 
 // The Solution Architect's answers to step 1: what was asked, what has been chosen, typed or already sent, whether
 // the run still takes answers, and sending them (which starts steps 2-9). An answer is always
@@ -15,7 +16,7 @@ export interface Answers {
   recorded: Issue[];
   /** True while the run takes answers: after step 1, or after a build that failed. */
   editable: boolean;
-  /** The answer of an issue: the draft, else what was sent, else ''. */
+  /** The answer of an issue (answer-of.ts); '' when it has none. */
   valueOf: (issue: Issue) => string;
   isAnswered: (issue: Issue) => boolean;
   /**
@@ -42,11 +43,7 @@ export function useAnswers(): Answers {
   const recorded = detail.issues.filter((i) => i.question === null);
   const stoppedInBuild = detail.phase === 'build' && (detail.state === 'failed' || detail.state === 'interrupted');
   const editable = detail.state === 'awaiting_answers' || stoppedInBuild;
-  // Sent answers by issue id; older answers carry no id and are matched by question text.
-  const sentById = new Map((detail.answers ?? []).flatMap((a) => (a.issueId ? [[a.issueId, a.answer] as const] : [])));
-  const sentByText = new Map((detail.answers ?? []).flatMap((a) => (a.issueId ? [] : [[a.question, a.answer] as const])));
-  const sent = (issue: Issue) => sentById.get(issue.id) ?? sentByText.get(issue.question ?? '');
-  const valueOf = (issue: Issue) => drafts.answers[issue.id] ?? sent(issue) ?? '';
+  const valueOf = (issue: Issue) => answerOf(issue, { editable, drafts: drafts.answers, sent: detail.answers ?? [], carried: drafts.carried?.answers ?? [] });
   /** The open questions of the built model: which unanswered questions went on with an assumption. */
   const decided = detail.model?.openQuestions;
 
@@ -56,6 +53,7 @@ export function useAnswers(): Answers {
       await api.answer(caseName, run, asked.map((i) => ({ issueId: i.id, answer: valueOf(i) })));
       setError(null);
       await reload();
+      setDrafts((d) => ({ answers: {}, comment: d.comment })); // sent: from here on the run's own answers count
       go('overview'); // follow the build phase instead of staying on the questions
     } catch (e) {
       setError((e as Error).message);

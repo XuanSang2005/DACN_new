@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { Scroll } from '../../layout/Page';
 import { currentRefinementStep, refinementProgress, refinementState } from '../../pipeline/refinement';
@@ -6,6 +6,8 @@ import { REFINEMENT_SUBSTEPS, type RefinementSubstepKey } from '../../pipeline/s
 import { useRun } from '../../run/context';
 import { Button, cx, Empty, PageHead, Sheet, Spinner } from '../../ui';
 import { Canvas } from '../../records/diagram/Canvas';
+import { questionCounts } from '../../records/questions';
+import { OpenQuestions } from '../../layout/OpenQuestions';
 import { ReviewCard } from '../../layout/ReviewCard';
 import { StageNav } from '../../layout/StageNav';
 import { SubstepGroup, SubstepTab } from '../../layout/Substeps';
@@ -15,16 +17,20 @@ import { LlmReviewPanel } from './LlmReviewPanel';
 // The next step's controls appear when the one before has a record; nothing else is on screen.
 
 export function RefinementStageScreen({ step }: { step?: RefinementSubstepKey }) {
-  const { detail, caseName, run, go } = useRun();
+  const { detail, caseName, run, go, redirect } = useRun();
   const model = detail.model;
+  /** The component picked in the diagram: its questions only. */
+  const [focus, setFocus] = useState<string | null>(null);
+  const counts = useMemo(() => questionCounts(model?.openQuestions), [model]);
+  const names = useMemo(() => new Map((model?.components ?? []).map((c) => [c.id, c.name])), [model]);
   const progress = refinementProgress(detail);
   const current = step ?? currentRefinementStep(progress);
   const index = REFINEMENT_SUBSTEPS.findIndex((item) => item.key === current);
   const meta = REFINEMENT_SUBSTEPS[index]!;
   // The bare stage address opens the step the run is on, then stays there while the user reads it.
   useEffect(() => {
-    if (!step && model) go(REFINEMENT_SUBSTEPS[index]!.view);
-  }, [step, model, index, go]);
+    if (!step && model) redirect(REFINEMENT_SUBSTEPS[index]!.view);
+  }, [step, model, index, redirect]);
 
   if (!model) {
     return <Scroll><Empty>{detail.state === 'running' ? <><Spinner /> Waiting for the component model…</> : 'Run the pipeline through the component diagram (stage 4.3) first.'}</Empty></Scroll>;
@@ -51,8 +57,8 @@ export function RefinementStageScreen({ step }: { step?: RefinementSubstepKey })
         right={<StageNav back={{ label: '4.3 Diagram', view: 'result' }}
           forward={progress.decision === 'accept' ? { label: '4.5 Quantum', view: 'stage-4.5' } : null} />}
         lead={current === 'llm'
-          ? 'The local model reads the requirements and the model; code checks every answer and sends the problems back for another round. Advisory only.'
-          : 'Look at the diagram and the model’s findings, then decide. Only an accepted revision goes on to stage 4.5 (quantum identification).'} />
+          ? 'The LLM reads the requirements and the model; code checks every answer and sends the problems back for another round. Advisory only.'
+          : 'Look at the diagram and at what is still open, then decide. Only an accepted revision goes on to stage 4.5 (quantum identification).'} />
       {steps}
 
       {current === 'llm' && (
@@ -71,18 +77,19 @@ export function RefinementStageScreen({ step }: { step?: RefinementSubstepKey })
         <div className="grid gap-4 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex h-[min(640px,68vh)] min-w-0 flex-col lg:h-auto lg:min-h-[360px]">
             {detail.hasSvg
-              ? <Canvas src={api.svgUrl(caseName, run, `${model.revision}-${detail.summary?.rows.length ?? 0}`)} components={model.components} relationships={model.relationships} counts={new Map()} focus={null} onFocus={() => undefined} />
+              ? <Canvas src={api.svgUrl(caseName, run, `${model.revision}-${detail.summary?.rows.length ?? 0}`)} components={model.components} relationships={model.relationships} counts={counts} focus={focus} onFocus={setFocus} />
               : <Empty>The current model has no rendered diagram.</Empty>}
           </div>
-          <aside className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto">
+          {/* The decision comes first, so it is in view on a small window; what it leaves open stands under it. */}
+          <aside className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto [&>*]:flex-none">
+            <ReviewCard issuesOpen />
             <Sheet strip={['LLM review', progress.llm ? 'advisory' : 'not run']}>
               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-meta">
                 <span>{progress.llm ? refinementState('llm', progress).sub : 'No LLM review for this revision.'}</span>
                 <Button size="sm" variant="quiet" onClick={() => go('stage-4.4-llm')}>{progress.llm ? 'See findings' : 'Run it'}</Button>
               </div>
             </Sheet>
-            <ReviewCard />
-            {progress.decision === 'reject' && <p className="m-0 text-meta text-bad">Rejected: start a new run or change the step 1 answers, then review the new revision.</p>}
+            <OpenQuestions names={names} focus={focus} onFocus={setFocus} className="" />
           </aside>
         </div>
       )}

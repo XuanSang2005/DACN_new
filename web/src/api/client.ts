@@ -79,7 +79,7 @@ export const api = {
   review: (caseName: string, run: string, body: { revision: number; decision: 'accept' | 'reject'; comment: string }) =>
     request<{ ok: boolean; findings: Finding[] }>(`${runBase(caseName, run)}/reviews`, { body, refusalAsData: true }),
   /**
-   * The guarded review loop on the local model; maxIterations 1-4 (default 3). Throws an ApiError when the
+   * The guarded review loop of LLM calls; maxIterations 1-4 (default 3). Throws an ApiError when the
    * input guard blocks it (422), when the model gave no usable review (502, the attempt is stored) or is unavailable.
    */
   llmReview: (caseName: string, run: string, body: { revision: number; maxIterations?: number }) =>
@@ -130,6 +130,8 @@ export const api = {
   decideDeployment: (caseName: string, run: string, body: { decision: 'HUMAN_APPROVED' | 'HUMAN_REJECTED'; comment: string }) =>
     request<DeploymentStatus>(`${runBase(caseName, run)}/deployment/decision`, { body }),
   deploymentSvgUrl: (caseName: string, run: string, version: string) => `${runBase(caseName, run)}/deployment.svg?v=${enc(version)}`,
+  deploymentPumlUrl: (caseName: string, run: string) => `${runBase(caseName, run)}/deployment.puml`,
+  deploymentModelUrl: (caseName: string, run: string, revision: number) => `${runBase(caseName, run)}/files/14-deployment/rev-${revision}/model.json`,
   stopJob: () => request<{ stopped: boolean }>('/api/job/stop', { body: {} }),
   svgUrl: (caseName: string, run: string, version: string) => `${runBase(caseName, run)}/diagram.svg?v=${enc(version)}`,
   pumlUrl: (caseName: string, run: string) => `${runBase(caseName, run)}/diagram.puml`,

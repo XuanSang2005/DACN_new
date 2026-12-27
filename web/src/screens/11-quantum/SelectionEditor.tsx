@@ -5,7 +5,7 @@ import { Button, cx, INPUT, QuantaAssign, Segments, Sheet, TAG, toGroups } from 
 import { ActionNote } from './ActionNote';
 import { GuardCheck } from './GuardCheck';
 import { useSelectionDraft } from './review-drafts';
-import { guardPasses, sameGroups } from './selection';
+import { guardPasses, guardVerdict, sameGroups } from './selection';
 import { pickBase, startSelection } from './selection-draft';
 import type { QuantumActions } from './useQuantum';
 
@@ -37,7 +37,7 @@ export function SelectionEditor({ draftKey, round, components, actor, q }: Props
   };
 
   return (
-    <Sheet strip={['Selection', guard ? guard.status.replace(/_/g, ' ').toLowerCase() : 'not checked']}>
+    <Sheet strip={['Selection', guard ? guardVerdict(guard).short : 'not checked']}>
       <div className="grid gap-2.5 px-3.5 py-3 text-meta">
         <div className="flex flex-wrap items-center gap-2">
           <span className={TAG}>START FROM</span>

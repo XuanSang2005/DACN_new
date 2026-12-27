@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { QuantumStatus } from '../../api/types';
 import { Loading, Scroll } from '../../layout/Page';
 import { StageNav } from '../../layout/StageNav';
+import { StaleNote } from '../../layout/StaleNote';
 import { useRun } from '../../run/context';
 import { Button, Empty, PageHead, Spinner } from '../../ui';
 import { DecisionPanel } from './DecisionPanel';
@@ -26,6 +27,7 @@ export function StyleStageScreen({ quantum, onChanged }: { quantum: QuantumStatu
   const groups = status?.profile?.groups ?? [];
   // A new computation starts the review over, so the forms below start again from what the server has.
   const computed = `${status?.revision ?? ''}-${status?.profile?.computedAt ?? ''}`;
+  const outdated = status?.outdated ?? null;
 
   const head = (
     <PageHead tag={`Stage 4.6 · Style${status?.revision != null ? ` · rev ${status.revision}` : ''}`} title="Recommend an architectural style"
@@ -43,6 +45,9 @@ export function StyleStageScreen({ quantum, onChanged }: { quantum: QuantumStatu
     <Scroll className="grid-cols-[minmax(0,1fr)]">
       {head}
       <StyleReadiness status={status} />
+      {status.accepted && outdated && (
+        <StaleNote>{outdated} Compute it again with the 4.5 selection; the decisions below were made on the earlier result and do not count for 4.7.</StaleNote>
+      )}
       {!status.accepted ? (
         <Empty>
           <span className="grid justify-items-center gap-2.5">
@@ -55,11 +60,13 @@ export function StyleStageScreen({ quantum, onChanged }: { quantum: QuantumStatu
           <div className="flex min-w-0 flex-col gap-3.5">
             {rec ? <ResultPanel rec={rec} findings={status.findings} groups={groups} names={names} />
               : <Empty>No recommendation yet. Pick where the quanta come from and compute it.</Empty>}
-            {rec && <ReviewCards key={computed} rec={rec} saved={status.answers} groups={groups} names={names} style={style} />}
+            {rec && <ReviewCards key={computed} computed={computed} rec={rec} saved={status.answers} groups={groups} names={names} style={style} />}
           </div>
           <aside className="flex min-w-0 flex-col gap-3.5">
+            {/* The decision comes first while there is something to decide, so it is in view on a small window. */}
+            {rec && !outdated && <DecisionPanel key={computed} rec={rec} computed={computed} outdated={false} decisions={status.decisions} style={style} />}
             <QuantaPanel status={status} names={names} style={style} quantum={quantum} />
-            {rec && <DecisionPanel key={computed} rec={rec} decisions={status.decisions} style={style} />}
+            {rec && outdated && <DecisionPanel key={computed} rec={rec} computed={computed} outdated decisions={status.decisions} style={style} />}
             {rec && <StyleFindings findings={status.findings} />}
           </aside>
         </div>

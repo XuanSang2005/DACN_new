@@ -9,7 +9,7 @@ import type { User } from '../api/types';
 import { Button, Spinner } from '../ui';
 import { Header } from './Header';
 import { NotFound } from './NotFound';
-import { HISTORY, isRunId, NEW_RUN, navigate, parseHash, toHash, type Route } from './routes';
+import { HISTORY, isRunId, NEW_RUN, navigate, parseHash, redirect, toHash, type Route } from './routes';
 import { RunScreen } from './RunScreen';
 import { useAppData } from './useAppData';
 
@@ -42,17 +42,18 @@ export function Studio({ user, onSignOut }: { user: User; onSignOut: () => void 
   // No case in the address: the first one, or the new-run screen when there is none.
   useEffect(() => {
     if (caseName || isNew || cases === null) return;
-    navigate(cases[0] ? { caseName: cases[0].name, run: null, view: 'overview' } : { caseName: null, run: NEW_RUN, view: 'overview' });
+    redirect(cases[0] ? { caseName: cases[0].name, run: null, view: 'overview' } : { caseName: null, run: NEW_RUN, view: 'overview' });
   }, [caseName, isNew, cases]);
 
   // No run in the address: the latest finished run of the case, or the new-run screen when it has none.
   useEffect(() => {
     if (!caseName || run || !runsLoaded) return;
     const pick = runs.find((r) => r.state === 'done' && r.revision !== null) ?? runs[0];
-    navigate({ caseName, run: pick?.run ?? NEW_RUN, view: 'overview' });
+    redirect({ caseName, run: pick?.run ?? NEW_RUN, view: 'overview' });
   }, [caseName, run, runs, runsLoaded]);
 
   const go = useCallback((view: string, rev?: number) => navigate({ caseName, run, view, ...(rev === undefined ? {} : { rev }) }), [caseName, run]);
+  const leadOn = useCallback((view: string) => redirect({ caseName, run, view }), [caseName, run]);
   const newTrack = useMemo(() => buildTrack(null, 'new', newTotal), [newTotal]);
   const busy = external ? `run-case ${external} is running outside the UI; wait for it to finish before starting a new run.`
     : job ? `A job is running: ${job.caseName} · ${fmtRun(job.runId)}.`
@@ -87,7 +88,7 @@ export function Studio({ user, onSignOut }: { user: User; onSignOut: () => void 
         <HistoryScreen caseName={caseName} runs={runs} current={lastRun?.caseName === caseName ? lastRun.run : null}
           href={(id) => `#${toHash({ caseName, run: id, view: 'overview' })}`} newRunHref={`#${toHash({ caseName, run: NEW_RUN, view: 'overview' })}`} />
       ) : detail && caseName && run ? (
-        <RunProvider key={`${caseName}/${run}`} caseName={caseName} run={run} detail={detail} reload={data.reload} go={go}>
+        <RunProvider key={`${caseName}/${run}`} caseName={caseName} run={run} detail={detail} reload={data.reload} go={go} redirect={leadOn}>
           <RunScreen view={route.view} rev={route.rev} />
         </RunProvider>
       ) : (

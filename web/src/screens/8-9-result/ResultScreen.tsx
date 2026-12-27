@@ -9,9 +9,10 @@ import { useRun } from '../../run/context';
 import { useFile } from '../../run/files';
 import { Cells, Empty, PageHead, Spinner } from '../../ui';
 import { Canvas } from '../../records/diagram/Canvas';
-import { OpenQuestions } from './OpenQuestions';
 import { RecordsDrawer, type RecordTab } from './RecordsDrawer';
+import { OpenQuestions } from '../../layout/OpenQuestions';
 import { ReviewCard } from '../../layout/ReviewCard';
+import { questionCounts } from '../../records/questions';
 
 // Steps 8-9 on one screen: the drawn diagram of the last revision, beside it the review decision
 // and the open questions, and under it a drawer with the model's records.
@@ -30,11 +31,7 @@ export function ResultScreen() {
   const interactions = useFile<InteractionsOutput>(model ? `5-interactions/rev-${rev}/output.json` : null);
   const mapping = rev === 0 ? mapping4 : step7 === undefined ? undefined : step7?.mapping ?? null;
 
-  const counts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const q of model?.openQuestions ?? []) for (const id of q.componentIds) map.set(id, (map.get(id) ?? 0) + 1);
-    return map;
-  }, [model]);
+  const counts = useMemo(() => questionCounts(model?.openQuestions), [model]);
 
   if (!model) {
     const why = detail.state === 'running' ? <><Spinner /> The pipeline has not reached step 8.</> : 'This run has no model yet. Pick a step on the track to see how far it got.';

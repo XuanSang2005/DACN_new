@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CountOption, GuardResult, Leader, RoundView } from '../../api/types';
 import { toGroups } from '../../ui';
-import { keep, keptDraft, type Kept } from './review-drafts';
+import { savedDraft, saveDraft, type DraftStore } from '../../run/saved-draft';
 import { pickBase, selectionDraftKey, startSelection, type SelectionDraft } from './selection-draft';
 
 const ids = ['C1', 'C2', 'C3'];
@@ -15,6 +15,11 @@ const round = (over: { options?: CountOption[]; leader?: Leader | null; guard?: 
 }) as unknown as RoundView;
 const guard = { groups: [['C1'], ['C2', 'C3']], status: 'PASSED', baseOption: 'B' } as GuardResult;
 
+/** sessionStorage as far as the drafts use it. */
+const memory = (): DraftStore => {
+  const map = new Map<string, string>();
+  return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), removeItem: (k) => void map.delete(k), keys: () => [...map.keys()] };
+};
 const edited = (from: RoundView): SelectionDraft => ({ ...pickBase(startSelection(from, ids, 'An'), from, ids, 'leader'), rationale: 'One deployable is enough' });
 
 describe('selection draft', () => {
@@ -38,27 +43,27 @@ describe('selection draft', () => {
   });
 
   it('keeps the edited partition and rationale while the reviewer is on another step of the round', () => {
-    const kept: Kept<SelectionDraft> = new Map();
+    const store = memory();
     const from = round({ options: [option('A', [['C1', 'C2'], ['C3']])] });
     const draft = edited(from);
-    keep(kept, 'clinic/run-1', selectionDraftKey(1, from), draft);
+    saveDraft('clinic/run-1', selectionDraftKey(1, from), draft, store);
     // Back on Select: the same round and options, the guard checked in between.
     const back = round({ options: [option('A', [['C3'], ['C2', 'C1']])], guard });
-    expect(keptDraft(kept, 'clinic/run-1', selectionDraftKey(1, back))).toBe(draft);
-    expect(keptDraft(kept, 'clinic/run-2', selectionDraftKey(1, back))).toBeNull();
+    expect(savedDraft('clinic/run-1', selectionDraftKey(1, back), store)).toEqual(draft);
+    expect(savedDraft('clinic/run-2', selectionDraftKey(1, back), store)).toBeNull();
   });
 
   it('does not hand a draft built on old options, another leader, round or revision to the new ones', () => {
-    const kept: Kept<SelectionDraft> = new Map();
+    const store = memory();
     const from = round({ options: [option('A', [['C1', 'C2'], ['C3']])] });
-    keep(kept, 'clinic/run-1', selectionDraftKey(1, from), edited(from));
+    saveDraft('clinic/run-1', selectionDraftKey(1, from), edited(from), store);
     const key = (next: RoundView, revision = 1) => selectionDraftKey(revision, next);
-    expect(keptDraft(kept, 'clinic/run-1', key(round({ options: [option('A', [['C1'], ['C2', 'C3']])] })))).toBeNull();
-    expect(keptDraft(kept, 'clinic/run-1', key(round({ options: [option('A', [['C1', 'C2'], ['C3']]), option('B', [['C1'], ['C2'], ['C3']])] })))).toBeNull();
-    expect(keptDraft(kept, 'clinic/run-1', key(round()))).toBeNull();
-    expect(keptDraft(kept, 'clinic/run-1', key(round({ options: [option('A', [['C1', 'C2'], ['C3']])], leader: { ...leader, groups: [['C1'], ['C2', 'C3']] } })))).toBeNull();
-    expect(keptDraft(kept, 'clinic/run-1', key(round({ options: [option('A', [['C1', 'C2'], ['C3']])], round: 3 })))).toBeNull();
-    expect(keptDraft(kept, 'clinic/run-1', key(from, 2))).toBeNull();
-    expect(keptDraft(kept, 'clinic/run-1', key(from))).not.toBeNull();
+    expect(savedDraft('clinic/run-1', key(round({ options: [option('A', [['C1'], ['C2', 'C3']])] })), store)).toBeNull();
+    expect(savedDraft('clinic/run-1', key(round({ options: [option('A', [['C1', 'C2'], ['C3']]), option('B', [['C1'], ['C2'], ['C3']])] })), store)).toBeNull();
+    expect(savedDraft('clinic/run-1', key(round()), store)).toBeNull();
+    expect(savedDraft('clinic/run-1', key(round({ options: [option('A', [['C1', 'C2'], ['C3']])], leader: { ...leader, groups: [['C1'], ['C2', 'C3']] } })), store)).toBeNull();
+    expect(savedDraft('clinic/run-1', key(round({ options: [option('A', [['C1', 'C2'], ['C3']])], round: 3 })), store)).toBeNull();
+    expect(savedDraft('clinic/run-1', key(from, 2), store)).toBeNull();
+    expect(savedDraft('clinic/run-1', key(from), store)).not.toBeNull();
   });
 });

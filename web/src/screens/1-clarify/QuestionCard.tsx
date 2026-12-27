@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { Issue } from '../../api/types';
 import { label } from '../../pipeline/format';
 import { useRun } from '../../run/context';
@@ -24,10 +25,19 @@ interface QuestionCardProps {
 /** One question with why it is asked, the requirement it comes from, and the choice of answers. */
 export function QuestionCard({ issue, index, total, value, editable, assumed, onType, prev, next, onPick }: QuestionCardProps) {
   const sources = issue.requirementIds;
+  const title = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(issue.id);
+  // Another question starts at its own text: "Next" sits under the answers, so the page may be scrolled past it.
+  useEffect(() => {
+    if (shown.current === issue.id) return;
+    shown.current = issue.id;
+    title.current?.scrollIntoView({ block: 'nearest' });
+  }, [issue.id]);
   return (
     <Sheet strip={[`${issue.id} · ${label(issue.kind)} · needed for ${label(issue.neededBy)}`, `${index + 1} / ${total}`]}>
       <div className="grid gap-3 px-[18px] pb-[18px] pt-4">
-        <h2 className="m-0 text-head font-semibold tracking-[-0.015em]">{issue.question}</h2>
+        {/* The margin keeps the strip above the title in view when it is scrolled to. */}
+        <h2 ref={title} className="m-0 scroll-mt-14 text-head font-semibold tracking-[-0.015em]">{issue.question}</h2>
         <p className="m-0 text-ink-2"><b className="font-semibold text-ink">Why we ask.</b> {issue.summary}</p>
         {sources.slice(0, 2).map((id) => <SourceRequirement key={id} id={id} />)}
         {sources.length > 2 && <OtherSources ids={sources.slice(2)} />}

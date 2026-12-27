@@ -4,6 +4,7 @@ import { plural } from '../../pipeline/format';
 import { useRun } from '../../run/context';
 import { Button, Sheet, Spinner } from '../../ui';
 import { GroupEditor } from './GroupEditor';
+import { styleName } from './names';
 import type { useStyle } from './useStyle';
 
 interface Props {
@@ -18,7 +19,7 @@ interface Props {
 export function QuantaPanel({ status, names, style, quantum }: Props) {
   const { detail } = useRun();
   const [editing, setEditing] = useState(false);
-  /** A compute that would clear saved answers waits here for a second click. */
+  /** A compute that would undo a decision or clear saved answers waits here for a second click. */
   const [pending, setPending] = useState<{ groups?: string[][] } | null>(null);
   const profile = status.profile;
   // The 4.5 selection counts only for the current revision and while it is CURRENT (as the server checks).
@@ -32,7 +33,8 @@ export function QuantaPanel({ status, names, style, quantum }: Props) {
     setPending(null);
     if (await style.compute(groups)) setEditing(false);
   };
-  const ask = (groups?: string[][]) => (status.answers.length > 0 ? setPending({ groups }) : void run(groups));
+  const decided = status.decisions.filter((d) => d.current).at(-1);
+  const ask = (groups?: string[][]) => (decided || status.answers.length > 0 ? setPending({ groups }) : void run(groups));
 
   return (
     <Sheet strip={['Quanta', profile ? plural(profile.groups.length, 'quantum', 'quanta') : 'not computed']}>
@@ -66,15 +68,21 @@ export function QuantaPanel({ status, names, style, quantum }: Props) {
         )}
         {pending ? (
           <div className="grid gap-2 border-[1.5px] border-wait bg-wait-soft p-2.5 text-meta">
-            <span>Computing again starts the review over: the {plural(status.answers.length, 'saved answer')} on the cards will be cleared. Decisions already recorded are kept.</span>
+            <span>
+              Computing again replaces this result.
+              {decided && (decided.decision === 'HUMAN_APPROVED'
+                ? ` The approval of ${styleName(decided.l1)} stops counting if the result changes; 4.7 and 4.8 then have to be computed again.`
+                : ' The decision made on it stops counting if the result changes.')}
+              {status.answers.length > 0 && ` The ${plural(status.answers.length, 'saved answer')} on the cards will be cleared.`}
+            </span>
             <div className="flex gap-2">
               <Button size="sm" variant="accent" disabled={busy} onClick={() => void run(pending.groups)}>Compute anyway</Button>
-              <Button size="sm" variant="quiet" onClick={() => setPending(null)}>Keep my answers</Button>
+              <Button size="sm" variant="quiet" onClick={() => setPending(null)}>Keep this result</Button>
             </div>
           </div>
         ) : !editing && (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant={profile ? 'outline' : 'accent'} disabled={busy} onClick={() => ask()}>
+            <Button size="sm" variant={profile && status.outdated === null ? 'outline' : 'accent'} disabled={busy} onClick={() => ask()}>
               {busy ? <><Spinner /> Computing…</> : 'Use the 4.5 selection'}
             </Button>
             <Button size="sm" variant="quiet" disabled={busy} onClick={() => setEditing(true)}>Group by hand</Button>

@@ -17,8 +17,8 @@ export function ComputePanel({ status, integration }: { status: IntegrationStatu
         {status.reason && <p className="m-0 text-wait">{status.reason}</p>}
         <span className="flex">
           <RecomputeButton first="Compute the integration" again="Compute again" computed={!!out} stale={status.stale}
-            decided={status.decisions.some((d) => d.current)} busy={integration.busy === 'compute'} disabled={busy || !!status.reason}
-            warning="A decision was made on this result. Computing again replaces the result and the decision will no longer count."
+            atStake={status.decisions.some((d) => d.current)} busy={integration.busy === 'compute'} disabled={busy || !!status.reason}
+            warning="A decision was made on this result. Computing again replaces it; the decision stops counting if anything it reads has changed."
             onCompute={() => void integration.compute()} />
         </span>
         {error && <p role="alert" className="m-0 text-bad">{error.message}</p>}

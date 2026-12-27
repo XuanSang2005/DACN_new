@@ -24,8 +24,9 @@ export function AnswerChoice({ issue, value, editable, assumed, onType }: Answer
   const options = issue.options ?? [];
   const recommended = recommendedOf(issue);
   const custom = value !== '' && !options.includes(value);
-  // "Other" stays open while its text is still empty.
+  // "Other" stays open while its text is still empty; what was typed there comes back after a look at the options.
   const [other, setOther] = useState(custom);
+  const [own, setOwn] = useState(custom ? value : '');
   if (options.length === 0) return <OpenAnswer value={value} editable={editable} onType={onType} />;
   if (!editable) return <Outcome options={options} assumed={assumed} value={value} custom={custom} />;
 
@@ -35,7 +36,11 @@ export function AnswerChoice({ issue, value, editable, assumed, onType }: Answer
   };
   const pickOther = () => {
     setOther(true);
-    if (!custom) onType('');
+    if (!custom) onType(own);
+  };
+  const type = (text: string) => {
+    setOwn(text);
+    onType(text);
   };
   const nothingChosen = value === '' && !other;
 
@@ -50,7 +55,7 @@ export function AnswerChoice({ issue, value, editable, assumed, onType }: Answer
       </div>
       {other && (
         <textarea aria-label="Other answer" key={issue.id} rows={2} autoFocus placeholder="Solution Architect's answer" value={custom ? value : ''}
-          onChange={(e) => onType(e.target.value)} className={cx(INPUT, 'resize-none !border-accent')} />
+          onChange={(e) => type(e.target.value)} className={cx(INPUT, 'resize-none !border-accent')} />
       )}
       {nothingChosen && (
         <p className="m-0 text-meta text-ink-2">
