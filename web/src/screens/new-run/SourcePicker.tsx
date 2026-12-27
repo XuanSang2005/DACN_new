@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import type { CaseBrief } from '../../api/types';
 import { Button, cx, INPUT, Sheet, TAG } from '../../ui';
 import type { Invalid, Source } from './useCandidate';
@@ -12,10 +12,12 @@ interface SourcePickerProps {
   source: Source | null;
   /** The user chose a case. */
   onCase: (name: string) => void;
-  /** The user gave JSON text; `origin` says where from (a file name, "Pasted JSON"). False when it is not JSON. */
-  onGive: (text: string, origin: string) => boolean;
+  /** The user gave JSON text; `origin` says where from (a file name, "Pasted JSON"). */
+  onGive: (text: string, origin: string) => void;
   /** The last input given was not JSON; it stands in for `source` until the user gives or picks another. */
   invalid: Invalid | null;
+  /** The input the user gave passed step 0. */
+  passed: boolean;
   /** Drops the given input and goes back to the case of the address. */
   onDiscard: () => void;
   name: string;
@@ -24,20 +26,24 @@ interface SourcePickerProps {
   nameError: string | null;
 }
 
-export function SourcePicker({ cases, source, onCase, onGive, invalid, onDiscard, name, onName, nameError }: SourcePickerProps) {
+export function SourcePicker({ cases, source, onCase, onGive, invalid, passed, onDiscard, name, onName, nameError }: SourcePickerProps) {
   const [paste, setPaste] = useState<string | null>(null);
-  // The pasted text stays in the box until it parses, so a typo can be fixed in place.
-  const give = (text: string, origin: string) => {
-    if (onGive(text, origin)) setPaste(null);
+  // The pasted text stays in the box until step 0 takes it, so what the findings name can be fixed in place.
+  useEffect(() => {
+    if (passed) setPaste(null);
+  }, [passed]);
+  const discard = () => {
+    setPaste(null);
+    onDiscard();
   };
   return (
     <Sheet className="grid gap-3 p-3.5">
-      <DropZone onFile={async (f) => give(await f.text(), f.name)} pasting={paste !== null} onTogglePaste={() => setPaste(paste === null ? '' : null)} />
+      <DropZone onFile={async (f) => onGive(await f.text(), f.name)} pasting={paste !== null} onTogglePaste={() => setPaste(paste === null ? '' : null)} />
       {paste !== null && (
         <div className="grid gap-2">
           <textarea rows={6} aria-label="Structured Solution Architect requirements JSON" placeholder='{ "title": "…", "functional_requirements": [ … ] }'
             value={paste} onChange={(e) => setPaste(e.target.value)} className={cx(INPUT, 'font-mono text-meta')} />
-          <div><Button size="sm" variant="ink" disabled={paste.trim() === ''} onClick={() => give(paste, 'Pasted JSON')}>Use this JSON</Button></div>
+          <div><Button size="sm" variant="ink" disabled={paste.trim() === ''} onClick={() => onGive(paste, 'Pasted JSON')}>Use this JSON</Button></div>
         </div>
       )}
 
@@ -45,7 +51,7 @@ export function SourcePicker({ cases, source, onCase, onGive, invalid, onDiscard
         <div role="alert" className="grid gap-1 rounded-[2px] border-2 border-bad bg-bad-soft px-3 py-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-semibold">New input: {invalid.origin}</span>
-            <button type="button" className="text-meta text-accent underline" onClick={onDiscard}>discard</button>
+            <button type="button" className="text-meta text-accent underline" onClick={discard}>discard</button>
           </div>
           <span className="break-words text-meta text-bad">Not valid JSON: {invalid.message}</span>
         </div>
@@ -55,7 +61,7 @@ export function SourcePicker({ cases, source, onCase, onGive, invalid, onDiscard
         <div className="grid gap-1.5 rounded-[2px] border-2 border-accent bg-accent-soft px-3 py-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-semibold">New input: {source.origin}</span>
-            <button type="button" className="text-meta text-accent underline" onClick={onDiscard}>discard</button>
+            <button type="button" className="text-meta text-accent underline" onClick={discard}>discard</button>
           </div>
           <label className="grid gap-1 text-meta text-ink-2">
             Save as case (a–z, 0–9, hyphens)

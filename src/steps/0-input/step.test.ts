@@ -31,6 +31,17 @@ describe('0-input validateInput', () => {
     expect(result.input).toEqual(clinic);
   });
 
+  it('says a field with a fixed set of values is missing instead of naming the value it does not have', () => {
+    const raw = clone();
+    delete raw.functional_requirements[0].priority;
+    raw.functional_requirements[1].priority = 'high';
+    const messages = validateInput(raw).findings.map((f) => f.message);
+    expect(messages).toEqual([
+      `Field '/functional_requirements/0/priority' is required but missing; it must be one of "must", "should", "could".`,
+      `Field '/functional_requirements/1/priority' must be one of "must", "should", "could", got "high".`,
+    ]);
+  });
+
   it('2. reports a missing top-level field at its path', () => {
     for (const field of [
       'title',
