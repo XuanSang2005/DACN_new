@@ -55,7 +55,7 @@ const MODE = { values: ['sync', 'async', 'unknown'], fallback: 'unknown' };
 const SPECS: Record<PatchList, Spec> = {
   newComponents: { ids: { key: 'component' }, enums: { kind: { values: ['component', 'external_system'], fallback: null } }, texts: ['name', 'purpose', 'boundaryRationale', 'reason'], requirementLists: false },
   moves: { ids: { id: 'movable', toComponentId: 'component' }, enums: {}, texts: ['reason'], requirementLists: false },
-  mergeResponsibilities: { ids: { responsibilityId: 'responsibility', intoResponsibilityId: 'responsibility' }, enums: {}, texts: ['reason'], requirementLists: false },
+  mergeResponsibilities: { ids: { responsibilityId: 'responsibility', intoResponsibilityId: 'responsibility' }, enums: {}, texts: ['text'], requirementLists: false },
   addResponsibilities: { ids: { componentId: 'component' }, enums: { basis: BASIS }, texts: ['text', 'reason'], requirementLists: true },
   updateRationales: { ids: { componentId: 'component' }, enums: {}, texts: ['boundaryRationale', 'reason'], requirementLists: false },
   addRelationships: { ids: { from: 'component', to: 'component' }, enums: { basis: BASIS, mode: MODE }, texts: ['capability', 'rationale'], requirementLists: true },
@@ -93,6 +93,8 @@ export function normalizeChange(list: PatchList, raw: unknown, known: KnownIds):
   }
   if (spec.requirementLists) out.requirementIds = normalizeList(out.requirementIds, known.requirementIds);
   if (list !== 'declined') out.issueIds = normalizeList(out.issueIds, known.issueIds);
+  // A merge without its sentence: missing or null is empty, and rules.ts keeps the original sentences.
+  if (list === 'mergeResponsibilities' && (out.text === undefined || out.text === null)) out.text = '';
   // A decline without a question: missing, null or 'null' is the empty string the contract asks for.
   if (list === 'declined' && (out.question === undefined || out.question === null || (typeof out.question === 'string' && out.question.toLowerCase() === 'null'))) out.question = '';
   if (Object.keys(replaced).length > 0) out.replaced = replaced;

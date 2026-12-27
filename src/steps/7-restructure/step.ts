@@ -13,7 +13,7 @@ import type { ReasoningEffort } from '../../llm/config.js';
 import { callStructured, type StructuredCall, type StructuredResult, type Usage } from '../../llm/structured.js';
 import { buildPatchSchema, buildRemapSchema, buildTargetTable, NEW_KEYS, PATCH_LISTS, type PatchList, type TargetTable, targetKey } from './contract.js';
 import { normalizeMappings, normalizePatch } from './normalize.js';
-import { buildPatchMessages, buildRemapMessages } from './prompt.js';
+import { buildPatchMessages, buildRemapMessages, changeLines } from './prompt.js';
 import { checkPatch, checkRemap, emptyComponent, emptyInput, notAList, notRemapped, openIssue, rejected, type StepFinding } from './rules.js';
 
 const STEP = '7-restructure';
@@ -25,6 +25,8 @@ export interface RestructureOptions {
   assumed?: readonly AnsweredClarification[];
   /** Issues earlier passes declined or turned into Solution Architect questions; an issue that restates one gets the same decision. */
   settled?: readonly SettledIssue[];
+  /** What earlier passes changed (`applied` of their results): this pass must not undo it. */
+  earlier?: readonly string[];
   /** Where this step's artefacts go; every call gets its own sub-directory. */
   artefactDir: string;
   /** Distinguishes repeated runs of the same prompt in the cache. */
@@ -44,6 +46,8 @@ export interface RestructureResult {
   ok: boolean;
   /** True when some change was applied, so the revision went up and steps 5-6 should look again. */
   changed: boolean;
+  /** What this pass changed, a line per change in plain words, for the pass after it. */
+  applied: string[];
   output: RestructureOutput;
   findings: Finding[];
   usage: Usage;
@@ -64,6 +68,7 @@ function addUsage(a: Usage, b: Usage): Usage {
 }
 
 const OPEN = new Set(['partial', 'not_covered', 'unknown']);
+const NOBODY = 'no responsibility is named for it, so it is not known whether the model states it';
 
 /**
  * What earlier steps left open, with the ids of the records it comes from. A
@@ -84,7 +89,7 @@ export function collectIssues(model: RestructuredModel, mapping: MappingOutput, 
     ),
     ...mapping.mappings
       .filter((m) => OPEN.has(m.status))
-      .map((m): IssueRecord => ({ id: m.id, source: 'mapping', text: `${targetKey(m.target.requirementId, m.target.criterionIndex)} is ${m.status}: ${m.uncovered ?? '(no text)'}` })),
+      .map((m): IssueRecord => ({ id: m.id, source: 'mapping', text: `${targetKey(m.target.requirementId, m.target.criterionIndex)} is ${m.status}: ${m.uncovered ?? (m.primaryResponsibilityIds.length === 0 ? NOBODY : '(no text)')}` })),
   ];
   return all.filter((i) => !isSettled(i));
 }
@@ -163,7 +168,8 @@ export async function restructure(
   const table = buildTargetTable(input);
   const issues = collectIssues(model, mapping, interactions, characteristics, options.settled ?? []);
   const settled = options.settled ?? [];
-  writeArtefact(artefactDir, 'input.json', { input, answered, assumed, settled, analysis, model, mapping, interactions, characteristics });
+  const earlier = options.earlier ?? [];
+  writeArtefact(artefactDir, 'input.json', { input, answered, assumed, settled, earlier, analysis, model, mapping, interactions, characteristics });
 
   const call = deps.callStructured ?? callStructured;
   let usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reasoningTokens: null, cachedTokens: null };
@@ -213,7 +219,7 @@ export async function restructure(
       requirementIds,
       issueIds: issues.map((i) => i.id),
     };
-    const first = await ask('patch', buildPatchSchema(ids), buildPatchMessages(input, answers, analysis, model, issues, settled));
+    const first = await ask('patch', buildPatchSchema(ids), buildPatchMessages(input, answers, analysis, model, issues, settled, earlier));
     findings.push(...first.findings);
     if (first.ok) {
       const lists = normalizePatch(first.data, { ...ids, componentIds: [...ids.componentIds, ...NEW_KEYS] });
@@ -228,7 +234,7 @@ export async function restructure(
         const checked = checkPatch(filled, {
           componentIds: new Set(ids.componentIds),
           operationIds: new Set(ids.operationIds),
-          responsibilityIds: new Set(ids.responsibilityIds),
+          responsibilities: new Map(model.components.flatMap((c) => c.responsibilities.map((r) => [r.id, r]))),
           requirementIds: new Set(requirementIds),
           relationshipIds: new Set(ids.relationshipIds),
           issueIds: new Set(ids.issueIds),
@@ -348,5 +354,5 @@ export async function restructure(
   writeArtefact(artefactDir, 'normalized.json', normalized);
   writeArtefact(artefactDir, 'output.json', { ...output, calls });
   writeArtefact(artefactDir, 'findings.json', findings);
-  return { ok: !findings.some((f) => f.severity === 'blocking'), changed, output, findings, usage, latencyMs, calls };
+  return { ok: !findings.some((f) => f.severity === 'blocking'), changed, applied: changeLines(changes, model, revised, analysis), output, findings, usage, latencyMs, calls };
 }

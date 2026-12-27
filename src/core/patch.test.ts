@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ComponentsOutput } from '../contracts/components.js';
 import { InteractionsOutput } from '../contracts/interactions.js';
+import type { Basis } from '../contracts/model.js';
 import { PatchOp, PatchOutcome } from '../contracts/patch.js';
 import { applyPatch, type PatchModel } from './patch.js';
 
@@ -122,28 +123,38 @@ describe('core/patch.ts', () => {
     expect(outcomes[1]).toEqual({ status: 'applied', subjectIds: ['OP9', 'C2'], droppedRelationshipIds: [] });
   });
 
-  it('merge_responsibility removes the duplicate and leaves the one kept unchanged, in another component', () => {
-    const { model: out, outcomes } = applyPatch(model, [{ op: 'merge_responsibility', responsibilityId: 'C1.R3', into: 'C2.R1' }]);
+  it('merge_responsibility: one goes, the one kept says the merged text and rests on the requirements of both', () => {
+    const text = 'Chặn truy cập khác chủ sở hữu, kể cả hủy lịch không phải của mình.';
+    const { model: out, outcomes } = applyPatch(model, [{ op: 'merge_responsibility', responsibilityId: 'C1.R3', into: 'C2.R1', text }]);
     expect(outcomes).toEqual([{ status: 'applied', subjectIds: ['C1.R3', 'C2.R1', 'C1', 'C2'], droppedRelationshipIds: [] }]);
     expect(comp(out, 'C1').responsibilities.map((r) => r.id)).toEqual(['C1.R1', 'C1.R2', 'C1.R4']);
-    const kept = comp(out, 'C2').responsibilities.find((r) => r.id === 'C2.R1')!;
-    // Not R4 + R2: run 2026-11-18T17-03-00-342Z gave 'block access to another owner's record' the cancel requirement R2 this way.
-    expect(kept).toEqual(comp(model, 'C2').responsibilities[0]);
+    // Text and sources change together: run 2026-11-18T17-03-00-342Z cited the cancel requirement on a sentence that did not mention cancelling.
+    expect(comp(out, 'C2').responsibilities[0]).toEqual({ id: 'C2.R1', text, sourceRequirementIds: ['R4', 'R2'], basis: 'explicit' });
   });
 
-  it('merge_responsibility inside one component lists the component once', () => {
-    const { model: out, outcomes } = applyPatch(model, [{ op: 'merge_responsibility', responsibilityId: 'C2.R2', into: 'C2.R1' }]);
+  it('merge_responsibility inside one component lists the component once and cites a shared requirement once', () => {
+    const { model: out, outcomes } = applyPatch(model, [{ op: 'merge_responsibility', responsibilityId: 'C2.R2', into: 'C2.R1', text: 't' }]);
     expect(outcomes[0]).toEqual({ status: 'applied', subjectIds: ['C2.R2', 'C2.R1', 'C2'], droppedRelationshipIds: [] });
     expect(comp(out, 'C2').responsibilities.map((r) => [r.id, r.sourceRequirementIds])).toEqual([['C2.R1', ['R4']], ['C2.R3', ['R4']]]);
   });
 
+  it('merge_responsibility: a stated rule stays explicit; anything that rests on an assumption stays unknown', () => {
+    const basisOf = (from: Basis, into: Basis) => {
+      const [a, b, ...rest] = comp(model, 'C2').responsibilities;
+      const start = { ...model, components: model.components.map((c) => (c.id === 'C2' ? { ...c, responsibilities: [{ ...a!, basis: into }, { ...b!, basis: from }, ...rest] } : c)) };
+      return comp(applyPatch(start, [{ op: 'merge_responsibility', responsibilityId: b!.id, into: a!.id, text: 't' }]).model, 'C2').responsibilities[0]!.basis;
+    };
+    expect([basisOf('explicit', 'inferred'), basisOf('inferred', 'explicit'), basisOf('inferred', 'inferred')]).toEqual(['explicit', 'explicit', 'inferred']);
+    expect([basisOf('unknown', 'unknown'), basisOf('unknown', 'explicit'), basisOf('explicit', 'unknown')]).toEqual(['unknown', 'unknown', 'unknown']);
+  });
+
   it('merge_responsibility: into itself, an unknown or an already merged responsibility is rejected', () => {
     const { model: out, outcomes } = applyPatch(model, [
-      { op: 'merge_responsibility', responsibilityId: 'C2.R1', into: 'C2.R1' },
-      { op: 'merge_responsibility', responsibilityId: 'C9.R1', into: 'C2.R1' },
-      { op: 'merge_responsibility', responsibilityId: 'C2.R2', into: 'C9.R1' },
-      { op: 'merge_responsibility', responsibilityId: 'C2.R2', into: 'C2.R1' },
-      { op: 'merge_responsibility', responsibilityId: 'C2.R3', into: 'C2.R2' },
+      { op: 'merge_responsibility', responsibilityId: 'C2.R1', into: 'C2.R1', text: 't' },
+      { op: 'merge_responsibility', responsibilityId: 'C9.R1', into: 'C2.R1', text: 't' },
+      { op: 'merge_responsibility', responsibilityId: 'C2.R2', into: 'C9.R1', text: 't' },
+      { op: 'merge_responsibility', responsibilityId: 'C2.R2', into: 'C2.R1', text: 't' },
+      { op: 'merge_responsibility', responsibilityId: 'C2.R3', into: 'C2.R2', text: 't' },
     ]);
     expect(outcomes.map((o) => (o.status === 'rejected' ? o.reason : o.status))).toEqual(['same_responsibility', 'unknown_responsibility', 'unknown_responsibility', 'applied', 'unknown_responsibility']);
     expect(comp(out, 'C2').responsibilities.map((r) => r.id)).toEqual(['C2.R1', 'C2.R3']);
@@ -167,7 +178,7 @@ describe('core/patch.ts', () => {
   });
 
   it('every op and outcome parses', () => {
-    const ops: PatchOp[] = [{ op: 'add_component', id: 'C4', name: 'n', kind: 'component', purpose: 'p', boundaryRationale: null }, rel(), { op: 'merge_responsibility', responsibilityId: 'C2.R2', into: 'C2.R1' }];
+    const ops: PatchOp[] = [{ op: 'add_component', id: 'C4', name: 'n', kind: 'component', purpose: 'p', boundaryRationale: null }, rel(), { op: 'merge_responsibility', responsibilityId: 'C2.R2', into: 'C2.R1', text: 't' }];
     for (const op of ops) expect(PatchOp.safeParse(op).success).toBe(true);
     for (const o of applyPatch(model, ops).outcomes) expect(PatchOutcome.safeParse(o).success).toBe(true);
   });

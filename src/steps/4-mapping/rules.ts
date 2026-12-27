@@ -18,7 +18,7 @@ export const RULES = {
   DUPLICATE_TARGET: 'STEP4-DUPLICATE-TARGET',
   /** A responsibility listed as both primary and supporting. Removed from supporting. */
   ROLE_CONFLICT: 'STEP4-ROLE-CONFLICT',
-  /** covered or partial with no primary responsibility left. The record stays. */
+  /** covered or partial with no primary responsibility left. The record stays; covered becomes unknown, since nobody is named who covers it. */
   NO_RESPONSIBILITY: 'STEP4-NO-RESPONSIBILITY',
   /** partial or not_covered without an uncovered text. The record stays. */
   NO_GAP_TEXT: 'STEP4-NO-GAP-TEXT',
@@ -150,8 +150,10 @@ export function checkMappings(records: readonly unknown[], context: MappingConte
     if (replaced.status !== undefined) {
       own(`${at}/status`, `Field 'status' held ${replaced.status}, which is not one of the offered values, so it was replaced by unknown.`, RULES.UNKNOWN_VALUE);
     }
-    if ((record.status === 'covered' || record.status === 'partial') && primary.length === 0) {
-      own(`${at}/primaryResponsibilityIds`, `Field 'primaryResponsibilityIds' is empty although status is ${record.status}.`, RULES.NO_RESPONSIBILITY);
+    let status = record.status;
+    if ((status === 'covered' || status === 'partial') && primary.length === 0) {
+      own(`${at}/primaryResponsibilityIds`, `Field 'primaryResponsibilityIds' is empty although status is ${status}${status === 'covered' ? ', so the status was replaced by unknown' : ''}.`, RULES.NO_RESPONSIBILITY);
+      if (status === 'covered') status = 'unknown';
     }
     let uncovered = record.uncovered;
     if ((record.status === 'partial' || record.status === 'not_covered') && uncovered === null) {
@@ -161,7 +163,7 @@ export function checkMappings(records: readonly unknown[], context: MappingConte
       own(`${at}/uncovered`, "Field 'uncovered' holds a text although status is covered, so it was cleared.", RULES.GAP_ON_COVERED);
       uncovered = null;
     }
-    kept.push({ index, record: { ...record, primaryResponsibilityIds: primary, supportingResponsibilityIds: supporting, uncovered } });
+    kept.push({ index, record: { ...record, status, primaryResponsibilityIds: primary, supportingResponsibilityIds: supporting, uncovered } });
   });
 
   return { kept, findings };

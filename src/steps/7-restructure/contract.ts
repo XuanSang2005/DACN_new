@@ -18,7 +18,8 @@ const issueIds = z.array(z.string());
 export const LlmNewComponent = z.strictObject({ key: z.string(), name: Text, kind: ComponentKind, purpose: Text, boundaryRationale: Text, reason: Text, issueIds });
 /** An operation or a responsibility that moves; code tells which from the id. */
 export const LlmMove = z.strictObject({ id: z.string(), toComponentId: z.string(), reason: Text, issueIds });
-export const LlmMergeResponsibility = z.strictObject({ responsibilityId: z.string(), intoResponsibilityId: z.string(), reason: Text, issueIds });
+/** `text`: what the one that stays says afterwards; empty when the LLM wrote none (rules.ts then keeps the original sentences). */
+export const LlmMergeResponsibility = z.strictObject({ responsibilityId: z.string(), intoResponsibilityId: z.string(), text: z.string(), issueIds });
 export const LlmAddResponsibility = z.strictObject({ componentId: z.string(), text: Text, requirementIds: z.array(z.string()), basis: Basis, reason: Text, issueIds });
 export const LlmUpdateRationale = z.strictObject({ componentId: z.string(), boundaryRationale: Text, reason: Text, issueIds });
 export const LlmAddRelationship = z.strictObject({ from: z.string(), to: z.string(), capability: Text, requirementIds: z.array(z.string()), basis: Basis, mode: RelationshipMode, rationale: Text, issueIds });
@@ -90,7 +91,8 @@ export interface PatchIds {
 /**
  * Schema of the patch call. Components are named by their id or by one of NEW_KEYS. `unknown` is offered for basis.
  * An added relationship has no `mode` here: with that one enum more, Claude refuses the schema ("compiled grammar is
- * too large", live run 2026-12-03), so normalize gives it `unknown` (ADR 0005).
+ * too large", live run 2026-12-03), so normalize gives it `unknown` (ADR 0005). For the same reason a merge gives its
+ * new sentence instead of a reason: the change log's reason is written by code (rules.ts).
  */
 export function buildPatchSchema(ids: PatchIds) {
   const component = enumOf([...ids.componentIds, ...NEW_KEYS]);
@@ -100,7 +102,7 @@ export function buildPatchSchema(ids: PatchIds) {
   return z.strictObject({
     newComponents: z.array(z.strictObject({ key: z.enum(NEW_KEYS), name: z.string(), kind: ComponentKind, purpose: z.string(), boundaryRationale: z.string(), reason: z.string(), issueIds: issues })),
     moves: z.array(z.strictObject({ id: enumOf([...ids.operationIds, ...ids.responsibilityIds]), toComponentId: component, reason: z.string(), issueIds: issues })),
-    mergeResponsibilities: z.array(z.strictObject({ responsibilityId: enumOf(ids.responsibilityIds), intoResponsibilityId: enumOf(ids.responsibilityIds), reason: z.string(), issueIds: issues })),
+    mergeResponsibilities: z.array(z.strictObject({ responsibilityId: enumOf(ids.responsibilityIds), intoResponsibilityId: enumOf(ids.responsibilityIds), text: z.string(), issueIds: issues })),
     addResponsibilities: z.array(z.strictObject({ componentId: component, text: z.string(), requirementIds: requirements, basis: Basis, reason: z.string(), issueIds: issues })),
     updateRationales: z.array(z.strictObject({ componentId: existing, boundaryRationale: z.string(), reason: z.string(), issueIds: issues })),
     addRelationships: z.array(

@@ -1,6 +1,6 @@
 import type { AnsweredClarification, StepAnswers } from '../../contracts/clarification.js';
 import type { Constraint, Requirement, SystemInput } from '../../contracts/input.js';
-import type { IssueRecord, RestructuredModel, SettledIssue } from '../../contracts/restructure.js';
+import type { ChangeRecord, IssueRecord, RestructuredModel, SettledIssue } from '../../contracts/restructure.js';
 import type { WorkflowAnalysis } from '../../contracts/workflows.js';
 import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, BOUNDARY_CRITERIA, definitions, PIPELINE_CONTEXT } from '../../contracts/glossary.js';
 import type { ChatMessage } from '../../llm/structured.js';
@@ -19,7 +19,7 @@ ${BOUNDARY_CRITERIA}
 Answer with these lists; any of them may be empty:
 - \`newComponents\`: a component to add. Give it one of the keys ${NEW_KEYS.join(', ')}; the other lists of this answer refer to it by that key. A split is a new component plus the operations and responsibilities moved into it. A component left with no operation and no responsibility is removed by code, so merging two components means moving or merging everything out of one.
 - \`moves\`: an operation or a responsibility that moves to another component, named by its id. A responsibility keeps its id.
-- \`mergeResponsibilities\`: a responsibility that states the same obligation as another one, in the same or another component. It is removed; the one named in \`intoResponsibilityId\` stays unchanged and takes over its mappings.
+- \`mergeResponsibilities\`: a responsibility that states the same obligation as another one, or part of it, in the same or another component. The two become one: \`responsibilityId\` is removed, and \`intoResponsibilityId\` stays and takes over its mappings. \`text\` is what the one that stays says from then on: one sentence that still states every obligation of both (who may act, what is refused, which limit applies, what is recorded) and adds nothing. When several merge into the same one, give each of them the same \`text\`, stating all of them.
 - \`addResponsibilities\`: a missing responsibility: one short sentence, the requirements it rests on, and \`basis\` as defined above. Only an obligation that no listed responsibility of any component states yet: check them all first.
 - \`updateRationales\`: a new boundary rationale for an existing component whose operations or responsibilities change.
 - \`addRelationships\`: a missing dependency: \`from\` needs the capability that \`to\` provides. Add one only when an issue shows that a responsibility of \`from\` cannot be carried out without \`to\`. A rule about who may act or which data someone may see does not by itself make one component depend on another. At most one per ordered pair; never one that already exists. \`basis\` as defined above.
@@ -30,8 +30,10 @@ Rules:
 - Every change names in \`issueIds\` the issues it answers. Answer every issue with at least one change or one decline.
 - Prefer the smallest change: add a missing responsibility before moving or splitting anything.
 - When an issue says that responsibilities overlap or state one obligation more than once, merge them; moving one of them leaves the overlap in place.
+- Never merge a responsibility whose basis is \`unknown\` with one whose basis is not: the first rests on an answer the Solution Architect has not confirmed. Decline the issue and leave both as they are.
 - Never answer a missing business fact with a responsibility that states it, guesses it, or says that the Solution Architect must decide it; ask the Solution Architect in \`declined\` instead.
 - \`Settled in earlier passes\` lists issues that earlier passes declined or asked the Solution Architect about. An open issue that restates one of them gets the same decision: decline it again with the same reason, or ask the same question.
+- \`Changed in earlier passes\` lists what earlier passes changed, and why. Do not undo it: an obligation an earlier pass added is still stated after yours, by its own responsibility or in the \`text\` of a merge.
 - Do not restate what the model already holds, and do not invent business facts, requirements, technologies or deployment.
 - ${ASSUMED_ANSWERS_RULE.basis}
 - In every text field, refer to components, operations and requirements by their names or in plain words, not by their ids.
@@ -154,6 +156,7 @@ export function buildPatchMessages(
   model: RestructuredModel,
   issues: readonly IssueRecord[],
   settled: readonly SettledIssue[] = [],
+  earlier: readonly string[] = [],
 ): ChatMessage[] {
   return messages(PATCH_SYSTEM, [
     ...inputSections(input, answers),
@@ -164,9 +167,39 @@ export function buildPatchMessages(
       'Settled in earlier passes',
       settled.map((s) => (s.decision === 'ask_ba' ? `- (asked the Solution Architect) ${s.issueText}\n  question: ${s.question}` : `- (declined) ${s.issueText}\n  reason: ${s.reason}`)),
     ),
+    section('Changed in earlier passes', earlier.map((line) => `- ${line}`)),
     section('Open issues', issues.map((i) => `- [${i.id}] (${i.source}) ${i.text}`)),
     ...languageSection(input, 'name, purpose, rationale, responsibility, capability and reason'),
   ]);
+}
+
+/**
+ * What a pass changed, a line per change in plain words, for the prompt of the pass after it: by then an id may be gone.
+ * Declined and asked issues are not here (`settled` carries them), nor rationales (the model shows them).
+ */
+export function changeLines(changes: readonly ChangeRecord[], before: RestructuredModel, after: RestructuredModel, analysis: WorkflowAnalysis): string[] {
+  const components = [...after.components, ...before.components];
+  const name = (id: string | undefined) => components.find((c) => c.id === id)?.name ?? id;
+  const said = (id: string) => components.flatMap((c) => c.responsibilities).find((r) => r.id === id)?.text ?? id;
+  const dependency = (id: string) => {
+    const r = [...after.relationships, ...before.relationships].find((x) => x.id === id);
+    return r ? `the dependency of ${name(r.from)} on ${name(r.to)} for "${r.capability}"` : id;
+  };
+  return changes.flatMap((c) => {
+    const [subject, other] = c.subjectIds as [string, string | undefined];
+    const why = ` (why: ${c.reason})`;
+    switch (c.kind) {
+      case 'add_component': return [`added the component ${name(subject)}${why}`];
+      case 'move_operation': return [`moved the operation ${analysis.operations.find((o) => o.id === subject)?.name ?? subject} to ${name(other)}${why}`];
+      case 'move_responsibility': return [`moved to ${name(other)}: "${said(subject)}"${why}`];
+      case 'merge_responsibility': return [c.reason];
+      case 'add_responsibility': return [`added to ${name(other)}: "${said(subject)}"${why}`];
+      case 'remove_component': return [`removed the component ${name(subject)}, left empty`];
+      case 'add_relationship': return [`added ${dependency(subject)}${why}`];
+      case 'drop_relationship': return [`dropped ${dependency(subject)}${why}`];
+      default: return [];
+    }
+  });
 }
 
 export function buildRemapMessages(

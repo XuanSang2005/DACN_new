@@ -94,7 +94,7 @@ flowchart LR
 | `4-mapping` | Maps every requirement and acceptance criterion to components | ✓ | 4.3.3 |
 | `5-interactions` | Dependencies between components and scenario walkthroughs | ✓ | 4.3.4 |
 | `6-characteristics` | Quality needs per operation; boundary proposals only when needs differ | ✓ | 4.3.5 |
-| `7-restructure` | Patch operations on the model; loops back to 5–6 at most twice | ✓ | 4.3.5 |
+| `7-restructure` | Patch operations on the model; a merge keeps every obligation ([ADR 0013](docs/adr/0013-merged-responsibilities-keep-every-obligation.md)); loops back to 5–6 at most twice | ✓ | 4.3.5 |
 | `8-render` | Model → PlantUML → SVG; checks the drawing against the model | – | 4.3.6 |
 | `9-review` | Accept / reject a revision with a comment, appended per revision | – | 4.3.6 |
 | `11-quantum` | Groups the accepted revision's components into quanta: reviewed rounds, five-axis solver, LLM partitions and quantum count, guard, confirmed selection ([ADR 0006](docs/adr/0006-quantum-stage-in-repo.md)) | ✓ | 4.5 |

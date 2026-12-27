@@ -12,8 +12,8 @@ export const PatchOp = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('add_component'), id: Text, name: Text, kind: ComponentKind, purpose: Text, boundaryRationale: z.string().nullable() }),
   z.strictObject({ op: z.literal('move_operation'), operationId: Text, to: Text }),
   z.strictObject({ op: z.literal('move_responsibility'), responsibilityId: Text, to: Text }),
-  /** Removes `responsibilityId`, which states the same obligation as `into`; `into` stays unchanged (text, basis, sources). */
-  z.strictObject({ op: z.literal('merge_responsibility'), responsibilityId: Text, into: Text }),
+  /** The two become one: `responsibilityId` goes; `into` stays, says `text` and rests on the requirements of both. */
+  z.strictObject({ op: z.literal('merge_responsibility'), responsibilityId: Text, into: Text, text: Text }),
   z.strictObject({ op: z.literal('add_responsibility'), componentId: Text, text: Text, sourceRequirementIds: z.array(z.string()), basis: Basis }),
   z.strictObject({ op: z.literal('update_rationale'), componentId: Text, boundaryRationale: Text }),
   z.strictObject({ op: z.literal('remove_component'), componentId: Text }),
