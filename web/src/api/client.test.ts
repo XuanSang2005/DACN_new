@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError } from './client';
+import { api, ApiError, problemOf } from './client';
 
 // A 422 is data only for the calls whose screens show its body; every other refusal throws.
 
@@ -23,6 +23,24 @@ describe('api client', () => {
     await expect(refused).rejects.toBeInstanceOf(ApiError);
     await expect(api.llmReview('clinic', 'r1', { revision: 1 })).rejects.toMatchObject({ status: 422, message: 'The input guard blocked the review.' });
     await expect(api.quantumRound('clinic', 'r1', {} as never)).rejects.toMatchObject({ status: 422 });
+  });
+
+  it('tells an artefact that was not written from a request that failed', async () => {
+    answer(404, { error: 'not found' });
+    expect(await api.file('clinic', 'r1', '2-workflows/output.json')).toBeNull();
+    answer(500, { error: 'x' });
+    await expect(api.file('clinic', 'r1', '2-workflows/output.json')).rejects.toMatchObject({ status: 500, message: 'HTTP 500 for 2-workflows/output.json.' });
+    expect(api.fileUrl('clinic', 'r 1', 'console.log')).toBe('/api/cases/clinic/runs/r%201/files/console.log');
+  });
+
+  it('says what failed in words: the server\'s own, or that it cannot be reached', () => {
+    expect(problemOf(new ApiError('Something went wrong on the server.', 500))).toBe('Something went wrong on the server.');
+    // What the browsers say when there is no answer: "Failed to fetch", "Load failed", "NetworkError when attempting…".
+    expect(problemOf(new TypeError('Failed to fetch'))).toBe('The server cannot be reached.');
+    // A proxy in front of a server that is away answers for it, without a message of ours.
+    expect(problemOf(new ApiError('HTTP 502', 502))).toBe('The server cannot be reached.');
+    expect(problemOf(new ApiError('The model call could not be completed: x', 503))).toBe('The model call could not be completed: x.');
+    expect(problemOf(new ApiError('HTTP 500', 500))).toBe('HTTP 500.');
   });
 
   it('throws for other refusals, with the field a 400 blames', async () => {

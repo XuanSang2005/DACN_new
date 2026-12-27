@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { api, problemOf } from '../api/client';
 import type { CaseBrief, Job, RunBrief, RunDetail } from '../api/types';
 import { useLatest } from '../ui/latest';
 import { usePolling } from '../ui/usePolling';
-import { isNotFound, pageKey, runKey, shownError, shownFor, type Keyed, type PageError } from './route-data';
+import { answered, CALM, closed, failed, isNotFound, loadFor, openError, runKey, shownError, shownFor, type Keyed, type Source, type Trouble } from './route-data';
 import type { Route } from './routes';
 
 // Everything the frame loads from the server for the address on screen: the cases, the runs of
 // the chosen case, the chosen run, and whether a job is running. Each is stored with the address
-// it was loaded for and shown only for that address (route-data.ts); answers that come back out
-// of order are dropped (ui/latest.ts). While the user's own job runs, all of it is polled; while
-// someone else's runs, only the case list, slowly, to learn when the server is free again.
+// it was loaded for, and an answer counts only while that address is open (route-data.ts). While the
+// user's own job runs, or after a load has failed, all of it is polled; while someone else's job
+// runs, only the case list, slowly, to learn when the server is free again.
 
 const OWN_POLL = { everyMs: 2500, maxMs: 30_000 };
 const BUSY_POLL = { everyMs: 10_000, maxMs: 60_000 };
@@ -32,7 +32,7 @@ export interface AppData {
   external: string | null;
   /** A job runs on the server; `job` is null when it belongs to another user. */
   serverBusy: boolean;
-  /** The last failure on the page in the address, unless the user closed it. */
+  /** What could not be loaded for the page in the address and is asked for again, unless the user closed it. */
   error: string | null;
   clearError: () => void;
   /** Reloads the lists (after a case was added). */
@@ -49,59 +49,61 @@ export function useAppData(route: Route): AppData {
   const [server, setServer] = useState<{ job: Job | null; external: string | null; busy: boolean }>({ job: null, external: null, busy: false });
   const [runs, setRuns] = useState<Keyed<RunBrief[]> | null>(null);
   const [detail, setDetail] = useState<Keyed<RunDetail> | null>(null);
-  const [error, setError] = useState<PageError | null>(null);
-  const [closed, setClosed] = useState<PageError | null>(null);
+  const [trouble, setTrouble] = useState<Trouble>(CALM);
   const casesSeq = useLatest();
   const runsSeq = useLatest();
   const detailSeq = useLatest();
-  const page = pageKey(caseName, run);
-  const pageNow = useRef(page);
+  /** The address on screen now, for the answers that come back after the user has moved on. */
+  const open = useRef(route);
   useLayoutEffect(() => {
-    pageNow.current = page;
-  }, [page]);
+    open.current = route;
+  }, [route]);
 
-  const fail = useCallback((key: string, cause: unknown) => setError({ key, message: (cause as Error).message }), []);
+  const fail = useCallback((from: Source, cause: unknown) => {
+    const page = open.current;
+    setTrouble((t) => failed(t, from, page, problemOf(cause)));
+  }, []);
+  const good = useCallback((from: Source) => setTrouble((t) => answered(t, from)), []);
 
-  const loadCases = useCallback(async () => {
-    const apply = casesSeq.begin();
-    const key = pageNow.current;
-    try {
-      const c = await api.cases();
-      apply(() => {
-        setCases(c.cases);
-        setServer({ job: c.job, external: c.external, busy: c.busy === true });
-      });
-    } catch (cause) {
-      apply(() => fail(key, cause));
-      throw cause;
-    }
-  }, [casesSeq, fail]);
+  const loadCases = useCallback(() => loadFor(api.cases, casesSeq, () => true, {
+    value: (c) => {
+      setCases(c.cases);
+      setServer({ job: c.job, external: c.external, busy: c.busy === true });
+      good('cases');
+    },
+    error: (cause) => fail('cases', cause),
+  }), [casesSeq, fail, good]);
 
   const loadRuns = useCallback(async () => {
     if (!caseName) return;
-    const apply = runsSeq.begin();
-    const key = pageNow.current;
-    try {
-      const { runs: list } = await api.runs(caseName);
-      apply(() => setRuns({ key: caseName, value: list, missing: false }));
-    } catch (cause) {
-      apply(() => (isNotFound(cause) ? setRuns({ key: caseName, value: null, missing: true }) : fail(key, cause)));
-      throw cause;
-    }
-  }, [caseName, runsSeq, fail]);
+    await loadFor(() => api.runs(caseName), runsSeq, () => open.current.caseName === caseName, {
+      value: ({ runs: list }) => {
+        setRuns({ key: caseName, value: list, missing: false });
+        good('runs');
+      },
+      error: (cause) => {
+        if (!isNotFound(cause)) return fail('runs', cause);
+        setRuns({ key: caseName, value: null, missing: true });
+        good('runs');
+      },
+    });
+  }, [caseName, runsSeq, fail, good]);
 
   const loadDetail = useCallback(async () => {
     const key = runKey(caseName, run);
     if (!caseName || !key) return;
-    const apply = detailSeq.begin();
-    try {
-      const value = await api.run(caseName, run!);
-      apply(() => setDetail({ key, value, missing: false }));
-    } catch (cause) {
-      apply(() => (isNotFound(cause) ? setDetail({ key, value: null, missing: true }) : fail(pageKey(caseName, run), cause)));
-      throw cause;
-    }
-  }, [caseName, run, detailSeq, fail]);
+    await loadFor(() => api.run(caseName, run!), detailSeq, () => runKey(open.current.caseName, open.current.run) === key, {
+      value: (value) => {
+        setDetail({ key, value, missing: false });
+        good('detail');
+      },
+      error: (cause) => {
+        if (!isNotFound(cause)) return fail('detail', cause);
+        setDetail({ key, value: null, missing: true });
+        good('detail');
+      },
+    });
+  }, [caseName, run, detailSeq, fail, good]);
 
   // The case list (and whether a job runs) again whenever the case changes.
   useEffect(() => {
@@ -117,10 +119,11 @@ export function useAppData(route: Route): AppData {
   const shownRuns = shownFor(runs, caseName);
   const shownDetail = shownFor(detail, runKey(caseName, run));
   const ownRunning = server.job !== null || shownDetail?.value?.state === 'running';
+  const everything = ownRunning || openError(trouble, route) !== null;
   usePolling(async () => {
     await Promise.all([loadDetail(), loadCases(), loadRuns()]);
-  }, ownRunning, OWN_POLL);
-  usePolling(loadCases, !ownRunning && (server.busy || server.external !== null), BUSY_POLL);
+  }, everything, OWN_POLL);
+  usePolling(loadCases, !everything && (server.busy || server.external !== null), BUSY_POLL);
 
   const refreshLists = useCallback(async () => {
     await Promise.all([quiet(loadCases()), quiet(loadRuns())]);
@@ -140,8 +143,8 @@ export function useAppData(route: Route): AppData {
     job: server.job,
     external: server.external,
     serverBusy: server.busy,
-    error: shownError(error, closed, page),
-    clearError: () => setClosed(error),
+    error: shownError(trouble, route),
+    clearError: () => setTrouble(closed),
     refreshLists,
     reload,
   };

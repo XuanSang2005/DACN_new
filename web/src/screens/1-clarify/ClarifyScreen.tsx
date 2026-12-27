@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { BottomBar, Scroll } from '../../layout/Page';
-import { useRun } from '../../run/context';
-import { Button, cx, Empty, PageHead, Sheet } from '../../ui';
+import { StartAgain } from '../../layout/StartAgain';
+import { failureOf } from '../../layout/failure';
+import { useRun, type Drafts } from '../../run/context';
+import { Empty, PageHead, Sheet } from '../../ui';
+import { AnswerBar, SendButton } from './AnswerBar';
 import { ClarifyFailed } from './ClarifyFailed';
 import { QuestionCard } from './QuestionCard';
 import { QuestionList, Recorded } from './QuestionList';
-import { useAnswers, type Answers } from './useAnswers';
+import { useAnswers } from './useAnswers';
 import { fmtRun, plural } from '../../pipeline/format';
 import { pendingOf } from '../../pipeline/status';
 
@@ -18,7 +21,7 @@ export function ClarifyScreen() {
   const { detail, drafts } = useRun();
   const answers = useAnswers();
   const { asked, recorded, editable } = answers;
-  /** This run was started again after a rejection: what had to change. */
+  /** This run was started from another one: which, and why. */
   const carried = editable ? drafts.carried : undefined;
   const [picked, setPicked] = useState<string | null>(null);
   const index = Math.max(0, asked.findIndex((i) => i.id === picked));
@@ -49,7 +52,8 @@ export function ClarifyScreen() {
           <Empty>{pending === 'running' ? 'The questions show here as soon as the step is written.' : pending === 'ahead' ? 'The input is checked first.' : 'No questions to answer.'}</Empty>
           {recorded.length > 0 && <Sheet><Recorded issues={recorded} /></Sheet>}
         </Scroll>
-        {editable && <BottomBar><SendButton answers={answers} text="Run steps 2–9" /></BottomBar>}
+        {editable ? <BottomBar><SendButton answers={answers} text="Run steps 2–9" /></BottomBar>
+          : failureOf(detail)?.recovery === 'start-again' && <BottomBar><StartAgain size="lg">Start a new run</StartAgain></BottomBar>}
       </>
     );
   }
@@ -59,15 +63,10 @@ export function ClarifyScreen() {
       <Scroll className="grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-x-6">
         <div className="grid min-w-0 gap-3">
           {head}
-          {carried && (
-            <p className="m-0 border-l-2 border-accent pl-2.5 text-ink-2">
-              Started again after the model of {fmtRun(carried.run)} was rejected{carried.change ? <>: <b className="font-semibold text-ink">{carried.change}</b></> : '.'}
-              {' '}{carried.answers.length > 0 ? 'Its answers are filled in. ' : ''}The same answers give the same model, so change or add one.
-            </p>
-          )}
+          {carried && <StartedFrom carried={carried} />}
           <QuestionList asked={asked} recorded={recorded} currentId={current.id} isAnswered={answers.isAnswered} assumedFor={answers.assumedFor} onPick={setPicked} />
         </div>
-        <QuestionCard issue={current} index={index} total={asked.length} value={answers.valueOf(current)} editable={editable} assumed={answers.assumedFor(current)}
+        <QuestionCard issue={current} index={index} total={asked.length} value={answers.valueOf(current)} editable={editable} assumed={answers.assumedFor(current)} maybe={answers.maybeFor(current)}
           onType={(text) => answers.type(current, text)} prev={asked[index - 1]} next={asked[index + 1]} onPick={setPicked} />
       </Scroll>
       <AnswerBar answers={answers} />
@@ -75,36 +74,16 @@ export function ClarifyScreen() {
   );
 }
 
-/** Under the questions: how many are answered, and the button that sends them. */
-function AnswerBar({ answers }: { answers: Answers }) {
-  const { asked, editable, isAnswered, assumedFor, error } = answers;
-  const count = asked.filter(isAnswered).length;
-  const assumed = asked.filter((i) => assumedFor(i) !== null).length;
-  const rest = editable
-    ? assumed > 0 ? `${plural(assumed, 'unanswered question')} will take the recommended option as an assumed answer, not confirmed by the Solution Architect.` : 'Send any time; questions left blank become open questions.'
-    : assumed > 0 ? `${plural(assumed, 'question')} took the recommended option as an assumed answer. To answer more, start a new run.` : 'This run is past the answering step; to answer more, start a new run.';
+/** Why this run was started from another one, and what that means for the answers filled in (run/start-again.ts). */
+function StartedFrom({ carried: { run, after, change, answers } }: { carried: NonNullable<Drafts['carried']> }) {
+  const from = fmtRun(run);
   return (
-    <BottomBar>
-      <div role="img" aria-label={`Solution Architect answered ${count} of ${asked.length} questions; ${assumed} assumed`} className="flex flex-none flex-wrap gap-[3px]">
-        {asked.map((i) => (
-          <span key={i.id} className={cx('h-2.5 w-[22px] border-[1.5px]', isAnswered(i) ? 'border-accent bg-accent' : assumedFor(i) ? 'border-dashed border-accent bg-accent-soft' : 'border-rule bg-sheet')} />
-        ))}
-      </div>
-      <span className="min-w-0 flex-[1_1_240px]">
-        <b className="font-semibold">Solution Architect answered {count}/{asked.length}.</b>{' '}
-        <span className="text-ink-2">{rest}</span>
-      </span>
-      {error && <span role="alert" className="text-bad">{error}</span>}
-      {editable && <SendButton answers={answers} text="Send and run steps 2–9" />}
-    </BottomBar>
-  );
-}
-
-function SendButton({ answers, text }: { answers: Answers; text: string }) {
-  const { detail } = useRun();
-  return (
-    <Button variant="accent" size="lg" disabled={answers.sending || detail.job !== null} onClick={answers.submit} className="ml-auto">
-      {answers.sending ? 'Sending…' : text} <span aria-hidden>→</span>
-    </Button>
+    <p className="m-0 border-l-2 border-accent pl-2.5 text-ink-2">
+      {after === 'failed' ? `Started again after the run of ${from} stopped before it was done.`
+        : after === 'done' ? `Started from the run of ${from}.`
+        : <>Started again after the model of {from} was rejected{change ? <>: <b className="font-semibold text-ink">{change}</b></> : '.'}</>}
+      {answers.length > 0 && ' Its answers are filled in.'}
+      {after !== 'failed' && ' The same answers give the same model, so change or add one.'}
+    </p>
   );
 }

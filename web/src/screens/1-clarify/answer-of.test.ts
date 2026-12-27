@@ -23,6 +23,12 @@ describe('answerOf', () => {
     expect(answerOf(issue, { ...open, sent: [{ question: 'Who may cancel?', answer: 'Older run.' }] })).toBe('Older run.');
   });
 
+  it('takes the same question in other spacing or case for the same, as the pipeline does', () => {
+    expect(answerOf(issue, { ...open, sent: [{ question: ' who may  CANCEL? ', answer: 'From a file.' }] })).toBe('From a file.');
+    expect(answerOf(issue, { ...open, carried: [{ question: 'Who may cancel? ', answer: 'Carried.' }] })).toBe('Carried.');
+    expect(answerOf(issue, { ...open, sent: [{ question: 'Who may cancel a booking?', answer: 'Other question.' }] })).toBe('');
+  });
+
   it('shows only what the run was built with once it takes no more answers', () => {
     const late = { ...open, editable: false, drafts: { I1: 'Typed too late.' }, carried: [{ question: 'Who may cancel?', answer: 'Not sent.' }] };
     expect(answerOf(issue, late)).toBe('');

@@ -6,6 +6,9 @@ describe('queryMessage', () => {
   it('explains a failed GitHub sign-in', () => {
     expect(queryMessage('github')).toBe('GitHub sign-in failed. Try again or use email and password.');
   });
+  it('sends the owner of a password account to the form below', () => {
+    expect(queryMessage('github-email')).toBe('An account with the email of your GitHub account already exists. Sign in with its email and password.');
+  });
   it('says nothing without an error, and something general for an unknown one', () => {
     expect(queryMessage(null)).toBeNull();
     expect(queryMessage('')).toBeNull();

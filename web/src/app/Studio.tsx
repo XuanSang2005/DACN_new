@@ -30,6 +30,8 @@ export function Studio({ user, onSignOut }: { user: User; onSignOut: () => void 
   useEffect(() => {
     if (caseName && isRunId(run)) setLastRun({ caseName, run });
   }, [caseName, run]);
+  /** Results of the run on screen that could not be loaded yet (run/artefact-cache.ts). */
+  const [unread, setUnread] = useState<string | null>(null);
   /** Requirements of the input on the new-run screen, for step 0 on the track. */
   const [newTotal, setNewTotal] = useState<number | null>(null);
 
@@ -64,10 +66,10 @@ export function Studio({ user, onSignOut }: { user: User; onSignOut: () => void 
     <div className="flex h-full min-h-[560px] flex-col">
       <Header route={route} cases={cases ?? []} runs={runs} state={detail?.state ?? null} job={job} lastRun={lastRun?.caseName === caseName ? lastRun.run : null}
         user={user} onSignOut={onSignOut} />
-      {data.error && (
+      {(data.error ?? unread) && (
         <div role="alert" className="flex flex-none items-center justify-between gap-3 border-b border-bad bg-bad-soft px-4 py-2 text-bad sm:px-7">
-          {data.error}
-          <Button size="sm" variant="quiet" onClick={data.clearError}>Close</Button>
+          {data.error ?? `Some results of this run could not be loaded: ${unread}`} Trying again…
+          {data.error && <Button size="sm" variant="quiet" onClick={data.clearError}>Close</Button>}
         </div>
       )}
       {external && !isNew && !isHistory && (
@@ -88,7 +90,7 @@ export function Studio({ user, onSignOut }: { user: User; onSignOut: () => void 
         <HistoryScreen caseName={caseName} runs={runs} current={lastRun?.caseName === caseName ? lastRun.run : null}
           href={(id) => `#${toHash({ caseName, run: id, view: 'overview' })}`} newRunHref={`#${toHash({ caseName, run: NEW_RUN, view: 'overview' })}`} />
       ) : detail && caseName && run ? (
-        <RunProvider key={`${caseName}/${run}`} caseName={caseName} run={run} detail={detail} reload={data.reload} go={go} redirect={leadOn}>
+        <RunProvider key={`${caseName}/${run}`} caseName={caseName} run={run} detail={detail} reload={data.reload} go={go} redirect={leadOn} onTrouble={setUnread}>
           <RunScreen view={route.view} rev={route.rev} />
         </RunProvider>
       ) : (

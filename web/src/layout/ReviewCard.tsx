@@ -67,7 +67,7 @@ export function ReviewCard({ issuesOpen = false }: { issuesOpen?: boolean }) {
           {open ? <><b className="font-semibold text-wait">{open}</b>{latest ? '.' : `; accepting leaves ${left === 1 ? 'it' : 'them'} open.`}</> : 'Nothing is left open.'}
           {' '}The loop stopped: {STOP_LABEL[pkg.stopped] ?? pkg.stopped}.
         </p>
-        {latest?.decision === 'reject' && <AfterReject comment={latest.comment} />}
+        {latest?.decision === 'reject' && <AfterReject />}
         {latest ? <ChangeDecision>{controls}</ChangeDecision> : controls}
         {error && <p role="alert" className="m-0 text-bad">{error}</p>}
         {findings.length > 0 && <FindingList findings={findings} />}

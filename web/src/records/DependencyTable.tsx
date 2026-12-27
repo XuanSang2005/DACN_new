@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Relationship } from '../api/types';
 import { useRun } from '../run/context';
 import { BasisLegend, BasisMark, cx, Reqs, Segments, useMore } from '../ui';
+import { lineNumber } from './diagram/edges';
 import { filterDependencies, type BasisFilter } from './filter';
 import { FILTER_FROM, TableFilter } from './TableFilter';
 import { NONE, TD, TH } from './table';
@@ -62,7 +63,7 @@ export function DependencyTable({ relationships, names, limit = 12 }: Dependency
             {shown.map((r) => (
               <tr key={r.id} className="border-b border-line-2">
                 <td className={cx(TD, 'whitespace-nowrap font-mono text-tag font-medium')}>
-                  <span className="inline-flex items-center gap-1.5"><BasisMark basis={r.basis} />{r.id.replace(/^REL/, '')}</span>
+                  <span className="inline-flex items-center gap-1.5"><BasisMark basis={r.basis} />{lineNumber(r.id)}</span>
                 </td>
                 <td className={cx(TD, 'font-semibold')}>
                   {names.get(r.from) ?? r.from} <span aria-hidden className="text-accent">→</span> {names.get(r.to) ?? r.to}

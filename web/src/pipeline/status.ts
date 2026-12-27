@@ -59,7 +59,7 @@ export const STOP_LABEL: Record<string, string> = {
   no_issues: 'no issues left',
   settled: 'every issue settled',
   no_progress: 'step 7 changed nothing more',
-  limit: '2 restructure passes used',
+  limit: 'all restructure passes used',
   blocked: 'blocking finding',
 };
 

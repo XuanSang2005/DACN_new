@@ -3,22 +3,25 @@ import { api } from '../api/client';
 import { nextStep } from '../pipeline/status';
 import { stepMeta } from '../pipeline/steps';
 import { useRun } from '../run/context';
-import { Button, Spinner } from '../ui';
+import { Button, LinkButton, Spinner } from '../ui';
 import { failureOf } from './failure';
 
 // The band under the track: which step a running run is on (with its log and a stop button), or
-// why a run stopped without finishing. Nothing for a run that is done or waiting.
+// why a run stopped without finishing (and its log). Nothing for a run that is done or waiting.
 
 export function RunBanner() {
-  const { detail } = useRun();
+  const { detail, caseName, run } = useRun();
   if (detail.state === 'running') return <Running />;
   const failure = failureOf(detail);
   if (!failure) return null;
   return (
-    <div role="alert" className="flex-none border-b border-bad bg-bad-soft px-4 py-2.5 sm:px-7">
-      <p className="m-0 font-semibold text-bad">{failure.title}</p>
-      <p className="m-0 mt-0.5 break-words font-mono text-meta text-ink">{failure.message}</p>
-      {failure.hint && <p className="m-0 mt-1 text-ink-2">{failure.hint}</p>}
+    <div role="alert" className="flex flex-none items-start justify-between gap-4 border-b border-bad bg-bad-soft px-4 py-2.5 sm:px-7">
+      <div className="min-w-0">
+        <p className="m-0 font-semibold text-bad">{failure.title}</p>
+        <p className="m-0 mt-0.5 break-words font-mono text-meta text-ink">{failure.message}</p>
+        <p className="m-0 mt-1 text-ink-2">{failure.hint}</p>
+      </div>
+      {detail.log && <LinkButton size="sm" variant="quiet" href={api.fileUrl(caseName, run, 'console.log')} target="_blank" rel="noreferrer">Open log</LinkButton>}
     </div>
   );
 }

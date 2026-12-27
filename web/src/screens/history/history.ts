@@ -49,3 +49,7 @@ export function took(run: RunHistory): string | null {
 
 /** `claude-opus-5-5` → `opus-5-5`; other names as they are. */
 export const shortModel = (model: string | null) => (model ? model.replace(/^claude-/, '') : null);
+
+/** Whether the LLM was called for this run or earlier replies were used again; null when it needed none yet. */
+export const replies = ({ useCache, cost }: RunHistory): string | null =>
+  useCache === null ? null : !useCache ? 'new calls' : cost.calls > 0 ? 'some replies reused' : 'replies reused';

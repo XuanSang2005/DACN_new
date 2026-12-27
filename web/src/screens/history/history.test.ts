@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunHistory } from '../../api/types';
-import { counts, matches, newestFirst, shortModel, took } from './history';
+import { counts, matches, newestFirst, replies, shortModel, took } from './history';
 
 const run = (over: Partial<RunHistory>): RunHistory => ({
   run: 'r', state: 'done', phase: 'all', startedAt: null, revision: null, stopped: null, decision: null,
@@ -23,6 +23,14 @@ describe('history', () => {
       run({ run: '2026-11-02T00-00-00-000Z' }),
     ];
     expect(newestFirst(runs).map((r) => r.run)).toEqual(['b', 'a', '2026-11-02T00-00-00-000Z', '2026-11-01T00-00-00-000Z']);
+  });
+
+  it('says whether the replies of the LLM were new', () => {
+    const cost = (calls: number) => ({ calls, tokens: 100, ms: 1 });
+    expect(replies(run({ useCache: false, cost: cost(9) }))).toBe('new calls');
+    expect(replies(run({ useCache: true, cost: cost(0) }))).toBe('replies reused');
+    expect(replies(run({ useCache: true, cost: cost(3) }))).toBe('some replies reused');
+    expect(replies(run({ useCache: null }))).toBeNull();
   });
 
   it('writes how long a finished run took and shortens Claude model names', () => {

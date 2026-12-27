@@ -19,6 +19,7 @@ const FALLBACK: Record<number, string> = {
 export function queryMessage(error: string | null): string | null {
   if (error === null || error === '') return null;
   if (error === 'github') return 'GitHub sign-in failed. Try again or use email and password.';
+  if (error === 'github-email') return 'An account with the email of your GitHub account already exists. Sign in with its email and password.';
   return 'Sign-in failed. Try again.';
 }
 

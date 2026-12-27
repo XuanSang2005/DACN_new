@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextStep, pendingOf } from './status';
+import { nextStep, pendingOf, STOP_LABEL } from './status';
 import { detail, row } from './track.fixtures';
 
 const running = (rows: string[], loop: { stopped: string; revision: number; openIssueIds: string[] } | null = null) =>
@@ -23,5 +23,11 @@ describe('a step with no output yet', () => {
     expect(nextStep(drawing)).toBe('8-render');
     expect(pendingOf(drawing, '7-restructure')).toBeNull();
     expect(pendingOf(drawing, '8-render')).toBe('running');
+  });
+});
+
+describe('why the loop stopped', () => {
+  it('names no number of passes: stored runs had a limit of two, newer ones have three', () => {
+    expect(STOP_LABEL.limit).toBe('all restructure passes used');
   });
 });

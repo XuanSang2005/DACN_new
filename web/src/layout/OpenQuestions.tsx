@@ -2,9 +2,9 @@ import type { OpenQuestion } from '../api/types';
 import { useRun } from '../run/context';
 import { cx, Sheet, useFade } from '../ui';
 
-// The Solution Architect questions that are still unanswered and so may change the model. A question the pipeline
-// went on with by assuming its recommended option shows that assumption. Focusing a component in
-// the diagram narrows the list to the questions that touch it.
+// The Solution Architect questions that are still unanswered and so may change the model: those of step 1, and those
+// steps 6 and 7 raised on the way, which are not in Clarify. A question the pipeline went on with by assuming its
+// recommended option shows that assumption. Focusing a component in the diagram narrows the list to the questions that touch it.
 
 interface OpenQuestionsProps {
   /** Component names by id. */
@@ -62,7 +62,7 @@ function QuestionItem({ question: q }: { question: OpenQuestion }) {
   const from = q.requirementIds.join(' ') || 'no source';
   const touches = q.componentIds.length ? ` → ${q.componentIds.join(' · ')}` : '';
   return (
-    <li className="grid grid-cols-[34px_minmax(0,1fr)] gap-2.5 border-b border-line-2 px-3.5 py-2">
+    <li className="grid grid-cols-[40px_minmax(0,1fr)] gap-2.5 border-b border-line-2 px-3.5 py-2">
       <span className="h-[22px] self-start rounded-[2px] border-[1.5px] border-wait text-center font-mono text-meta font-semibold leading-[19px] text-wait">{q.id}</span>
       <span className="min-w-0">
         <span className="clamp-2" title={q.question}>{q.question}</span>
