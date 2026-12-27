@@ -1,8 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { LEGEND_SKIN } from './plantuml-legend.js';
 
-// puml → svg through tools/plantuml.jar, shared by the steps that draw a diagram (8-render, 14-deployment).
+// puml → svg through tools/plantuml.jar, shared by the steps that draw a diagram (8-render, 13-integration, 14-deployment).
 // Leaves the process; each step wraps the result into its own finding.
 
 const DEFAULT_JAR = fileURLToPath(new URL('../../tools/plantuml.jar', import.meta.url));
@@ -21,11 +22,13 @@ export interface PlantUmlResult {
 }
 
 /**
- * One look for every generated diagram: light boxes with a dark outline and a white legend. The font
- * stays PlantUML's default, whose widths match the SVG text. Colours that carry meaning (the basis of a
+ * One look for every generated diagram: light boxes with a dark outline and a white legend in a fine frame. The font
+ * has a name, so that PlantUML measures the text with the font the SVG then asks for: with its default, sans-serif, a
+ * browser shows another one and stretches it to the measured width. Colours that carry meaning (the basis of a
  * relationship, an unknown mode) are set per arrow and override this.
  */
 export const PLANTUML_SKIN: readonly string[] = [
+  'skinparam defaultFontName Arial',
   'skinparam ArrowColor #333333',
   'skinparam ArrowFontColor #333333',
   'skinparam componentBackgroundColor #F7FAFD',
@@ -38,9 +41,7 @@ export const PLANTUML_SKIN: readonly string[] = [
   'skinparam databaseBorderColor #2F4F6F',
   'skinparam packageBorderColor #8A97A6',
   'skinparam frameBorderColor #8A97A6',
-  'skinparam legendBackgroundColor #FFFFFF',
-  'skinparam legendBorderColor #C9CDD3',
-  'skinparam legendFontSize 11',
+  ...LEGEND_SKIN,
 ];
 
 /**
@@ -120,7 +121,8 @@ export function runPlantUml(puml: string, options: RenderOptions = {}): Promise<
     child.on('error', (error) => settle(failed(`Could not start java to run PlantUML: ${error.message}.`)));
     child.on('close', (code) => {
       if (code === 0) {
-        settle({ svg: Buffer.concat(stdout).toString('utf8') });
+        // What holds the legend open (plantuml-legend.ts), the transparent spacers and the spaces beside its texts, is not needed once it is laid out.
+        settle({ svg: Buffer.concat(stdout).toString('utf8').replace(/<image\b[^>]*\/>|<text\b[^>]*>\s*<\/text>/g, '') });
         return;
       }
       const detail = Buffer.concat(stderr)

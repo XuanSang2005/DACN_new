@@ -5,9 +5,9 @@ import { fitScale, startOffset, startScale, type Size } from './zoom';
 
 // A frame a large drawing is panned and zoomed in. The drawing is laid out at its own size and
 // scaled; it opens whole when that is readable, else as wide as the frame (zoom.ts), always above
-// the zoom controls, which keep a band of their own at the bottom. Children are placed in drawing
-// units; the scale is also on the CSS variable --zoom, so a child can keep a constant screen size
-// with `scale(calc(1 / var(--zoom)))`.
+// the zoom controls, which keep a band of their own at the bottom. A drag does not select the text it
+// passes; that of an overlay can be copied. Children are placed in drawing units; the scale is also on
+// the CSS variable --zoom, so a child can keep a constant screen size with `scale(calc(1 / var(--zoom)))`.
 
 interface ZoomFrameProps {
   /** Size of the drawing in CSS pixels at scale 1; null while it loads. */
@@ -27,6 +27,7 @@ interface ZoomFrameProps {
 
 /** Room kept free around the drawing inside the frame, in pixels: each side, the top, and the controls at the bottom. */
 const PAD = { side: 16, top: 12, bottom: 50 };
+const FOCUS_PAD = { left: PAD.side, right: PAD.side, top: PAD.top, bottom: PAD.bottom };
 /** From the centre of the frame to the centre of the room the drawing is placed in. */
 const LIFT = (PAD.top - PAD.bottom) / 2;
 
@@ -62,9 +63,9 @@ export function ZoomFrame({ size, resetKey, label, onClick, className, overlay, 
   return (
     <div ref={area} {...view.handlers} tabIndex={0} role="group"
       aria-label={`${label}. Drag or use the arrow keys to pan, + and - to zoom, 0 to fit.`}
-      className={cx('relative cursor-grab touch-none overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent active:cursor-grabbing', className)}>
-      <div className="absolute left-1/2 top-1/2 origin-center" style={placed}>{children}</div>
-      {overlay}
+      className={cx('relative cursor-grab touch-none select-none overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent active:cursor-grabbing', className)}>
+      <div className="absolute left-1/2 top-1/2 origin-center" style={placed} onFocus={(e) => view.onFocus(e, FOCUS_PAD)}>{children}</div>
+      <div className="select-text">{overlay}</div>
       <ZoomControls zoom={view.zoom} onIn={view.zoomIn} onOut={view.zoomOut} onFit={() => fit()} />
     </div>
   );

@@ -1,3 +1,4 @@
+import type { Basis } from '../../contracts/model.js';
 import {
   type Communication, type Connector, type ConnectorKind, type Consistency, type Coordination, type ExternalLink,
   type IntegratedQuantum, type ScenarioCheck, sagaOf, type Style,
@@ -19,6 +20,7 @@ import type { Context } from './normalize.js';
 const COMMUNICATION: Record<string, Communication> = { SYNC: 'sync', ASYNC: 'async', UNKNOWN: 'unknown', sync: 'sync', async: 'async', unknown: 'unknown' };
 const KIND: Record<Communication, ConnectorKind> = { sync: 'call', async: 'message', unknown: 'unknown' };
 const KIND_ORDER: ConnectorKind[] = ['call', 'message', 'shared_data', 'unknown'];
+const strongest = (bases: readonly string[]): Basis => (bases.includes('explicit') ? 'explicit' : bases.includes('inferred') ? 'inferred' : 'unknown');
 
 export function buildQuanta(ctx: Context, k: IntegrationKnowledge): IntegratedQuantum[] {
   const { style } = ctx.input;
@@ -32,6 +34,7 @@ export function buildQuanta(ctx: Context, k: IntegrationKnowledge): IntegratedQu
       style: s, styleSource: approved ? 'approved_bundle' : 'none',
       distribution: s === 'unknown' ? 'unknown' : k.features.get(s)?.distribution ?? 'unknown',
       labels: [...new Set(g.componentIds.flatMap((c) => ctx.input.labels[c] ?? []))].sort(),
+      relationshipIds: ctx.input.relationships.filter((r) => ctx.quantumOf.get(r.from) === g.id && ctx.quantumOf.get(r.to) === g.id).map((r) => r.id),
     };
   });
 }
@@ -45,6 +48,7 @@ interface Draft {
   edgeIds: string[];
   storeIds: Set<string>;
   sources: Set<string>;
+  bases: string[];
   /** The `to` components of the carried relationships. */
   targets: Set<string>;
   notes: string[];
@@ -57,7 +61,7 @@ export function buildConnectors(ctx: Context): Connector[] {
   const draftOf = (from: string, to: string, kind: ConnectorKind, communication: Communication) => {
     const key = `${from}|${to}|${kind}`;
     let d = drafts.get(key);
-    if (!d) drafts.set(key, d = { from, to, kind, communication, relationshipIds: [], edgeIds: [], storeIds: new Set(), sources: new Set(), targets: new Set(), notes: [] });
+    if (!d) drafts.set(key, d = { from, to, kind, communication, relationshipIds: [], edgeIds: [], storeIds: new Set(), sources: new Set(), bases: [], targets: new Set(), notes: [] });
     return d;
   };
 
@@ -71,6 +75,7 @@ export function buildConnectors(ctx: Context): Connector[] {
     d.relationshipIds.push(r.id);
     if (edge) d.edgeIds.push(edge.id);
     d.targets.add(r.to);
+    d.bases.push(r.basis);
     for (const s of r.sourceRequirementIds) d.sources.add(s);
   }
 
@@ -108,7 +113,8 @@ export function buildConnectors(ctx: Context): Connector[] {
     ];
     return {
       id: `X${i + 1}`, fromQuantum: d.from, toQuantum: d.to, communication: d.communication, consistency, coordination: 'unknown', kind: d.kind,
-      relationshipIds: d.relationshipIds, edgeIds: d.edgeIds, storeIds, sourceRequirementIds: [...d.sources].sort(), basis: basis.join(' '), saga: null,
+      relationshipIds: d.relationshipIds, edgeIds: d.edgeIds, storeIds, sourceRequirementIds: [...d.sources].sort(),
+      evidence: d.kind === 'shared_data' ? 'inferred' : strongest(d.bases), basis: basis.join(' '), saga: null,
     };
   });
   return withCoordination(connectors, input.scenarios);
@@ -150,49 +156,44 @@ function withCoordination(connectors: Connector[], scenarios: Context['input']['
   });
 }
 
-/** Each external system with the quanta that use it or that it uses. */
+/** Each external system with the quanta that use it or that it uses, and every dependency between them. */
 export function externalLinks(ctx: Context): ExternalLink[] {
   return [...ctx.external].map((id) => {
     const rels = ctx.input.relationships.filter((r) => r.from === id || r.to === id);
-    const quanta = [...new Set(rels.map((r) => ctx.quantumOf.get(r.from === id ? r.to : r.from)).filter((q): q is string => !!q))]
-      .sort((a, b) => ctx.order.get(a)! - ctx.order.get(b)!);
-    return { componentId: id, name: ctx.names.get(id) ?? id, quantumIds: quanta, relationshipIds: rels.map((r) => r.id) };
+    const dependencies = rels.flatMap((r): ExternalLink['dependencies'] => {
+      const quantumId = ctx.quantumOf.get(r.from === id ? r.to : r.from);
+      return quantumId ? [{ id: r.id, quantumId, from: r.from === id ? 'external' : 'quantum', mode: r.mode, basis: strongest([r.basis]) }] : [];
+    });
+    const quantumIds = [...new Set(dependencies.map((d) => d.quantumId))].sort((a, b) => ctx.order.get(a)! - ctx.order.get(b)!);
+    return { componentId: id, name: ctx.names.get(id) ?? id, quantumIds, relationshipIds: rels.map((r) => r.id), dependencies };
   });
 }
 
-/** Each step 5 scenario projected on the quanta: the path, the crossings and the connectors that carry them. */
+/**
+ * Each step 5 scenario projected on the quanta: the quanta it visits, and the connectors its dependencies cross. Two
+ * components listed next to each other are not a call, so only the dependencies the scenario names make a crossing; each of
+ * them is in a connector, because connectors are built from the same dependencies.
+ */
 export function scenarioChecks(ctx: Context, connectors: readonly Connector[]): ScenarioCheck[] {
   const rels = new Map(ctx.input.relationships.map((r) => [r.id, r]));
-  const interacting = connectors.filter((c) => c.kind !== 'shared_data');
   return ctx.input.scenarios.map((s) => {
     const path: string[] = [];
     for (const c of s.componentIds) {
       const q = ctx.quantumOf.get(c);
       if (q && path.at(-1) !== q) path.push(q);
     }
-    const pairs = new Map<string, [string, string]>();
-    for (let i = 1; i < path.length; i++) pairs.set(`${path[i - 1]}→${path[i]}`, [path[i - 1]!, path[i]!]);
+    const crossings = new Set<string>();
     for (const id of s.relationshipIds) {
       const r = rels.get(id);
       const from = r && ctx.quantumOf.get(r.from);
       const to = r && ctx.quantumOf.get(r.to);
-      if (from && to && from !== to && !pairs.has(`${to}→${from}`)) pairs.set(`${from}→${to}`, [from, to]);
+      if (from && to && from !== to) crossings.add(`${from}→${to}`);
     }
-    const carriedBy = new Set<string>();
-    let missing = 0;
-    for (const [a, b] of pairs.values()) {
-      // The connectors carrying the scenario's own relationships first, else those in the path's direction, else the reverse.
-      const between = (x: string, y: string) => interacting.filter((c) => c.fromQuantum === x && c.toQuantum === y);
-      const own = [...between(a, b), ...between(b, a)].filter((c) => c.relationshipIds.some((r) => s.relationshipIds.includes(r)));
-      const found = own.length ? own : between(a, b).length ? between(a, b) : between(b, a);
-      if (!found.length) missing++;
-      for (const c of found) carriedBy.add(c.id);
-    }
-    const connectorIds = interacting.filter((c) => carriedBy.has(c.id)).map((c) => c.id);
-    const status: ScenarioCheck['status'] = path.length === 0 ? 'unknown' : pairs.size === 0 ? 'local' : missing ? 'missing_connector' : 'carried';
+    const used = connectors.filter((c) => c.relationshipIds.some((r) => s.relationshipIds.includes(r)));
     return {
-      scenarioId: s.id, quantaPath: path, crossings: [...pairs.keys()], connectorIds,
-      syncCrossings: interacting.filter((c) => carriedBy.has(c.id) && c.communication === 'sync').length, status,
+      scenarioId: s.id, quantaPath: path, crossings: [...crossings], connectorIds: used.map((c) => c.id),
+      syncCrossings: used.filter((c) => c.communication === 'sync').length,
+      status: crossings.size ? 'carried' : path.length === 0 ? 'unknown' : new Set(path).size > 1 ? 'no_dependency' : 'local',
     };
   });
 }

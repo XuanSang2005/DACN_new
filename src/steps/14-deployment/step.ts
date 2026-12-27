@@ -111,7 +111,7 @@ export async function buildDeployment(input: DeploymentInput, facts: readonly De
   const { model, findings: editFindings } = derive(input, facts, edits);
   const findings = [...editFindings, ...checkModel(input, facts, model)];
   const smetana = options.draw !== false && !graphvizAvailable();
-  const puml = generateDeployment(model, { ...(options.title ? { title: options.title } : {}), smetana });
+  const puml = generateDeployment(model, { ...(options.title ? { title: options.title } : {}), smetana, facts, input });
   if (options.draw === false || model.nodes.length === 0) return { model, findings, puml };
   if (smetana) findings.push(finding(RULES.LAYOUT_FALLBACK, 'info', '/svg', 'Graphviz is not installed; the diagram is drawn with the smetana layout.'));
   const rendered = await runPlantUml(puml, options.render);

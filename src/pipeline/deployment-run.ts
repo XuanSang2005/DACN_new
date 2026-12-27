@@ -5,10 +5,11 @@ import {
   buildDeployment, type CallUsage, type DeploymentDecision, type DeploymentFact, type DeploymentInput, type DeploymentModel, deployedElements, extractFacts,
   FactReviewRequest, type FactReview, type LaterQuestion, type PlacementEdit, PlacementRequest, reviewedFacts,
 } from '../steps/14-deployment/step.js';
+import { aboutOf, derive } from '../steps/14-deployment/derive.js';
 import type { RunHandle } from '../store/run-store.js';
 import { Scratch } from '../store/scratch.js';
 import {
-  DeploymentBadRequest, deploymentInput, DeploymentRefused, integrationReadiness, type IntegrationReadiness, traceRows, type TraceRow,
+  DeploymentBadRequest, deploymentInput, deploymentInputDigest, DeploymentRefused, integrationReadiness, type IntegrationReadiness, traceRows, type TraceRow,
 } from './deployment-input.js';
 import { currentRevision, isAccepted } from './revision-artefacts.js';
 
@@ -97,7 +98,7 @@ export async function computeDeployment(run: RunHandle, options: DeploymentRunOp
   const result = await withScratch(run, factsDir, (artefactDir) => deps.extractFacts(input, { artefactDir, useCache: options.useCache ?? true }));
   const blocking = result.findings.find((f) => f.severity === 'blocking' && f.ruleId.startsWith('LLM-'));
   if (result.facts.length === 0 && blocking) throw new DeploymentLlmFailed(`The model gave no usable answer: ${blocking.message}`, result.findings);
-  const state: StateFile = { inputDigest: digestOf(input), factsDigest: digestOf({ factsDir, facts: result.facts }), factsDir, computedAt: now.toISOString(), usage: result.usage, callFindings: result.findings, facts: result.facts };
+  const state: StateFile = { inputDigest: deploymentInputDigest(input), factsDigest: digestOf({ factsDir, facts: result.facts }), factsDir, computedAt: now.toISOString(), usage: result.usage, callFindings: result.findings, facts: result.facts };
   await run.write([
     { path: `${dirOf(revision)}/input.json`, kind: 'json', value: input },
     { path: `${dirOf(revision)}/state.json`, kind: 'json', value: state },
@@ -106,27 +107,44 @@ export async function computeDeployment(run: RunHandle, options: DeploymentRunOp
   return deploymentStatus(run);
 }
 
+/** The input as it is read now, or why it cannot be. */
+async function inputNow(run: RunHandle, revision: number): Promise<{ input: DeploymentInput | null; reason: string | null }> {
+  try {
+    return { input: await deploymentInput(run, revision), reason: null };
+  } catch (error) {
+    if (!(error instanceof DeploymentRefused)) throw error;
+    return { input: null, reason: error.message };
+  }
+}
+
+/** The stored computation to build on: with the input as it reads now while that is the same one, so an input stored with less is filled in. */
 async function computed(run: RunHandle): Promise<Stored> {
   const revision = await acceptedRevision(run);
   const s = await stored(run, revision);
   if (!s) throw new DeploymentRefused('Compute the deployment model first.');
-  return s;
+  const { input } = await inputNow(run, revision);
+  return input && deploymentInputDigest(input) === s.state.inputDigest ? { ...s, input } : s;
 }
 
-/** A reviewer's placement edit: move an artifact to a node or to a new node, or set a node's kind. */
+/**
+ * A reviewer's placement edit: move an artifact to a node or to a new node, keep it where it is, or set a node's kind. The
+ * request names records by id, which are positions; what they stand for now is stored with the edit, so a fact reviewed
+ * later does not turn it into an edit of another record.
+ */
 export async function editPlacement(run: RunHandle, request: unknown, options: DeploymentRunOptions = {}, now = new Date()): Promise<DeploymentStatus> {
   const parsed = PlacementRequest.safeParse(request);
   if (!parsed.success) throw new DeploymentBadRequest(`Invalid placement edit: ${parsed.error.issues[0]?.message ?? 'bad body'}`);
   const s = await computed(run);
-  const model = await run.json<ModelFile>(`${dirOf(s.revision)}/model.json`);
+  const before = derive(s.input, reviewedFacts(s.facts, s.reviews), s.edits);
+  const { artifacts, nodes } = before.model;
   const e = parsed.data;
   const errors: string[] = [];
-  if ('artifactId' in e && !model?.artifacts.some((a) => a.id === e.artifactId)) errors.push(`Artifact ${e.artifactId} does not exist.`);
-  if ('nodeId' in e && !model?.nodes.some((n) => n.id === e.nodeId)) errors.push(`Node ${e.nodeId} does not exist.`);
-  if ('newNode' in e && e.newNode.parentId && !model?.nodes.some((n) => n.id === e.newNode.parentId)) errors.push(`Node ${e.newNode.parentId} does not exist.`);
+  if ('artifactId' in e && !artifacts.some((a) => a.id === e.artifactId)) errors.push(`Artifact ${e.artifactId} does not exist.`);
+  if ('nodeId' in e && !nodes.some((n) => n.id === e.nodeId)) errors.push(`Node ${e.nodeId} does not exist.`);
+  if ('newNode' in e && e.newNode.parentId && !nodes.some((n) => n.id === e.newNode.parentId)) errors.push(`Node ${e.newNode.parentId} does not exist.`);
   if (errors.length) throw new DeploymentBadRequest(errors.join(' '));
   const all = (await run.json<{ edits: PlacementEdit[] }>(`${dirOf(s.revision)}/placements.json`))?.edits ?? [];
-  const edit = { ...e, id: `E${all.length + 1}`, at: now.toISOString(), factsDigest: s.state.factsDigest } as PlacementEdit;
+  const edit: PlacementEdit = { ...e, id: `E${all.length + 1}`, at: now.toISOString(), factsDigest: s.state.factsDigest, about: aboutOf(before, e) };
   await run.writeJson(`${dirOf(s.revision)}/placements.json`, { edits: [...all, edit] });
   await rebuild(run, { ...s, edits: [...s.edits, edit] }, options.deps, now);
   return deploymentStatus(run);
@@ -209,6 +227,8 @@ export interface DeploymentStatus {
   decisions: (DeploymentDecision & { current: boolean })[];
   laterQuestions: LaterQuestion[];
   components: { id: string; name: string; kind: string }[];
+  /** The data items, for the names of what a store holds. */
+  stores: { id: string; name: string }[];
   /** Component id → requirements and criteria mapped to it, for the drill-down. */
   trace: Record<string, TraceRow[]>;
 }
@@ -219,19 +239,12 @@ export async function deploymentStatus(run: RunHandle): Promise<DeploymentStatus
   const revision = await currentRevision(run);
   const empty = (reason: string, accepted = false, integration = NO_INTEGRATION): DeploymentStatus => ({
     revision, accepted, reason, integration, computedAt: null, stale: false, facts: [], callFindings: [], usage: null, model: null, deployedElements: [],
-    findings: [], hasSvg: false, placements: [], decisions: [], laterQuestions: [], components: [], trace: {},
+    findings: [], hasSvg: false, placements: [], decisions: [], laterQuestions: [], components: [], stores: [], trace: {},
   });
   if (revision === null) return empty('The run has no component model; finish the pipeline first.');
   if (!(await isAccepted(run, revision))) return empty(`Revision ${revision} has no Human Review "accept"; accept it in stage 4.4 first.`);
   const integration = await integrationReadiness(run, revision);
-  let current: DeploymentInput | null = null;
-  let reason: string | null = null;
-  try {
-    current = await deploymentInput(run, revision);
-  } catch (error) {
-    if (!(error instanceof DeploymentRefused)) throw error;
-    reason = error.message;
-  }
+  const { input: current, reason } = await inputNow(run, revision);
   const s = await stored(run, revision);
   const input = s?.input ?? current;
   const dir = dirOf(revision);
@@ -239,7 +252,7 @@ export async function deploymentStatus(run: RunHandle): Promise<DeploymentStatus
     s ? run.json<ModelFile>(`${dir}/model.json`) : null, s ? run.json<Finding[]>(`${dir}/findings.json`) : null,
     s ? run.text(`${dir}/deployment.svg`) : null, run.json<{ decisions: DeploymentDecision[] }>(`${dir}/decisions.json`),
   ]);
-  const stale = s !== null && (current === null || digestOf(current) !== s.state.inputDigest);
+  const stale = s !== null && (current === null || deploymentInputDigest(current) !== s.state.inputDigest);
   return {
     revision, accepted: true, reason, integration,
     computedAt: s?.state.computedAt ?? null,
@@ -255,6 +268,7 @@ export async function deploymentStatus(run: RunHandle): Promise<DeploymentStatus
     decisions: (decisions?.decisions ?? []).map((d) => ({ ...d, current: model !== null && !stale && !integration.stale && d.modelDigest === model.digest })),
     laterQuestions: input?.laterQuestions ?? [],
     components: input?.components ?? [],
+    stores: (input?.stores ?? []).map(({ id, name }) => ({ id, name })),
     trace: input ? await traceRows(run, revision, input) : {},
   };
 }

@@ -24,9 +24,9 @@ export function ComputePanel({ status, integration }: { status: IntegrationStatu
         {error && <p role="alert" className="m-0 text-bad">{error.message}</p>}
         {out && (
           <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-t border-line-2 pt-2">
-            <dt className="text-muted" title="Convergent: in the 4.3 model and in the 4.5 edges">Matching</dt><dd className="m-0 font-mono text-tag">{out.reflexion.convergent.join(', ') || '–'}</dd>
-            <dt className="text-muted" title="Divergent: in the 4.5 edges, not in the 4.3 model">Unexpected</dt><dd className="m-0 font-mono text-tag">{out.reflexion.divergent.join(', ') || '–'}</dd>
-            <dt className="text-muted" title="Absent: in the 4.3 model, not in the 4.5 edges">Missing</dt><dd className="m-0 font-mono text-tag">{out.reflexion.absent.join(', ') || '–'}</dd>
+            <dt className="text-muted" title="Convergent: a 4.3 relationship and its reviewed 4.5 edge have the same mode, or 4.5 answered one the model left unknown">Matching</dt><dd className="m-0 font-mono text-tag">{out.reflexion.convergent.join(', ') || '–'}</dd>
+            <dt className="text-muted" title="Divergent: a 4.3 relationship and its reviewed 4.5 edge have different modes, or an edge has no relationship in the model">Different</dt><dd className="m-0 font-mono text-tag">{out.reflexion.divergent.join(', ') || '–'}</dd>
+            <dt className="text-muted" title="Absent: a 4.3 relationship has no edge in the reviewed 4.5 problem">Missing</dt><dd className="m-0 font-mono text-tag">{out.reflexion.absent.join(', ') || '–'}</dd>
             <dt className="text-muted">External</dt>
             <dd className="m-0">{out.externalSystems.map((e) => `${e.componentId} ${e.name} (${e.quantumIds.join(', ') || 'no quantum'})`).join('; ') || '–'}</dd>
           </dl>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Basis } from '../../contracts/model.js';
 
 // Stage 4.7, system-wide architecture integration and validation (ADR 0007). Code only, no LLM.
 // Input: plain data the pipeline assembles from a run (pipeline/integration-run.ts): the confirmed 4.5
@@ -88,6 +89,8 @@ export interface IntegratedQuantum {
   distribution: Distribution;
   /** The reviewed 4.5 labels of the members (the quantum's characteristic profile). */
   labels: string[];
+  /** Dependencies between its members: no connector carries them, and the system drawing says how many it leaves out. */
+  relationshipIds: string[];
 }
 
 export type Communication = 'sync' | 'async' | 'unknown';
@@ -111,6 +114,8 @@ export interface Connector {
   /** Stores it touches. */
   storeIds: string[];
   sourceRequirementIds: string[];
+  /** The strongest basis of the dependencies it carries (`explicit` wins); a shared store is read from step 2 data, so `inferred`. */
+  evidence: Basis;
   /** One sentence per derived field: where it comes from. */
   basis: string;
   /** The saga of the three enums (Richards & Ford, Hard Parts ch. 12); null while one of them is unknown. */
@@ -130,13 +135,17 @@ export interface SystemObligation {
   basis: string;
 }
 
-export type ScenarioCheckStatus = 'local' | 'carried' | 'missing_connector' | 'unknown';
+/**
+ * `carried`: connectors carry its dependencies between quanta. `no_dependency`: its components lie in several quanta, but it
+ * names no dependency between them.
+ */
+export type ScenarioCheckStatus = 'local' | 'carried' | 'no_dependency' | 'unknown';
 
 export interface ScenarioCheck {
   scenarioId: string;
-  /** Quanta in the order the scenario's components act, without repeats in a row. */
+  /** Quanta in the order the scenario lists its components, without repeats in a row. Neighbours need not depend on each other. */
   quantaPath: string[];
-  /** Quantum pairs the scenario crosses, as "Qa→Qb". */
+  /** Quantum pairs a dependency of the scenario crosses, as "Qa→Qb". */
   crossings: string[];
   /** Connectors that carry a crossing. */
   connectorIds: string[];
@@ -161,7 +170,7 @@ export interface IntegrationFinding {
   atamKind: AtamKind;
   /** Text only: a bridge from Garlan et al. (1995); a bridge component goes back to step 7. */
   bridge: string | null;
-  /** Quanta, connectors, scenarios, characteristics, requirements it concerns. */
+  /** Quanta, connectors, scenarios, characteristics, requirements it concerns. A question is named by `recordId` only: stored runs have questions Q1, Q2, ... */
   relatedIds: string[];
 }
 
@@ -178,11 +187,11 @@ export interface CheckRecord {
 }
 
 export interface Reflexion {
-  /** Relationships whose reviewed 4.5 edge has the same mode ("expected and found"). */
+  /** Relationships whose reviewed 4.5 edge has the same mode, or answers one the model left unknown ("expected and found"). */
   convergent: string[];
   /** Relationships whose edge mode differs, and edges with no relationship ("found but not expected"). */
   divergent: string[];
-  /** Relationships with no edge, and scenario crossings with no connector ("expected but not found"). */
+  /** Relationships with no edge ("expected but not found"). */
   absent: string[];
 }
 
@@ -192,6 +201,8 @@ export interface ExternalLink {
   /** Quanta whose components use or are used by it. */
   quantumIds: string[];
   relationshipIds: string[];
+  /** Each dependency between a quantum and it, for the drawing: who depends on whom, in which mode, on what basis. */
+  dependencies: { id: string; quantumId: string; from: 'quantum' | 'external'; mode: Communication; basis: Basis }[];
 }
 
 export interface IntegrationOutput {

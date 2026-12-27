@@ -1,7 +1,7 @@
 import type { Finding } from '../../contracts/finding.js';
 import type {
   Basis, CommunicationPath, DeploymentArtifact, DeploymentFact, DeploymentInput, DeploymentModel, DeploymentNode, Deployment, Environment,
-  EnvironmentKind, NodeKind, PlacementEdit,
+  EnvironmentKind, NodeKind, PlacementEdit, PlacementName, PlacementRequest,
 } from './contract.js';
 import { finding, RULES } from './rules.js';
 
@@ -12,7 +12,13 @@ import { finding, RULES } from './rules.js';
 
 /** Text that says "local / on premises" (English and Vietnamese). */
 const LOCAL = /\b(local(ly)?|on[- ]?prem(ise|ises)?|in[- ]house)\b|cục bộ|tại chỗ|nội bộ/i;
-const PROTOCOL = /\b(HTTPS?|SFTP|FTPS?|AMQP|MQTT|gRPC|REST|SOAP|JDBC|SMTP|TCP|UDP|WebSocket)\b/gi;
+/** Text that names the production environment; any other stated place makes it one only by reading. */
+const PRODUCTION = /\bproduction\b|môi trường (vận hành|sản xuất)/i;
+/** Text about a backup of the stored data. */
+const BACKUP = /\bback(ed|ing|s)?[- ]?ups?\b|sao lưu/i;
+/** Protocol names as texts write them. Case counts: "the rest" is not REST. */
+const PROTOCOL = /\b(HTTPS?|SFTP|FTPS?|AMQP|MQTT|gRPC|REST|SOAP|JDBC|SMTP|TCP|UDP|WebSocket)\b/g;
+const protocolsIn = (text: string): string[] => text.match(PROTOCOL) ?? [];
 
 /** The node kind an isolation statement names; `unknown` when it names none. */
 export function kindFromText(text: string): NodeKind {
@@ -22,15 +28,36 @@ export function kindFromText(text: string): NodeKind {
   return 'unknown';
 }
 
-/** The strongest basis of the facts a record rests on (`explicit` wins); `unknown` with no fact. */
-export function basisOf(facts: readonly DeploymentFact[]): Basis {
-  if (facts.some((f) => f.basis === 'explicit')) return 'explicit';
-  if (facts.some((f) => f.basis === 'inferred')) return 'inferred';
+const EACH = [
+  // "every campaign instance shall be operable in its own virtual machine"
+  /\b(?:every|each)\s+([^,.;:]{2,60}?)\s+(?:shall|must|should|has|have|needs?|is|are|will|can|may|runs?|gets?|operates?)\b[^.;]*?\b(?:(?:its|their) own|separate|dedicated)\b/i,
+  // "one container per tenant"
+  /\b(?:one|a|separate|dedicated)\s+[\w -]{2,40}?\s+(?:per|for (?:every|each))\s+([^,.;:]{2,60}?)\s*(?:[,.;]|$)/i,
+  // "mỗi chi nhánh chạy trên một máy chủ riêng"
+  /(?<!\p{L})mỗi\s+([^,.;:]{2,60}?)\s+(?:phải|cần|nên|sẽ|được|có|chạy|đặt|dùng)(?!\p{L})[^.;]*?(?<!\p{L})(?:riêng|độc lập|tách biệt)(?!\p{L})/iu,
+];
+/** What has a node of its own each, when the text says that every one of them does; null when it speaks of one thing. */
+export function repeatedIn(text: string): string | null {
+  for (const pattern of EACH) {
+    const what = pattern.exec(text)?.[1];
+    if (what) return what.trim();
+  }
+  return null;
+}
+
+/** The strongest basis of the records something rests on (`explicit` wins); `unknown` with none. */
+export function basisOf(records: readonly { basis: Basis }[]): Basis {
+  if (records.some((r) => r.basis === 'explicit')) return 'explicit';
+  if (records.some((r) => r.basis === 'inferred')) return 'inferred';
   return 'unknown';
 }
 
 /** Facts the derivation uses: not rejected and not `none`. */
 export const activeFacts = (facts: readonly DeploymentFact[]) => facts.filter((f) => f.review !== 'rejected' && f.kind !== 'none');
+
+const isBackup = (f: DeploymentFact) => f.kind === 'availability' && BACKUP.test(f.statement);
+/** A statement as it was recorded, inside a sentence of code. */
+const quoted = (f: DeploymentFact) => `“${f.statement.replace(/[.\s]+$/, '')}”`;
 
 const KIND_NAME: Record<NodeKind, string> = {
   virtual_machine: 'Virtual machine', container: 'Container', physical_host: 'Physical host', unknown: 'Isolated node',
@@ -39,14 +66,23 @@ const KIND_NAME: Record<NodeKind, string> = {
 const ENV_NAME: Record<EnvironmentKind, string> = { local: 'Local environment', production: 'Production environment', unspecified: 'Unspecified environment' };
 
 function environmentOf(facts: readonly DeploymentFact[], requirementText: (id: string | null) => string): Environment {
+  const saying = (among: readonly DeploymentFact[], what: RegExp) => among.filter((f) => what.test(f.statement) || what.test(requirementText(f.requirementId)));
   const placeFacts = facts.filter((f) => f.kind === 'location' || f.kind === 'data_residency');
-  const local = placeFacts.filter((f) => LOCAL.test(f.statement) || LOCAL.test(requirementText(f.requirementId)));
+  const local = saying(placeFacts, LOCAL);
   const kind: EnvironmentKind = local.length ? 'local' : facts.some((f) => f.kind === 'location') ? 'production' : 'unspecified';
   const used = kind === 'unspecified' ? [] : placeFacts;
-  return { id: 'ENV1', name: ENV_NAME[kind], kind, factIds: used.map((f) => f.id), basis: kind === 'unspecified' ? 'unknown' : basisOf(kind === 'local' ? local : used) };
+  // A place stated without naming the environment (an operator, a cloud host) makes it production only by reading.
+  const basis = kind === 'local' ? basisOf(local) : basisOf(saying(used, PRODUCTION)) === 'explicit' ? 'explicit' : basisOf(used) === 'unknown' ? 'unknown' : 'inferred';
+  return { id: 'ENV1', name: ENV_NAME[kind], kind, factIds: used.map((f) => f.id), basis };
 }
 
-/** Artifacts: one per quantum, one per group of stores used by the same quanta, one per client fact, one per external system. */
+/** How many data items a store names itself. */
+export const NAMED_STORES = 3;
+
+/**
+ * Artifacts: one per quantum, one per group of stores used by the same quanta (a store with an isolation fact of its own
+ * is a group of its own, so isolating it moves nothing else), one per client fact, one per external system.
+ */
 function artifactsOf(input: DeploymentInput, facts: readonly DeploymentFact[]): DeploymentArtifact[] {
   const quantumOf = new Map(input.quanta.flatMap((q) => q.componentIds.map((c) => [c, q.id] as const)));
   const factsOn = (target: (f: DeploymentFact) => boolean, kinds: readonly string[]) => facts.filter((f) => kinds.includes(f.kind) && target(f)).map((f) => f.id);
@@ -58,10 +94,11 @@ function artifactsOf(input: DeploymentInput, facts: readonly DeploymentFact[]): 
     add({ name: q.name, kind: 'deployable_unit', manifests: [...q.componentIds], dataIds: [], quantumId: q.id,
       factIds: factsOn((f) => f.appliesTo === 'system' || f.appliesTo === q.id, sizing) });
   }
+  const isolated = new Set(facts.filter((f) => f.kind === 'isolation').map((f) => f.appliesTo));
   const groups = new Map<string, { quanta: string[]; stores: DeploymentInput['stores'] }>();
   for (const s of input.stores) {
     const quanta = [...new Set(s.componentIds.map((c) => quantumOf.get(c)).filter((q): q is string => q !== undefined))].sort();
-    const key = quanta.join('+');
+    const key = isolated.has(s.id) ? `store ${s.id}` : quanta.join('+');
     const group = groups.get(key) ?? { quanta, stores: [] };
     group.stores.push(s);
     groups.set(key, group);
@@ -69,12 +106,18 @@ function artifactsOf(input: DeploymentInput, facts: readonly DeploymentFact[]): 
   for (const { quanta, stores } of groups.values()) {
     const ids = new Set(stores.map((s) => s.id));
     const quantumId = quanta.length === 1 ? quanta[0]! : null;
-    // A database product reaches the stores of the system or of their quantum; sizing facts only through a store's own id.
-    const product = factsOn((f) => f.appliesTo === 'system' || ids.has(f.appliesTo) || (quantumId !== null && f.appliesTo === quantumId), ['database_product']);
+    // A database product and a backup reach the stores of the system or of their quantum; other sizing facts only through a store's own id.
+    const reaches = (f: DeploymentFact) => f.appliesTo === 'system' || ids.has(f.appliesTo) || (quantumId !== null && f.appliesTo === quantumId);
     const names = stores.map((s) => s.name);
-    add({ name: names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} +${names.length - 2} more`, kind: 'data_store', manifests: [], dataIds: [...ids], quantumId,
-      factIds: [...product, ...factsOn((f) => ids.has(f.appliesTo), sizing)] });
+    // More names than fit the store are listed in the legend of the drawing and on the screen, not cut off here.
+    const whose = quanta.length === 0 ? '' : ` of ${quanta.length === 1 ? quanta[0] : `${quanta.slice(0, -1).join(', ')} and ${quanta.at(-1)}`}`;
+    add({ name: names.length <= NAMED_STORES ? names.join(', ') : `Data${whose} (${names.length} items)`, kind: 'data_store', manifests: [], dataIds: [...ids], quantumId,
+      factIds: [...factsOn(reaches, ['database_product']), ...factsOn((f) => ids.has(f.appliesTo) || (reaches(f) && isBackup(f)), sizing)] });
   }
+  // A backup is of the data, so it leaves the applications once a store carries it.
+  const backedUp = new Set(artifacts.filter((a) => a.kind === 'data_store').flatMap((a) => a.factIds));
+  const backups = new Set(facts.filter(isBackup).map((f) => f.id));
+  for (const a of artifacts) if (a.kind === 'deployable_unit') a.factIds = a.factIds.filter((id) => !(backups.has(id) && backedUp.has(id)));
   for (const f of facts.filter((x) => x.kind === 'client')) {
     add({ name: `Client · ${f.requirementId ?? f.id}`, kind: 'client_app', manifests: [], dataIds: [], quantumId: input.quanta.some((q) => q.id === f.appliesTo) ? f.appliesTo : null, factIds: [f.id] });
   }
@@ -84,9 +127,32 @@ function artifactsOf(input: DeploymentInput, facts: readonly DeploymentFact[]): 
   return artifacts;
 }
 
-interface Slot { key: string; name: string; kind: NodeKind; origin: DeploymentNode['origin']; facts: DeploymentFact[]; reason: string; basis: Basis }
+/** What an artifact is, whatever its number: its quantum, its stores, its client fact or its external component. */
+function artifactKey(a: DeploymentArtifact): string {
+  switch (a.kind) {
+    case 'deployable_unit': return `quantum ${a.quantumId}`;
+    case 'data_store': return `stores ${a.dataIds.join(', ')}`;
+    case 'client_app': return `client fact ${a.factIds[0]}`;
+    case 'external': return `external system ${a.manifests[0]}`;
+  }
+}
 
-export interface Derived { model: DeploymentModel; findings: Finding[] }
+interface Slot { key: string; name: string; kind: NodeKind; origin: DeploymentNode['origin']; facts: DeploymentFact[]; reason: string; basis: Basis; repeatedFor?: string }
+
+export interface Derived {
+  model: DeploymentModel;
+  findings: Finding[];
+  /** What each node is, whatever its number: the key of its slot, or the edit that added it → its id. */
+  nodeOf: ReadonlyMap<string, string>;
+}
+
+/** What the ids of a request stand for in the model it is made on; stored with the edit. */
+export function aboutOf({ model, nodeOf }: Derived, request: PlacementRequest): NonNullable<PlacementEdit['about']> {
+  const artifact = 'artifactId' in request ? model.artifacts.find((a) => a.id === request.artifactId) : undefined;
+  const node = model.nodes.find((n) => n.id === nodeIdOf(request));
+  const key = [...nodeOf].find(([, id]) => id === node?.id)?.[0];
+  return { ...(artifact ? { artifact: { key: artifactKey(artifact), name: artifact.name } } : {}), ...(node && key ? { node: { key, name: node.name } } : {}) };
+}
 
 export function derive(input: DeploymentInput, allFacts: readonly DeploymentFact[], edits: readonly PlacementEdit[] = []): Derived {
   const findings: Finding[] = [];
@@ -96,7 +162,8 @@ export function derive(input: DeploymentInput, allFacts: readonly DeploymentFact
   const environment = environmentOf(facts, requirementText);
   const artifacts = artifactsOf(input, facts);
 
-  // Placement keys: 'default', 'iso:<appliesTo>', 'style:<quantum>', 'client:<fact>', 'ext:<artifact>'.
+  // Placement keys: 'default', 'isolation of <appliesTo>', 'style of <quantum>', 'client fact <fact>' and
+  // 'external system <component>'. Edits are stored with them and findings show them, so none may hold a position (A3, N2).
   const slots = new Map<string, Slot>();
   const placement = new Map<string, string>();
   const isolation = facts.filter((f) => f.kind === 'isolation');
@@ -106,28 +173,37 @@ export function derive(input: DeploymentInput, allFacts: readonly DeploymentFact
 
   const isoSlot = (target: string): string => {
     const own = isolatedBy.get(target)!;
-    const key = `iso:${target}`;
+    const key = `isolation of ${target}`;
     if (!slots.has(key)) {
-      const text = own.map((f) => `${f.statement} ${requirementText(f.requirementId)}`).join(' ');
-      const kind = kindFromText(text);
-      const what = target === 'system' ? 'the system' : quantum.get(target)?.name ?? target;
+      // The statement first: a reviewer may have edited it to another kind than the requirement names.
+      const kind = own.map((f) => kindFromText(f.statement)).find((k) => k !== 'unknown') ?? kindFromText(own.map((f) => requirementText(f.requirementId)).join(' '));
+      // A quantum by its id: the artifact on the node names its components.
+      const what = input.stores.find((s) => s.id === target)?.name ?? target;
       const sources = [...new Set(own.map((f) => f.requirementId ?? f.id))].join(', ');
+      // Read from the statement alone: a requirement may say more than this fact does, and a reviewer's edit of the fact has the last word.
+      const repeatedFor = own.map((f) => repeatedIn(f.statement)).find((x) => x !== null);
+      // The statement is quoted, not retold.
       slots.set(key, { key, name: `${KIND_NAME[kind]} · ${target === 'system' ? sources : what}`, kind, origin: 'isolation', facts: own, basis: basisOf(own),
-        reason: `Isolation ${own.map((f) => f.id).join(', ')} (${own.map((f) => f.requirementId ?? 'no source').join(', ')}) asks to run ${what} apart${kind === 'unknown' ? '; the statement names no node kind' : ''}.` });
+        reason: `Isolation ${own.map((f) => `${f.id} (${f.requirementId ?? 'no source'}): ${quoted(f)}`).join('; ')}.${kind === 'unknown' ? ' It names no node kind.' : ''}${repeatedFor ? ` So there is one such node for each ${repeatedFor}.` : ''}`,
+        ...(repeatedFor ? { repeatedFor } : {}) });
     }
     return key;
   };
 
   for (const a of artifacts) {
     if (a.kind === 'external') {
-      slots.set(`ext:${a.id}`, { key: `ext:${a.id}`, name: a.name, kind: 'external_node', origin: 'external', facts: [], basis: 'explicit', reason: 'An external system of the component model runs outside the environment.' });
-      placement.set(a.id, `ext:${a.id}`);
+      const basis = input.components.find((c) => c.id === a.manifests[0])?.basis ?? 'unknown';
+      const key = `external system ${a.manifests[0]}`;
+      slots.set(key, { key, name: a.name, kind: 'external_node', origin: 'external', facts: [], basis,
+        reason: `An external system of the component model runs outside the environment.${basis === 'unknown' ? ' Every record about it still needs confirmation.' : ''}` });
+      placement.set(a.id, key);
       continue;
     }
     if (a.kind === 'client_app') {
       const f = facts.find((x) => x.id === a.factIds[0])!;
-      slots.set(`client:${f.id}`, { key: `client:${f.id}`, name: `Client device · ${f.requirementId ?? f.id}`, kind: 'client_device', origin: 'client', facts: [f], basis: f.basis, reason: `Client fact ${f.id}: ${f.statement}` });
-      placement.set(a.id, `client:${f.id}`);
+      const key = `client fact ${f.id}`;
+      slots.set(key, { key, name: `Client device · ${f.requirementId ?? f.id}`, kind: 'client_device', origin: 'client', facts: [f], basis: f.basis, reason: `Client fact ${f.id}: ${f.statement}` });
+      placement.set(a.id, key);
       continue;
     }
     const ownStore = a.kind === 'data_store' ? a.dataIds.find((d) => isolatedBy.has(d)) : undefined;
@@ -137,8 +213,8 @@ export function derive(input: DeploymentInput, allFacts: readonly DeploymentFact
     else if (q && isolatedBy.has(q.id)) key = isoSlot(q.id);
     else if (isolatedBy.has('system')) key = isoSlot('system');
     else if (q?.distribution === 'multiple_nodes') {
-      key = `style:${q.id}`;
-      if (!slots.has(key)) slots.set(key, { key, name: `Node · ${q.name}`, kind: 'unknown', origin: 'style', facts: [], basis: 'inferred',
+      key = `style of ${q.id}`;
+      if (!slots.has(key)) slots.set(key, { key, name: `Node · ${q.id}`, kind: 'unknown', origin: 'style', facts: [], basis: 'inferred',
         reason: `The L2 style of ${q.id} (${q.style}) runs on multiple nodes, so it gets nodes of its own; the kind is not stated.` });
     }
     if (key === 'default' && !slots.has(key)) {
@@ -157,7 +233,7 @@ export function derive(input: DeploymentInput, allFacts: readonly DeploymentFact
       if (s.origin !== origin) continue;
       const id = `N${nodes.length + 1}`;
       nodeOfSlot.set(s.key, id);
-      nodes.push({ id, name: s.name, kind: s.kind, parentId: null, factIds: s.facts.map((f) => f.id), basis: s.basis, origin: s.origin, reason: s.reason });
+      nodes.push({ id, name: s.name, kind: s.kind, parentId: null, factIds: s.facts.map((f) => f.id), basis: s.basis, origin: s.origin, reason: s.reason, ...(s.repeatedFor ? { repeatedFor: s.repeatedFor } : {}) });
     }
   }
   const deployments: Deployment[] = artifacts.map((a) => {
@@ -165,7 +241,7 @@ export function derive(input: DeploymentInput, allFacts: readonly DeploymentFact
     return { artifactId: a.id, nodeId: nodeOfSlot.get(slot.key)!, basis: slot.basis, reason: slot.reason, factIds: slot.facts.map((f) => f.id) };
   });
 
-  applyEdits(edits, nodes, deployments, findings);
+  applyEdits(edits, artifacts, nodes, nodeOfSlot, deployments, findings);
   const kept = nodes.filter((n) => n.origin === 'reviewer' || n.origin === 'isolation' || n.origin === 'client' || deployments.some((d) => d.nodeId === n.id) || nodes.some((m) => m.parentId === n.id));
 
   // Runtime and operating system facts on the nodes hosting the deployable units they apply to.
@@ -178,35 +254,47 @@ export function derive(input: DeploymentInput, allFacts: readonly DeploymentFact
     }
   }
   const model: DeploymentModel = { environment, nodes: kept, artifacts, deployments, paths: pathsOf(input, facts, artifacts, kept, deployments) };
-  return { model, findings };
+  return { model, findings, nodeOf: nodeOfSlot };
 }
 
 /** A reviewer's comment as the end of a sentence. */
 const note = (comment?: string) => (comment ? `: ${comment.trim().replace(/[.\s]+$/, '')}` : '');
 
-function applyEdits(edits: readonly PlacementEdit[], nodes: DeploymentNode[], deployments: Deployment[], findings: Finding[]) {
-  const nodeIds = () => new Set(nodes.map((n) => n.id));
+/** The node a request names: the one to place on or to change, or the one a new node is nested in. */
+const nodeIdOf = (e: PlacementRequest): string | null => ('nodeId' in e ? e.nodeId : e.newNode.parentId ?? null);
+/** The id a record has now: found by what the edit is about. Only an edit stored without that goes by the id it names. */
+const idNow = (e: PlacementEdit, id: string, about: PlacementName | undefined, byKey: ReadonlyMap<string, string>) => (e.about ? byKey.get(about?.key ?? '') : id);
+const called = (id: string, about: PlacementName | undefined) => (about ? `${about.name} (${about.key})` : id);
+
+/** The reviewer's edits in order. One about a record that is gone is ignored with a finding that says which, never given to another. */
+function applyEdits(edits: readonly PlacementEdit[], artifacts: readonly DeploymentArtifact[], nodes: DeploymentNode[], nodeOf: Map<string, string>, deployments: Deployment[], findings: Finding[]) {
+  const artifactOf = new Map(artifacts.map((a) => [artifactKey(a), a.id]));
   for (const e of edits) {
-    const path = `/placements/${e.id}`;
-    if ('kind' in e && !('artifactId' in e)) {
-      const node = nodes.find((n) => n.id === e.nodeId);
-      if (!node) { findings.push(finding(RULES.DANGLING_REF, 'warning', path, `Placement edit ${e.id} sets the kind of node ${e.nodeId}, which does not exist; ignored.`, e.id)); continue; }
+    const ignored = (what: string) => findings.push(finding(RULES.DANGLING_REF, 'warning', `/placements/${e.id}`, `Placement edit ${e.id} ${what}, which is no longer in the model; ignored.`, e.id));
+    const nodeId = nodeIdOf(e);
+    const node = nodeId === null ? undefined : nodes.find((n) => n.id === idNow(e, nodeId, e.about?.node, nodeOf));
+    const theNode = called(nodeId ?? '', e.about?.node);
+    if (!('artifactId' in e)) {
+      if (!node) { ignored(`sets the kind of node ${theNode}`); continue; }
       node.kind = e.kind;
       node.basis = 'explicit';
       node.reason = `${node.reason} Kind set to ${e.kind} by the reviewer (${e.id})${note(e.comment)}.`;
       continue;
     }
-    const deployment = deployments.find((d) => d.artifactId === e.artifactId);
-    if (!deployment) { findings.push(finding(RULES.DANGLING_REF, 'warning', path, `Placement edit ${e.id} moves artifact ${e.artifactId}, which does not exist; ignored.`, e.id)); continue; }
+    const theArtifact = called(e.artifactId, e.about?.artifact);
+    const deployment = deployments.find((d) => d.artifactId === idNow(e, e.artifactId, e.about?.artifact, artifactOf));
+    if (!deployment) { ignored(`places artifact ${theArtifact}`); continue; }
+    if (nodeId !== null && !node) { ignored('newNode' in e ? `nests a new node in ${theNode}` : `places ${theArtifact} on node ${theNode}`); continue; }
     let target: string;
     if ('newNode' in e) {
-      const parentId = e.newNode.parentId ?? null;
-      if (parentId !== null && !nodeIds().has(parentId)) { findings.push(finding(RULES.DANGLING_REF, 'warning', path, `Placement edit ${e.id} nests a new node in ${parentId}, which does not exist; ignored.`, e.id)); continue; }
       target = `N${Math.max(0, ...nodes.map((n) => Number(n.id.slice(1)) || 0)) + 1}`;
-      nodes.push({ id: target, name: e.newNode.name, kind: e.newNode.kind, parentId, factIds: [], basis: 'explicit', origin: 'reviewer', reason: `Added by the reviewer (${e.id})${note(e.comment)}.` });
-    } else {
-      if (!nodeIds().has(e.nodeId)) { findings.push(finding(RULES.DANGLING_REF, 'warning', path, `Placement edit ${e.id} moves ${e.artifactId} to node ${e.nodeId}, which does not exist; ignored.`, e.id)); continue; }
-      target = e.nodeId;
+      nodes.push({ id: target, name: e.newNode.name, kind: e.newNode.kind, parentId: node?.id ?? null, factIds: [], basis: 'explicit', origin: 'reviewer', reason: `Added by the reviewer (${e.id})${note(e.comment)}.` });
+      nodeOf.set(`edit ${e.id}`, target);
+    } else target = node!.id;
+    if (target === deployment.nodeId) { // confirmed where it is: what put it there still holds
+      deployment.basis = 'explicit';
+      deployment.reason = `${deployment.reason} Confirmed by the reviewer (${e.id})${note(e.comment)}.`;
+      continue;
     }
     deployment.nodeId = target;
     deployment.basis = 'explicit';
@@ -230,7 +318,7 @@ function pathsOf(input: DeploymentInput, facts: readonly DeploymentFact[], artif
     if (!from || !to || from === to) return;
     let p = paths.find((x) => (x.fromNodeId === from && x.toNodeId === to) || (x.fromNodeId === to && x.toNodeId === from));
     if (!p) {
-      p = { id: `P${paths.length + 1}`, fromNodeId: from, toNodeId: to, connectorIds: [], relationshipIds: [], storeIds: [], factIds: [], protocol: 'unknown',
+      p = { id: `P${paths.length + 1}`, fromNodeId: from, toNodeId: to, connectorIds: [], relationshipIds: [], storeIds: [], factIds: [], protocol: 'unknown', protocolSources: [],
         crossesBoundary: (kindOf.get(from) === 'external_node') !== (kindOf.get(to) === 'external_node') };
       paths.push(p);
     }
@@ -268,11 +356,20 @@ function pathsOf(input: DeploymentInput, facts: readonly DeploymentFact[], artif
     for (const t of targets) link(nodeOf.get(a.id), t, { factIds: a.factIds });
   }
 
-  // A protocol only when a fact on a quantum at one end names it.
+  // A protocol only where something names it: a fact on a quantum at one end or, for a path to an external system, a
+  // requirement cited by the components of the quantum that uses it (no fact kind is about protocols).
+  const requirements = [...input.input.functional_requirements, ...input.input.non_functional_requirements, ...input.input.constraints];
   for (const p of paths) {
-    const quanta = new Set(artifacts.filter((a) => a.quantumId && [p.fromNodeId, p.toNodeId].includes(nodeOf.get(a.id) ?? '')).map((a) => a.quantumId!));
-    const named = new Set(facts.filter((f) => quanta.has(f.appliesTo)).flatMap((f) => (f.statement.match(PROTOCOL) ?? []).map((m) => m.toUpperCase())));
-    if (named.size) p.protocol = [...named].join('|');
+    const ends = new Set(artifacts.filter((a) => a.quantumId && [p.fromNodeId, p.toNodeId].includes(nodeOf.get(a.id) ?? '')).map((a) => a.quantumId!));
+    const inner = new Set(input.relationships.filter((r) => p.relationshipIds.includes(r.id)).flatMap((r) => [quantumOf.get(r.from), quantumOf.get(r.to)]).filter((q) => q !== undefined));
+    const cited = new Set(input.components.filter((c) => inner.has(quantumOf.get(c.id)!)).flatMap((c) => c.requirementIds ?? []));
+    const named = [
+      ...facts.filter((f) => ends.has(f.appliesTo)).map((f) => ({ id: f.id, protocols: protocolsIn(f.statement) })),
+      ...requirements.filter((r) => cited.has(r.id)).map((r) => ({ id: r.id, protocols: protocolsIn([r.title, r.text, ...r.acceptance_criteria].join(' ')) })),
+    ].filter((n) => n.protocols.length > 0);
+    if (!named.length) continue;
+    p.protocol = [...new Set(named.flatMap((n) => n.protocols))].join('|');
+    p.protocolSources = [...new Set(named.map((n) => n.id))];
   }
   return paths;
 }

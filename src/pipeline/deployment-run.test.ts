@@ -98,6 +98,67 @@ describe('stage 4.8 on a run', () => {
     expect(await deploymentDiagram(run, 'svg')).toBeNull();
   });
 
+  it('hands on what each component rests on and cites, without making models computed before that STALE', async () => {
+    const run = await clinicRun();
+    const model = (await run.json<any>('model.json'))!;
+    const record = (basis: string) => ({ id: 'x', text: 't', sourceRequirementIds: ['R5'], basis });
+    model.components.push(
+      { id: 'C8', name: 'SMS gateway', kind: 'external_system', purpose: 'p', boundaryRationale: null, responsibilities: [record('unknown')] },
+      { id: 'C9', name: 'Insurance', kind: 'external_system', purpose: 'p', boundaryRationale: null, responsibilities: [record('unknown')] },
+    );
+    const rel = (id: string, to: string, basis: string) => ({ id, from: 'C1', to, capability: 'c', sourceRequirementIds: ['R5'], basis, mode: 'unknown', rationale: null });
+    model.relationships.push(rel('REL8', 'C8', 'unknown'), rel('REL9', 'C9', 'inferred'));
+    await run.writeJson('model.json', model);
+    await computeIntegration(run, NOW);
+    const status = await computeDeployment(run, fakeDeps(), NOW);
+    const input = (await run.json<any>('14-deployment/rev-0/input.json'))!;
+    expect(input.components.map((c: any) => [c.id, c.basis, c.requirementIds])).toEqual([
+      ['C1', 'explicit', ['R1', 'R2']], ['C2', 'explicit', ['R4']], ['C3', 'explicit', ['R4']], ['C8', 'unknown', ['R5']], ['C9', 'inferred', ['R5']],
+    ]);
+    expect(status.model!.nodes.filter((n) => n.origin === 'external').map((n) => [n.name, n.basis])).toEqual([['SMS gateway', 'unknown'], ['Insurance', 'inferred']]);
+
+    // An input stored before the two fields existed: still current, and the next edit derives the model from the full one.
+    await run.writeJson('14-deployment/rev-0/input.json', { ...input, components: input.components.map(({ basis: _b, requirementIds: _r, ...c }: any) => c) });
+    expect((await deploymentStatus(run)).stale).toBe(false);
+    const edited = await editPlacement(run, { artifactId: 'A1', nodeId: 'N1' }, fakeDeps(), LATER);
+    expect(edited.model!.nodes.find((n) => n.name === 'Insurance')!.basis).toBe('inferred');
+  });
+
+  it('keeping every artifact where it is answers the assumed-placement finding', async () => {
+    const run = await clinicRun();
+    const fake = fakeDeps();
+    const computed = await computeDeployment(run, fake, NOW);
+    expect(computed.findings.map((f) => f.ruleId)).toContain('STEP14-PLACEMENT-ASSUMED');
+    let status = computed;
+    for (const d of computed.model!.deployments) status = await editPlacement(run, { artifactId: d.artifactId, nodeId: d.nodeId, comment: 'One machine is right.' }, fake, LATER);
+    expect(status.findings.map((f) => f.ruleId)).not.toContain('STEP14-PLACEMENT-ASSUMED');
+    expect(status.model!.deployments.every((d) => d.basis === 'explicit' && d.nodeId === 'N1')).toBe(true);
+  });
+
+  it('records an edit with what its ids stand for, so it stays with that record when a fact is reviewed later', async () => {
+    const run = await clinicRun();
+    const client = (id: string, requirementId: string): DeploymentFact => ({ id, requirementId, kind: 'client', appliesTo: 'system', statement: `Client of ${requirementId}.`, basis: 'explicit', review: 'proposed' });
+    const fake = fakeDeps(() => ({ facts: [...facts(), client('F3', 'R3'), client('F4', 'R4')], findings: [], usage: null }));
+    const computed = await computeDeployment(run, fake, NOW);
+    const at = (status: typeof computed, factId: string) => {
+      const artifact = status.model!.artifacts.find((a) => a.kind === 'client_app' && a.factIds.includes(factId))!;
+      return { id: artifact.id, node: status.model!.nodes.find((n) => n.id === status.model!.deployments.find((d) => d.artifactId === artifact.id)!.nodeId)!.name };
+    };
+    const { id } = at(computed, 'F4');
+    await expect(editPlacement(run, { artifactId: id, nodeId: 'N1', about: { artifact: { key: 'quantum Q1', name: 'x' } } }, fake)).rejects.toThrow(DeploymentBadRequest); // the server says what it is about
+    await editPlacement(run, { artifactId: id, newNode: { name: 'Kiosk', kind: 'client_device' } }, fake, LATER);
+    expect(await run.json('14-deployment/rev-0/placements.json')).toEqual({ edits: [expect.objectContaining({ id: 'E1', artifactId: id, about: { artifact: { key: 'client fact F4', name: 'Client · R4' } } })] });
+    const after = await reviewFact(run, { factId: 'F3', action: 'reject' }, fake, LATER);
+    expect(at(after, 'F4')).toEqual({ id: at(computed, 'F3').id, node: 'Kiosk' }); // renumbered, still where the reviewer put it
+    expect(after.findings.map((f) => f.ruleId)).not.toContain('STEP14-DANGLING-REF');
+
+    // An edit stored before names were: by its id, as it was.
+    const { edits } = (await run.json<{ edits: any[] }>('14-deployment/rev-0/placements.json'))!;
+    await run.writeJson('14-deployment/rev-0/placements.json', { edits: edits.map(({ about: _, ...e }) => ({ ...e, artifactId: 'A1' })) });
+    const old = await reviewFact(run, { factId: 'F1', action: 'accept' }, fake, LATER);
+    expect(old.model!.nodes.find((n) => n.id === old.model!.deployments[0]!.nodeId)!.name).toBe('Kiosk');
+  });
+
   it('a provider failure records nothing and says why', async () => {
     const run = await clinicRun();
     const { deps } = fakeDeps(() => ({ facts: [], findings: [{ ruleId: 'LLM-HTTP-ERROR', severity: 'blocking', path: '', message: 'HTTP 500 from the provider' }], usage: null }));

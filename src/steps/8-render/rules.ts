@@ -21,7 +21,7 @@ export const RULES = {
   NO_COMPONENTS: 'STEP8-NO-COMPONENTS',
   /** PlantUML did not produce an SVG. Blocks. */
   RENDER_FAILED: 'STEP8-RENDER-FAILED',
-  /** The SVG shows a different number of entities/links than `displayed`. */
+  /** The SVG does not show the boxes, marks, lines or numbers generate() declared. */
   RENDER_MISMATCH: 'STEP8-RENDER-MISMATCH',
   /** Graphviz is not installed: drawn with smetana (curved arrows, no ball-and-socket). */
   LAYOUT_FALLBACK: 'STEP8-LAYOUT-FALLBACK',
@@ -31,8 +31,15 @@ export interface Displayed {
   componentIds: string[];
   /** Relationships drawn as arrows. */
   relationshipIds: string[];
-  /** Relationships into a shared component: listed in the table and counted in its «used by N», no arrow. */
+  /** Relationships into a shared component: listed in the table and counted in its «N not drawn», no arrow. */
   foldedRelationshipIds: string[];
+}
+
+/** What the SVG has to show: each box by its alias with its marks, each line by the boxes it joins and, on a compact diagram, its label. */
+export interface Drawing {
+  boxes: { id: string; alias: string; marks: string[] }[];
+  /** `label` is null when the line carries its capability: free text, not compared. */
+  lines: { id: string; from: string; to: string; label: string | null }[];
 }
 
 type Path = readonly PropertyKey[];
@@ -190,27 +197,44 @@ export function renderFailed(message: string): Finding {
 }
 
 /**
- * Compares what the SVG shows with what generate() declared. Counts
- * `class="entity"` groups whose data-qualified-name ends with one of our
- * aliases (n1..nN) and `class="link"` groups. Tied to PlantUML 1.2026.10.
+ * Compares the SVG with what generate() declared: every box with its marks, every line between its two boxes with its
+ * number and mode. PlantUML 1.2026.10 draws a component as a `class="entity"` group whose data-qualified-name ends with
+ * our alias, and a relationship as a `class="link"` group that names the two entities it joins. The web viewer finds
+ * the line of a dependency by the same attributes (web/src/records/diagram/diagram-svg.ts).
  */
-export function checkRendered(svg: string, displayed: Displayed): Finding[] {
-  const expectedEntities = displayed.componentIds.length;
-  const expectedLinks = displayed.relationshipIds.length;
-  const seen = new Set<number>();
-  for (const tag of svg.match(/<g\b[^>]*\bclass="entity"[^>]*>/g) ?? []) {
-    const alias = /\bdata-qualified-name="(?:[^"]*\.)?n(\d+)"/.exec(tag);
-    const n = alias ? Number(alias[1]) : 0;
-    if (n >= 1 && n <= expectedEntities) seen.add(n);
+export function checkRendered(svg: string, drawing: Drawing): Finding[] {
+  const alias = new Map<string | undefined, string>();
+  const texts = new Map<string, string[]>();
+  const links: { from?: string; to?: string; label: string }[] = [];
+  for (const [, tag, kind, body] of svg.matchAll(/<g\b([^>]*\bclass="(entity|link)"[^>]*)>(.*?)<\/g>/gs)) {
+    const attribute = (name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag!)?.[1];
+    const text = [...body!.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!);
+    if (kind === 'link') {
+      links.push({ from: attribute('data-entity-1'), to: attribute('data-entity-2'), label: text.join(' ') });
+      continue;
+    }
+    const n = /(?:^|\.)(n\d+)$/.exec(attribute('data-qualified-name') ?? '')?.[1];
+    if (n === undefined) continue;
+    alias.set(attribute('id'), n);
+    texts.set(n, text);
   }
-  const links = (svg.match(/<g\b[^>]*\bclass="link"[^>]*>/g) ?? []).length;
-  if (seen.size === expectedEntities && links === expectedLinks) return [];
+
+  const { boxes, lines } = drawing;
+  const count = links.length;
+  const wrongBoxes = boxes.filter((b) => !texts.has(b.alias) || b.marks.some((m) => !texts.get(b.alias)!.includes(`«${m}»`)));
+  const wrongLines = lines.filter((line) => {
+    const at = links.findIndex((l) => alias.get(l.from) === line.from && alias.get(l.to) === line.to && (line.label ?? l.label) === l.label);
+    if (at !== -1) links.splice(at, 1);
+    return at === -1;
+  });
+  if (wrongBoxes.length === 0 && wrongLines.length === 0 && links.length === 0) return [];
+  const not = [...wrongBoxes, ...wrongLines].map((x) => x.id).join(', ') || 'none';
   return [
     finding(
       RULES.RENDER_MISMATCH,
       'warning',
       [],
-      `The SVG shows ${seen.size} of ${expectedEntities} components and ${links} of ${expectedLinks} relationships declared in the PlantUML source.`,
+      `The SVG shows ${boxes.length - wrongBoxes.length} of ${boxes.length} components and ${lines.length - wrongLines.length} of ${lines.length} relationships as the PlantUML source declares them (not: ${not}); it has ${count} lines.`,
     ),
   ];
 }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { DeploymentFact, DeploymentInput } from './contract.js';
+import { basisOf } from './derive.js';
 
 // Test inputs of stage 4.8, built from the gold files of the cases plus what stages 4.5–4.7 would hand over.
 // Clinic: the components of the accepted revision 2 of run clinic/2026-12-03T16-51-06-859Z (C4 split out of
@@ -24,11 +25,11 @@ const characteristicsOf = (gold: any): DeploymentInput['characteristics'] => gol
 }));
 
 export function clinicInput(): DeploymentInput {
-  const components = [
-    { id: 'C1', name: 'Quản lý lịch hẹn', kind: 'component' },
-    { id: 'C2', name: 'Hồ sơ bệnh nhân', kind: 'component' },
-    { id: 'C3', name: 'Dữ liệu phòng khám', kind: 'component' },
-    { id: 'C4', name: 'Kiểm soát phạm vi truy cập', kind: 'component' },
+  const components: DeploymentInput['components'] = [
+    { id: 'C1', name: 'Quản lý lịch hẹn', kind: 'component', basis: 'explicit', requirementIds: ['R1', 'R2'] },
+    { id: 'C2', name: 'Hồ sơ bệnh nhân', kind: 'component', basis: 'explicit', requirementIds: ['R4'] },
+    { id: 'C3', name: 'Dữ liệu phòng khám', kind: 'component', basis: 'explicit', requirementIds: ['R4'] },
+    { id: 'C4', name: 'Kiểm soát phạm vi truy cập', kind: 'component', basis: 'explicit', requirementIds: ['R4'] },
   ];
   const stores = [
     { id: 'D1', name: 'Slot', componentIds: ['C1'], policy: 'keep_shared' },
@@ -61,17 +62,19 @@ export function clinicInput(): DeploymentInput {
 
 export function mamaInput(): DeploymentInput {
   const step3 = readJson('mama-crm/gold/3-components.json').output.components;
-  const components = step3.map((c: any) => ({ id: c.id, name: c.name, kind: c.kind }));
-  const internal = components.filter((c: any) => c.kind !== 'external_system').map((c: any) => c.id);
+  const components: DeploymentInput['components'] = step3.map((c: any) => ({
+    id: c.id, name: c.name, kind: c.kind, basis: basisOf(c.responsibilities), requirementIds: [...new Set(c.responsibilities.flatMap((r: any) => r.sourceRequirementIds))],
+  }));
+  const internal = components.filter((c) => c.kind !== 'external_system').map((c) => c.id);
   return {
     input: readJson('mama-crm/input.json'),
     components,
-    relationships: readJson('mama-crm/gold/5-interactions.json').output.relationships.map((r: any) => ({ id: r.id, from: r.from, to: r.to })),
+    relationships: readJson('mama-crm/gold/5-interactions.json').output.relationships.map((r: any) => ({ id: r.id, from: r.from, to: r.to, capability: r.capability, requirementIds: r.sourceRequirementIds })),
     characteristics: characteristicsOf(readJson('mama-crm/gold/6-characteristics.json')),
     laterQuestions: [],
     quanta: [
       { id: 'Q1', componentIds: ['C1'], name: 'Campaign configuration', style: 'unknown', distribution: 'unknown' },
-      { id: 'Q2', componentIds: internal.filter((id: string) => id !== 'C1'), name: 'Campaign runtime', style: 'unknown', distribution: 'unknown' },
+      { id: 'Q2', componentIds: internal.filter((id) => id !== 'C1'), name: 'Campaign runtime', style: 'unknown', distribution: 'unknown' },
     ],
     connectors: [{
       id: 'X1', fromQuantum: 'Q2', toQuantum: 'Q1', communication: 'sync', kind: 'call', relationshipIds: ['REL1'], storeIds: [], sourceRequirementIds: [],

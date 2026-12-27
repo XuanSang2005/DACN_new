@@ -51,9 +51,14 @@ export interface LaterQuestion {
 
 export interface DeploymentInput {
   input: SystemInput;
-  /** Components of the accepted revision; `kind: 'external_system'` becomes an external node. */
-  components: { id: string; name: string; kind: string }[];
-  relationships: { id: string; from: string; to: string }[];
+  /**
+   * Components of the accepted revision; `kind: 'external_system'` becomes an external node. `basis` is the strongest
+   * one among the records about the component (its responsibilities and dependencies), `requirementIds` what its
+   * responsibilities cite. Both are missing in inputs stored before they existed: those read as `unknown` and none.
+   */
+  components: { id: string; name: string; kind: string; basis?: Basis; requirementIds?: string[] }[];
+  /** `capability`: what `from` needs of `to`, and the requirements it rests on, for the legend of the drawing. Both are missing in inputs stored before 2026-12-27. */
+  relationships: { id: string; from: string; to: string; capability?: string; requirementIds?: string[] }[];
   /** Step 6 characteristics of the revision (all of them; the prompt keeps the deployment-related qualities). */
   characteristics: { id: string; quality: string; name: string; sourceRequirementIds: string[]; componentIds: string[]; goal: string; conditions: string | null }[];
   laterQuestions: LaterQuestion[];
@@ -126,6 +131,8 @@ export interface DeploymentNode {
   origin: NodeOrigin;
   /** One sentence: why the node exists and has this kind. */
   reason: string;
+  /** What has such a node of its own each ("campaign instance"), when the isolation fact says that every one does. Absent: one node. */
+  repeatedFor?: string;
 }
 
 export type ArtifactKind = 'deployable_unit' | 'data_store' | 'client_app' | 'external';
@@ -141,7 +148,7 @@ export interface DeploymentArtifact {
   dataIds: string[];
   /** The quantum of a deployable unit, or the only quantum using a store group / a client; null otherwise. */
   quantumId: string | null;
-  /** Facts the artifact reflects (database product, scaling, availability, load). */
+  /** Facts the artifact reflects (database product, scaling, availability, load; a backup is on the stores). */
   factIds: string[];
 }
 
@@ -167,8 +174,10 @@ export interface CommunicationPath {
   storeIds: string[];
   /** Client facts the path rests on. */
   factIds: string[];
-  /** 'unknown' unless a fact on a quantum at one end names a protocol. */
+  /** Joined with '|'. 'unknown' unless a fact on a quantum at one end or, for an external system, a requirement its quantum cites names a protocol. */
   protocol: string;
+  /** The requirements and facts that name it. */
+  protocolSources: string[];
   /** One end is outside the environment (an external node). */
   crossesBoundary: boolean;
 }
@@ -193,12 +202,21 @@ export const PlacementRequest = z.union([
 ]);
 export type PlacementRequest = z.infer<typeof PlacementRequest>;
 
+/** A record by what it is instead of by its number: `key` finds it again (derive.ts), `name` is what it was called on screen. */
+export interface PlacementName { key: string; name: string }
+
 export type PlacementEdit = PlacementRequest & {
   /** E1, E2, ... */
   id: string;
   at: string;
   /** The facts call the edit was made on; a new call starts with no edits. */
   factsDigest: string;
+  /**
+   * What the ids of the request stood for when it was made, added by the server. A3 and N2 are positions, which a fact
+   * reviewed later can give to other records, so an edit is applied by this and never by its ids. `node` is the one of
+   * `nodeId` or `newNode.parentId`. An edit stored without it (before 2026-12-27) goes by its ids.
+   */
+  about?: { artifact?: PlacementName; node?: PlacementName };
 };
 
 /** A reviewer's word on one fact (append-only, fact-reviews.json). */

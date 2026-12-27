@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComponentModel } from '../../contracts/model.js';
+import { legendRows } from '../../core/read-legend.js';
 import { generate } from './generate.js';
 import { renderSvg } from './render.js';
+import { checkRendered } from './rules.js';
 import { renderModel } from './step.js';
 
 // Spy on the real renderer: jar tests still run it, pure tests can assert it was not called.
@@ -50,6 +52,9 @@ function packageBody(puml: string): string[] {
   return start === -1 ? [] : lines.slice(start + 1, end);
 }
 
+/** The look-up table of the legend, without the notes above it. */
+const tableOf = (puml: string) => legendRows(puml).filter((r) => r.length > 2);
+
 function countEntities(svg: string): number {
   return (svg.match(/class="entity"/g) ?? []).length;
 }
@@ -83,7 +88,8 @@ describe('8-render generate (pure)', () => {
     expect(lines).toContain('n3 .[#888888].> n2 : kiểm tra quyền xem dữ liệu\\n«sync»');
     expect(lines).toContain('n1 .[#888888].> n2 : xác định người thực hiện\\nthao tác «sync»');
     expect(lines).toContain('n3 .[#D9480F].> n1 : đọc lịch hẹn để hiển thị (?)');
-    expect(lines).toContain('  «sync»: the dependent component waits for the answer. «async»: it hands the work on and goes on without waiting. No mark: not known.');
+    expect(legendRows(puml).slice(0, 1)).toEqual([['Lines', 'dashed arrow: the component at the tail depends on the one at the head']]);
+    expect(legendRows(puml)).toContainEqual(['Mode', '«sync»: waits for the answer · «async»: hands the work on without waiting for it none: not known']);
     expect(puml).toMatch(/legend[\s\S]*explicit[\s\S]*inferred[\s\S]*unknown[\s\S]*endlegend\n@enduml\n$/);
     expect(displayed).toEqual({ componentIds: ['C1', 'C2', 'C3'], relationshipIds: ['REL1', 'REL2', 'REL3'], foldedRelationshipIds: [] });
     // Neither rationale nor responsibilities leak into the diagram.
@@ -105,16 +111,36 @@ describe('8-render generate (pure)', () => {
   it('1c. dot: ball-and-socket between internal components (socket on the consumer), dashed arrow to an external system', () => {
     const model = {
       components: [component('a', 'Orders'), component('b', 'Stock'), component('c', 'Audit'), component('x', 'Bank', 'external_system')],
-      relationships: [relationship('r1', 'a', 'b'), relationship('r2', 'a', 'c', 'inferred'), relationship('r3', 'b', 'c', 'unknown'), relationship('r4', 'a', 'x')],
+      relationships: [relationship('REL1', 'a', 'b'), relationship('REL2', 'a', 'c', 'inferred'), relationship('REL5', 'b', 'c', 'unknown'), relationship('REL17', 'a', 'x')],
     };
-    const lines = generate(model, { title: 'T', layout: 'dot' }).puml.split('\n');
+    const { puml } = generate(model, { title: 'T', layout: 'dot' });
+    const lines = puml.split('\n');
     // dot always numbers the connections and lists the capabilities under the diagram.
     expect(lines).toContain('n1 -(0- n2 : 1');
     expect(lines).toContain('n1 -[#888888](0- n3 : 2');
-    expect(lines).toContain('n2 -[#D9480F](0- n3 : 3 (?)');
-    expect(lines).toContain('n1 ..> n4 : 4');
-    expect(lines).toContain('  | <color:#000000>4</color> | Orders → Bank | uses |');
-    expect(lines.some((l) => l.includes('Ball-and-socket'))).toBe(true);
+    // The number is the one of the id, not the place in the list: ids have gaps once step 7 dropped a dependency.
+    expect(lines).toContain('n2 -[#D9480F](0- n3 : 5 (?)');
+    expect(lines).toContain('n1 ..> n4 : 17');
+    // The table is looked up by the component a line starts at, named once; a number has the colour of its line.
+    expect(tableOf(puml)).toEqual([
+      ['Component', 'REL', 'Depends on', 'For'],
+      ['Orders', '1', 'Stock', 'uses'], ['', '2', 'Audit', 'uses'], ['', '17', 'Bank', 'uses'], ['Stock', '5 (?)', 'Audit', 'uses'],
+    ]);
+    for (const number of ['<color:#000000><b>17</b></color>', '<color:#888888><b>2</b></color>', '<color:#D9480F><b>5 (?)</b></color>']) expect(puml).toContain(number);
+    expect(legendRows(puml)[0]![0]).toBe('Lines');
+    expect(legendRows(puml)[0]![1]).toMatch(/^ball: provides the interface · socket: requires it/);
+  });
+
+  it('1d. a model written by hand, whose ids are not REL<n>, numbers its dependencies in order', () => {
+    const model = {
+      components: [component('a', 'Orders'), component('b', 'Stock')],
+      relationships: [relationship('rel_orders_stock_01', 'a', 'b'), relationship('REL9', 'b', 'a')],
+    };
+    const { puml } = generate(model, { title: 'T', layout: 'dot' });
+    const lines = puml.split('\n');
+    expect(lines).toContain('n1 -(0- n2 : 1');
+    expect(lines).toContain('n2 -(0- n1 : 2');
+    expect(tableOf(puml)).toEqual([['Component', '#', 'Depends on', 'For'], ['Orders', '1', 'Stock', 'uses'], ['Stock', '2', 'Orders', 'uses']]);
   });
 
   it('2. same model gives byte-identical puml', () => {
@@ -245,7 +271,7 @@ describe('8-render generate (pure)', () => {
     expect(puml).not.toContain('cmp_import_handler');
   });
 
-  it('a known mode is appended to the label and the table capability; unknown or missing adds nothing and no legend line', () => {
+  it('a known mode is appended to the label and has a column in the table; unknown or missing adds nothing and no legend line', () => {
     const model = {
       components: [component('a'), component('b'), component('c')],
       relationships: [{ ...relationship('r1', 'a', 'b'), mode: 'async' }, { ...relationship('r2', 'b', 'c', 'unknown'), mode: 'sync' }, { ...relationship('r3', 'a', 'c'), mode: 'unknown' }],
@@ -256,11 +282,13 @@ describe('8-render generate (pure)', () => {
     expect(lines).toContain('n1 ..> n2 : uses «async»');
     expect(lines).toContain('n2 .[#D9480F].> n3 : uses (?) «sync»');
     expect(lines).toContain('n1 ..> n3 : uses');
-    expect(puml).toContain('«sync»: the dependent component waits');
-    const compact = generate(model, { title: 'T', layout: 'dot' }).puml.split('\n');
-    expect(compact).toContain('n1 -(0- n2 : 1 «async»');
-    expect(compact).toContain('  | <color:#000000>1</color> | Component a → Component b | uses «async» |');
-    expect(compact).toContain('  | <color:#000000>3</color> | Component a → Component c | uses |');
+    expect(legendRows(puml).some(([name]) => name === 'Mode')).toBe(true);
+    const compact = generate(model, { title: 'T', layout: 'dot' }).puml;
+    expect(compact).toContain('\nn1 -(0- n2 : 1 «async»\n');
+    expect(tableOf(compact)).toEqual([
+      ['Component', '#', 'Depends on', 'For', 'Mode'],
+      ['Component a', '1', 'Component b', 'uses', 'async'], ['', '3', 'Component c', 'uses', ''], ['Component b', '2 (?)', 'Component c', 'uses', 'sync'],
+    ]);
     const plain = generate({ components: model.components, relationships: [relationship('r', 'a', 'b')] }, { title: 'T' }).puml;
     expect(plain).toContain('n1 ..> n2 : uses\n');
     expect(plain).not.toContain('«');
@@ -276,40 +304,89 @@ describe('8-render generate (pure)', () => {
     expect(puml).toContain('n1 ..> n2 : sends the nightly export of\\nall campaign results');
   });
 
+  /** Nine dependencies between four components: one more than FULL_LABELS_MAX. */
+  const large = (mode: (i: number) => string = () => 'unknown') => ({
+    components: ['a', 'b', 'c', 'd'].map((id) => component(id, `Comp ${id}`)),
+    relationships: [['a', 'b'], ['b', 'c'], ['c', 'd'], ['a', 'c'], ['b', 'd'], ['d', 'a'], ['c', 'a'], ['d', 'b'], ['a', 'd']]
+      .map(([f, t], i) => ({ ...relationship(`REL${i + 1}`, f!, t!, i === 8 ? 'unknown' : 'inferred', `capability number ${i + 1}`), mode: mode(i) })),
+  });
+
   it('16. above FULL_LABELS_MAX relationships, arrows carry numbers and the capabilities go into a table', () => {
-    const comps = ['a', 'b', 'c', 'd'].map((id) => component(id, `Comp ${id}`));
-    const rels = [['a', 'b'], ['b', 'c'], ['c', 'd'], ['a', 'c'], ['b', 'd'], ['d', 'a'], ['c', 'a'], ['d', 'b'], ['a', 'd']]
-      .map(([f, t], i) => relationship(`r${i + 1}`, f!, t!, i === 8 ? 'unknown' : 'inferred', `capability number ${i + 1}`));
-    const { puml, displayed } = generate({ components: comps, relationships: rels }, { title: 'T' });
+    const { puml, displayed } = generate(large(), { title: 'T' });
     const lines = puml.split('\n');
     expect(lines).toContain('n1 .[#888888].> n2 : 1');
     expect(lines).toContain('n1 .[#D9480F].> n4 : 9 (?)');
     expect(lines).toContain('legend bottom');
-    expect(lines).toContain('  | <color:#888888>1</color> | Comp a → Comp b | capability number 1 |');
-    expect(lines).toContain('  | <color:#D9480F>9 (?)</color> | Comp a → Comp d | capability number 9 |');
+    expect(tableOf(puml).slice(0, 4)).toEqual([
+      ['Component', 'REL', 'Depends on', 'For'],
+      ['Comp a', '1', 'Comp b', 'capability number 1'], ['', '4', 'Comp c', 'capability number 4'], ['', '9 (?)', 'Comp d', 'capability number 9'],
+    ]);
     // Four internal components: too few for a shared one.
     expect(puml).not.toContain('used by');
     expect(displayed.relationshipIds).toHaveLength(9);
     expect(displayed.foldedRelationshipIds).toEqual([]);
   });
 
-  it('16b. arrows into a component most others depend on are folded into its «used by N» and kept in the table', () => {
-    const comps = [...['a', 'b', 'c', 'd', 'e'].map((id) => component(id, `Comp ${id}`)), component('s', 'Policy'), component('x', 'Partner', 'external_system')];
-    const rels = [
-      relationship('r1', 'a', 'b'), relationship('r2', 'b', 'c'), relationship('r3', 'c', 'd'), relationship('r4', 'd', 'e'),
-      relationship('r5', 'a', 's'), relationship('r6', 'b', 's'), relationship('r7', 'c', 's'), relationship('r8', 'd', 's'),
-      relationship('r9', 's', 'e'), relationship('r10', 'x', 's'),
-    ];
-    const { puml, displayed } = generate({ components: comps, relationships: rels }, { title: 'T' });
+  it('16a. above FULL_LABELS_MAX the mode on a line is one letter, said in the legend; the table keeps the word', () => {
+    for (const layout of ['smetana', 'dot'] as const) {
+      const { puml } = generate(large((i) => (i === 0 ? 'sync' : i === 8 ? 'async' : 'unknown')), { title: 'T', layout });
+      const labels = puml.split('\n').filter((l) => /^n\d+ /.test(l)).map((l) => l.slice(l.indexOf(' : ') + 3));
+      expect(labels, layout).toEqual(['1 s', '2', '3', '4', '5', '6', '7', '8', '9 (?) a']);
+      expect(legendRows(puml).find(([name]) => name === 'Letter')![1]).toMatch(/^s: sync, waits for the answer · a: async, hands the work on without waiting for it (· )?none: not known$/);
+      expect(tableOf(puml).slice(0, 4)).toEqual([
+        ['Component', 'REL', 'Depends on', 'For', 'Mode'],
+        ['Comp a', '1', 'Comp b', 'capability number 1', 'sync'], ['', '4', 'Comp c', 'capability number 4', ''], ['', '9 (?)', 'Comp d', 'capability number 9', 'async'],
+      ]);
+      // No mode known: no letter, no note about letters and no column.
+      const without = generate(large(), { title: 'T', layout }).puml;
+      expect(without).not.toMatch(/sync/);
+      expect(legendRows(without).flat()).not.toContain('Mode');
+    }
+  });
+
+  /** Policy (n6) is needed by four internal components, by another shared one (Log, n8) and by a partner (n7). */
+  const shared = () => ({
+    components: [...['a', 'b', 'c', 'd', 'e'].map((id) => component(id, `Comp ${id}`)), component('s', 'Policy'), component('x', 'Partner', 'external_system'), component('l', 'Log')],
+    relationships: [
+      relationship('REL1', 'a', 'b'), relationship('REL2', 'b', 'c'), relationship('REL4', 'c', 'd'),
+      relationship('REL5', 'a', 's'), relationship('REL6', 'b', 's'), relationship('REL7', 'c', 's'), relationship('REL8', 'd', 's'),
+      relationship('REL9', 's', 'e'), relationship('REL10', 'x', 's'), relationship('REL11', 'l', 's'),
+      relationship('REL12', 'a', 'l'), relationship('REL13', 'b', 'l'), relationship('REL14', 'c', 'l'), relationship('REL15', 'd', 'l'), relationship('REL16', 'e', 'l'),
+    ],
+  });
+
+  it('16b. arrows into a component most others depend on are folded; its mark says how many use it and how many of them have no line', () => {
+    const { puml, displayed } = generate(shared(), { title: 'T' });
     const lines = puml.split('\n');
-    expect(lines).toContain('  component "Policy" <<used by 4>> as n6 #E7F0F5');
-    expect(displayed.foldedRelationshipIds).toEqual(['r5', 'r6', 'r7', 'r8']);
-    expect(displayed.relationshipIds).toEqual(['r1', 'r2', 'r3', 'r4', 'r9', 'r10']);
-    // The shared component's own dependency and an external caller still get arrows.
+    // Six depend on Policy, the drawn arrows of Partner and Log included; four of the six have no arrow.
+    expect(lines).toContain('  component "Policy" <<used by 6>> <<4 not drawn>> as n6 #E7F0F5');
+    expect(lines).toContain('  component "Log" <<used by 5>> <<5 not drawn>> as n8 #E7F0F5');
+    expect(displayed.foldedRelationshipIds).toEqual(['REL5', 'REL6', 'REL7', 'REL8', 'REL12', 'REL13', 'REL14', 'REL15', 'REL16']);
+    expect(displayed.relationshipIds).toEqual(['REL1', 'REL2', 'REL4', 'REL9', 'REL10', 'REL11']);
+    // The shared component's own dependency, an external caller and another shared component still get arrows.
     expect(lines).toContain('n6 ..> n5 : 9');
     expect(lines).toContain('n7 ..> n6 : 10');
+    expect(lines).toContain('n8 ..> n6 : 11');
     expect(lines.filter((l) => /^n\d+ /.test(l))).toHaveLength(6);
-    expect(lines).toContain('  | <color:#000000>5</color> | Comp a → Policy | uses (folded) |');
+    const rows = tableOf(puml);
+    expect(rows[0]).toEqual(['Component', 'REL', 'Depends on', 'For', 'Line']);
+    expect(rows).toContainEqual(['', '5', 'Policy', 'uses', 'not drawn']);
+    expect(rows).toContainEqual(['Partner', '10', 'Policy', 'uses', '']);
+    expect(rows.filter((r) => r[4] === 'not drawn')).toHaveLength(displayed.foldedRelationshipIds.length);
+    // The note on the marks has the tint of the boxes.
+    expect(puml).toContain('<back:#E7F0F5>«used by N»</back>: N components depend on it');
+    expect(legendRows(puml).find(([name]) => name === 'Marks')![1]).toContain('«M not drawn»: M of these have no line, the table says which');
+  });
+
+  it('16c. arrows between shared components are all drawn, so where every user is shared the mark only counts them', () => {
+    // Five components that all need each other: each is shared, nothing is folded.
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const pairs = ids.flatMap((from) => ids.filter((to) => to !== from).map((to) => [from, to] as const));
+    const { puml, displayed } = generate({ components: ids.map((id) => component(id)), relationships: pairs.map(([f, t], i) => relationship(`REL${i + 1}`, f, t)) }, { title: 'T' });
+    expect(displayed.relationshipIds).toHaveLength(20);
+    expect(puml).toContain('component "Component a" <<used by 4>> as n1 #E7F0F5');
+    expect(legendRows(puml)).toContainEqual(['Marks', '«used by N»: N components depend on it']);
+    expect(puml).not.toContain('not drawn');
   });
 
   it('non-object model yields schema + no-components findings without throwing', () => {
@@ -327,13 +404,31 @@ describe('8-render open questions', () => {
 
   it('says in the legend of both layouts how many are open', () => {
     for (const layout of ['smetana', 'dot'] as const) {
-      const { puml } = generate(small, { title: TITLE, layout, openQuestions: 8 });
-      expect(puml.slice(puml.indexOf('legend '), puml.indexOf('endlegend'))).toContain('Open questions for the Solution Architect: 8.');
+      const open = (openQuestions: number) => legendRows(generate(small, { title: TITLE, layout, openQuestions }).puml).find(([name]) => name === 'Open')?.[1];
+      expect(open(8)).toBe('8 questions for the Solution Architect: the diagram may change once they are answered');
+      expect(open(1)).toBe('1 question for the Solution Architect: the diagram may change once it is answered');
     }
   });
 
   it('says nothing when there is none', () => {
     expect(generate(small, { title: TITLE, openQuestions: 0 }).puml).toBe(generate(small, { title: TITLE }).puml);
+  });
+});
+
+describe('8-render revision', () => {
+  const small = { components: [component('A'), component('B')], relationships: [relationship('REL1', 'A', 'B')] };
+
+  it('names the revision of the model in the title of both layouts, revision 0 included', () => {
+    for (const layout of ['smetana', 'dot'] as const) {
+      expect(generate(small, { title: TITLE, layout, revision: 3 }).puml.split('\n')).toContain('title Component model (rev 3)');
+      expect(generate(small, { title: TITLE, layout, revision: 0 }).puml.split('\n')).toContain('title Component model (rev 0)');
+    }
+  });
+
+  it('has no title without a revision, and the rest of the drawing is the same either way', () => {
+    const without = generate(small, { title: TITLE }).puml;
+    expect(without).not.toMatch(/^title /m);
+    expect(generate(small, { title: TITLE, revision: 3 }).puml.replace(/^title .*\n/m, '')).toBe(without);
   });
 });
 
@@ -379,7 +474,7 @@ describe('8-render renderModel (pure paths)', () => {
     expect(result.findings).toEqual([
       expect.objectContaining({ ruleId: 'STEP8-RENDER-MISMATCH', severity: 'warning' }),
     ]);
-    expect(result.findings[0]!.message).toMatch(/1 of 2 components.*0 of 1 relationships/);
+    expect(result.findings[0]!.message).toMatch(/1 of 2 components.*0 of 1 relationships.*not: b, r\)/);
   });
 });
 
@@ -413,6 +508,29 @@ describe('8-render with the real plantuml.jar', { timeout: 120_000 }, () => {
     expect(result.findings.filter((f) => f.severity !== 'info')).toEqual([]);
     expect(countLinks(result.svg!)).toBe(5);
     expect(result.svg).toContain('used by 4');
+  });
+
+  it('13c. the check of the SVG reads the number, the mode and the ends of every line and the marks of every box', async () => {
+    const comps = [...['a', 'b', 'c', 'd', 'e'].map((id) => component(id, `Comp ${id}`)), component('s', 'Policy'), component('x', 'Partner', 'external_system')];
+    const rels = [...['a', 'b', 'c', 'd'].map((f, i) => relationship(`REL${i + 21}`, f, 's')), relationship('REL3', 'a', 'b'), { ...relationship('REL4', 'b', 'c'), mode: 'sync' },
+      { ...relationship('REL9', 'c', 'd', 'unknown'), mode: 'async' }, relationship('REL10', 'd', 'e'), relationship('REL11', 'x', 's')];
+    const { puml, drawing } = generate({ components: comps, relationships: rels }, { title: 'T', layout: 'smetana', revision: 2 });
+    const svg = (await renderSvg(puml)).svg!;
+    expect(checkRendered(svg, drawing)).toEqual([]);
+
+    const wrong = (from: string, to: string) => {
+      expect(svg).toContain(from);
+      return checkRendered(svg.replace(from, to), drawing);
+    };
+    const mismatch = (named: string) => [expect.objectContaining({ ruleId: 'STEP8-RENDER-MISMATCH', severity: 'warning', message: expect.stringContaining(`not: ${named})`) })];
+    // Another number on a line, another mode, a mark that counts wrong.
+    expect(wrong('>10</text>', '>11</text>')).toEqual(mismatch('REL10'));
+    expect(wrong('>9 (?) a</text>', '>9 (?) s</text>')).toEqual(mismatch('REL9'));
+    expect(wrong('«4 not drawn»', '«5 not drawn»')).toEqual(mismatch('s'));
+    // The line of REL3 between two other boxes, and a line the model does not have.
+    const line = /<g class="link"[^>]*>(?:(?!<\/g>).)*>3<\/text>.*?<\/g>/s.exec(svg)![0];
+    expect(wrong(line, line.replace(/data-entity-1="[^"]*"/, 'data-entity-1="ent0009"'))).toEqual(mismatch('REL3'));
+    expect(checkRendered(svg.replace(line, line + line), drawing)).toEqual([expect.objectContaining({ message: expect.stringContaining('5 of 5 relationships') })]);
   });
 
   it('14. names with quotes, tags, creole and newlines still render', async () => {

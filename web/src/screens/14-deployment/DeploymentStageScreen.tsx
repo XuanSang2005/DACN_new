@@ -15,6 +15,7 @@ import { FactsTable } from './FactsTable';
 import { LaterQuestions } from './LaterQuestions';
 import { NodesTable } from './NodesTable';
 import { PathsTable } from './PathsTable';
+import { drawnAs } from './placement';
 import { PlacementEditor } from './PlacementEditor';
 import { isStale } from './stale';
 import { TraceDrill } from './TraceDrill';
@@ -31,7 +32,8 @@ export function DeploymentStageScreen({ data }: { data: StageData<DeploymentStat
   const [selected, setSelected] = useState<string | null>(null);
   const model = status?.model ?? null;
   const ids = useMemo(() => new Set([...(model?.nodes ?? []).map((n) => n.id), ...(model?.artifacts ?? []).map((a) => a.id)]), [model]);
-  const names = useMemo(() => new Map((status?.components ?? []).map((c) => [c.id, c.name])), [status?.components]);
+  /** Components and data items by id (C1, D1: the two never meet). */
+  const names = useMemo(() => new Map([...(status?.components ?? []), ...(status?.stores ?? [])].map((x) => [x.id, x.name])), [status?.components, status?.stores]);
   const focus = selected && ids.has(selected) ? selected : null;
 
   const head = (
@@ -70,10 +72,10 @@ export function DeploymentStageScreen({ data }: { data: StageData<DeploymentStat
           <div className="flex min-w-0 flex-col gap-3.5">
             {!model ? <Empty>No deployment model yet.{status.integration.computed ? ' Compute it: one LLM call, then code.' : ' Stage 4.7 must be computed first.'}</Empty> : (
               <>
-                {status.hasSvg ? <DeploymentDiagram src={deployment.svgUrl(model.digest)} files={deployment.files(status.revision ?? 0, model.digest)} ids={ids} selected={focus} onSelect={setSelected} />
+                {status.hasSvg ? <DeploymentDiagram src={deployment.svgUrl(model.digest)} files={deployment.files(status.revision ?? 0, model.digest)} ids={ids} selected={model && focus && drawnAs(model, focus)} onSelect={setSelected} />
                   : <Empty>No diagram: see the findings.</Empty>}
                 <NodesTable model={model} names={names} selected={focus} onSelect={setSelected} />
-                <PathsTable model={model} />
+                <PathsTable model={model} facts={status.facts} />
                 <FactsTable status={status} deployment={deployment} />
               </>
             )}
@@ -83,7 +85,7 @@ export function DeploymentStageScreen({ data }: { data: StageData<DeploymentStat
             {model && !stale ? <DeploymentDecisionPanel key="decision" status={status} deployment={deployment} /> : <DeploymentComputePanel status={status} deployment={deployment} />}
             {model && (
               <>
-                {focus ? <TraceDrill status={status} selected={focus} /> : <Empty>Click a node or an artifact to trace it to components and requirements.</Empty>}
+                {focus ? <TraceDrill status={status} names={names} selected={focus} /> : <Empty>Click a node or an artifact to trace it to components and requirements.</Empty>}
                 <PlacementEditor key={model.digest} model={model} edits={status.placements.length} deployment={deployment} />
                 <DeploymentFindings findings={[...status.callFindings, ...status.findings]} />
                 {stale ? <DeploymentDecisionPanel key="decision" status={status} deployment={deployment} /> : <DeploymentComputePanel status={status} deployment={deployment} />}

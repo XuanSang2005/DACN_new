@@ -76,7 +76,8 @@ export function mismatchChecks(ctx: Context, quanta: readonly IntegratedQuantum[
     for (const q of quanta) {
       if (q.style === 'unknown') continue;
       for (const check of k.checks.get(`${l1}|${q.style}`) ?? []) {
-        if (check.status !== 'note' && check.status !== 'fail') continue;
+        // A check without a question of its own ("—") only says it is counted with another one.
+        if ((check.status !== 'note' && check.status !== 'fail') || check.question.trim() === '—') continue;
         drafts.push({
           ruleId: RULES.STYLE_PAIR_NOTE, severity: check.status === 'fail' ? 'warning' : 'info', path: `/quanta/${quanta.indexOf(q)}`, recordId: q.id,
           family: 'mismatch', atamKind: check.status === 'fail' ? 'risk' : 'non_risk', relatedIds: [q.id],

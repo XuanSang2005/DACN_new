@@ -32,7 +32,7 @@ export const RULES = {
   UNPLACED_ARTIFACT: 'STEP14-UNPLACED-ARTIFACT',
   /** Absence: a 4.7 connector joins quanta on different nodes and no path carries it. */
   CONNECTOR_WITHOUT_PATH: 'STEP14-CONNECTOR-WITHOUT-PATH',
-  /** Divergence: a path carries no 4.7 connector (store access, external system or client); 4.7 did not check it. */
+  /** Divergence: a path to a data store on another node carries no 4.7 connector; 4.7 did not check it. A path to an external system or a client never has one, so it is not reported. */
   PATH_WITHOUT_CONNECTOR: 'STEP14-PATH-WITHOUT-CONNECTOR',
 
   // -- tier 3: deployment constraints

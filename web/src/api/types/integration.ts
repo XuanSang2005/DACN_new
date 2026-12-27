@@ -29,6 +29,8 @@ export interface Connector {
   edgeIds: string[];
   storeIds: string[];
   sourceRequirementIds: string[];
+  /** The strongest basis of the dependencies it carries; absent in results computed before it was recorded. */
+  evidence?: 'explicit' | 'inferred' | 'unknown';
   basis: string;
   saga: string | null;
 }
@@ -49,7 +51,7 @@ export interface ScenarioCheck {
   crossings: string[];
   connectorIds: string[];
   syncCrossings: number;
-  status: 'local' | 'carried' | 'missing_connector' | 'unknown';
+  status: 'local' | 'carried' | 'no_dependency' | 'unknown';
 }
 
 export interface IntegrationFinding extends Finding {

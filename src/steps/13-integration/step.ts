@@ -19,7 +19,7 @@ export function integrate(raw: unknown, k: IntegrationKnowledge = loadIntegratio
   const connectors = buildConnectors(ctx);
   const checks = scenarioChecks(ctx, connectors);
   const obligationList = obligations(ctx);
-  const reflected = reflexion(ctx, connectors, checks);
+  const reflected = reflexion(ctx);
   const findings = numbered([
     ...normalizing,
     ...reflected.drafts,

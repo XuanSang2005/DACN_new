@@ -60,7 +60,7 @@ describe('stage 4.7 on a run', () => {
     expect(stored).toMatchObject({ quanta: [{ id: 'Q1' }, { id: 'Q2' }], connectors: [{ id: 'X1' }, { id: 'X2' }], inputDigest: expect.any(String) });
     expect(await run.json('13-integration/rev-0/input.json')).toMatchObject({ selection: { groups: GROUPS }, scenarios: expect.any(Array) });
     expect((await run.json<unknown[]>('13-integration/rev-0/findings.json'))!.length).toBe(status.findings.length);
-    expect(await run.text('13-integration/rev-0/system.puml')).toMatch(/package "Q1 Quản lý lịch hẹn" <<style unknown>> as Q1[\s\S]*Q1 --> Q2 : X1 call · sync\/unknown\/unknown/);
+    expect(await run.text('13-integration/rev-0/system.puml')).toMatch(/package "Quantum Q1" <<style unknown>> as Q1[\s\S]*Q1 --> Q2 : X1 call · sync\/unknown\/unknown/);
     expect(await run.text('13-integration/rev-0/system.svg')).toBe('<svg>system</svg>');
   });
 
@@ -88,6 +88,27 @@ describe('stage 4.7 on a run', () => {
     expect(decision).toMatchObject({ id: 'D1', decision: 'HUMAN_APPROVED', provisional: true, current: true });
     const proposal = await run.json(`13-integration/rev-0/proposals/${decision.proposalHash}.json`);
     expect(proposal).toMatchObject({ output: { connectors: expect.any(Array) }, resolutions: expect.any(Array) });
+  });
+
+  it('counts a resolution only for the finding it was made on, and a decision only for the result it was made on', async () => {
+    const run = await clinicRun();
+    await confirmQuanta(run);
+    const { findings } = await computeIntegration(run, NOW, DRAW);
+    const warnings = findings.filter((x) => x.severity === 'warning');
+    for (const f of warnings) await resolveFinding(run, { findingId: f.id, resolution: 'accepted_outstanding', comment: 'Known.' }, NOW);
+    expect(await decideIntegration(run, { decision: 'HUMAN_APPROVED', comment: 'Provisional.' }, NOW)).toMatchObject({ decisions: [{ current: true }] });
+
+    // The checks changed between two computations of the same input: one finding less, so the ids after it name others.
+    const dir = '13-integration/rev-0';
+    const renumbered = findings.slice(1).map((f, i) => ({ ...f, id: `F${i + 1}` }));
+    await run.writeJson(`${dir}/findings.json`, renumbered);
+    await run.writeJson(`${dir}/output.json`, { ...(await run.json<object>(`${dir}/output.json`)), notes: ['computed anew'] });
+    const after = await integrationStatus(run);
+    expect(after.stale).toBe(false);
+    expect(after.resolutions).toHaveLength(warnings.length);
+    expect(after.resolutions.filter((r) => r.current)).toEqual([]);
+    expect(after.decisions).toMatchObject([{ id: 'D1', current: false }]);
+    await expect(decideIntegration(run, { decision: 'HUMAN_APPROVED', comment: 'again' }, NOW)).rejects.toThrow(/Resolve or keep as outstanding/);
   });
 
   it('turns STALE when 4.6 records a decision after the computation, and refuses actions until computed again', async () => {
@@ -125,6 +146,32 @@ describe('stage 4.7 on a run', () => {
     expect((await integrationStatus(run)).stale).toBe(true);
     await approve('after all');
     expect((await integrationStatus(run)).readiness.style).toMatchObject({ status: 'approved', decisionId: 'D4' });
+  });
+
+  it('no longer takes the approved style once 4.5 changed the problem and confirmed the same quanta again', async () => {
+    const run = await clinicRun();
+    await confirmQuanta(run);
+    await computeStyle(run, undefined, NOW);
+    const l1 = ((await run.json('12-style/rev-0/output.json')) as { bundles: { l1: string }[] }).bundles[0]!.l1;
+    await decideStyle(run, { decision: 'HUMAN_APPROVED', l1, comment: 'ok' }, NOW);
+    const style = async () => (await integrationStatus(run)).readiness.style;
+    const again = async (modes: Record<string, 'ASYNC'>) => {
+      await startNextRound(run, 'Look again.', NOW);
+      await recordRound(run, { ...WHO, keepShared: { D1: true, D2: true }, modes }, NOW);
+      await checkPartition(run, { groups: GROUPS }, NOW);
+      await confirmPartition(run, { groups: GROUPS, ...WHO }, NOW);
+    };
+    await again({}); // the same problem: the style was chosen for it
+    expect(await style()).toMatchObject({ status: 'approved', decisionId: 'D1' });
+    await again({ REL3: 'ASYNC' });
+    expect(await style()).toMatchObject({ status: 'none', note: 'decision D1 was made before stage 4.5 changed the problem behind these quanta' });
+    expect((await computeIntegration(run, NOW, DRAW)).output!.quanta.every((q) => q.style === 'unknown')).toBe(true);
+
+    // A style stored before profiles carried the digest has only its quanta to compare.
+    const { inputDigest, ...old } = (await run.json<{ inputDigest?: string }>('12-style/rev-0/profile.json'))!;
+    expect(inputDigest).toEqual(expect.any(String));
+    await run.writeJson('12-style/rev-0/profile.json', old);
+    expect(await style()).toMatchObject({ status: 'approved', decisionId: 'D1' });
   });
 
   it.each(['HUMAN_NO_STYLE', 'HUMAN_REJECTED'] as const)('stays current when 4.6 leaves the quanta without a style after the computation (%s)', async (decision) => {

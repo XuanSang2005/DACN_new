@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { IntegrationFinding, IntegrationInputRaw } from './contract.js';
+import { legendRows } from '../../core/read-legend.js';
 import { systemPuml } from './diagram.js';
 import { loadIntegrationKnowledge } from './knowledge.js';
 import { currentResolutions, decide, resolve } from './review.js';
@@ -149,9 +150,11 @@ describe('clinic demo run (C4 alone)', () => {
     })]);
     expect(output!.obligations.map((o) => [o.requirementId, o.status, o.scope])).toEqual([['R3', 'assigned', 'system'], ['R4', 'assigned', ['Q2', 'Q3']], ['R5', 'deployment', 'system']]);
     expect(findings.map((f) => [f.ruleId, f.recordId])).toEqual([
-      [RULES.SYNC_CONNASCENCE, 'X1'], [RULES.TRADEOFF_POINT, 'X1'], [RULES.OPEN_QUESTION, 'I5'], [RULES.OPEN_QUESTION, 'I7'], [RULES.OPEN_QUESTION, 'CH4'], [RULES.NO_APPROVED_STYLE, undefined],
+      [RULES.SYNC_CONNASCENCE, 'X1'], [RULES.OPEN_QUESTION, 'I5'], [RULES.OPEN_QUESTION, 'I7'], [RULES.OPEN_QUESTION, 'CH4'], [RULES.NO_APPROVED_STYLE, undefined],
     ]);
-    expect(output!.checks.map((c) => c.atamKind)).toEqual(['risk', 'tradeoff_point', 'risk', 'risk', 'risk', 'risk']);
+    expect(output!.checks.map((c) => c.atamKind)).toEqual(['risk', 'risk', 'risk', 'risk', 'risk']);
+    // 4.8 reads R5 for facts; it may find that it states none.
+    expect(output!.obligations[2]!.basis).toBe('Step 6 reads it as a deployment characteristic (CH6); stage 4.8 reads it for deployment facts.');
   });
 
   it('takes the styles of an approved bundle, quotes the pair notes and checks features at the connector', () => {
@@ -171,6 +174,16 @@ describe('clinic demo run (C4 alone)', () => {
     expect(notes.map((f) => [f.recordId, f.severity])).toContainEqual(['Q3', 'warning']); // service_based|event_driven D1 is a fail (a distributed style nested in one deployable unit)
     expect(notes.some((f) => f.recordId === 'Q1' && f.severity === 'info' && f.atamKind === 'non_risk')).toBe(true);
     expect(rules(findings)).not.toContain(RULES.NO_APPROVED_STYLE);
+  });
+
+  it('says which quanta have no style, and leaves out a pair check that only points at another one', () => {
+    const input = demoInput();
+    input.style = { status: 'approved', l1: 'event_driven', quanta: [{ componentIds: ['C1'], style: 'layered' }] };
+    const { findings } = integrate(input, K);
+    expect(findings.find((f) => f.ruleId === RULES.NO_APPROVED_STYLE)!.message).toBe('Q2, Q3 have no style from an approved 4.6 bundle; style checks are skipped there and the proposal is provisional.');
+    const notes = findings.filter((f) => f.ruleId === RULES.STYLE_PAIR_NOTE);
+    expect(notes.length).toBeGreaterThan(0);
+    expect(notes.filter((f) => f.message.includes('—') || f.message.includes('Counted once'))).toEqual([]);
   });
 });
 
@@ -210,6 +223,31 @@ describe('connector derivation', () => {
   });
 });
 
+describe('scenarios on the quanta', () => {
+  it('takes crossings from the dependencies a scenario names, not from the order its components are listed in', () => {
+    const input = hand(3, {
+      relationships: [rel('R-a', 'C1', 'C2', 'sync'), rel('R-b', 'C3', 'C2', 'async')],
+      scenarios: [
+        { id: 'S1', componentIds: ['C1', 'C2', 'C3'], relationshipIds: ['R-a', 'R-b'] },
+        { id: 'S2', componentIds: ['C1', 'C2', 'C3'], relationshipIds: ['R-a'] },
+        { id: 'S3', componentIds: ['C1', 'C3'] },
+        { id: 'S4', componentIds: ['C1'] },
+        { id: 'S5' },
+      ],
+    });
+    const { output, findings } = integrate(input, K);
+    expect(output!.scenarioChecks.map((c) => [c.scenarioId, c.quantaPath.join(), c.crossings.join(), c.connectorIds.join(), c.syncCrossings, c.status])).toEqual([
+      ['S1', 'Q1,Q2,Q3', 'Q1→Q2,Q3→Q2', 'X1,X2', 1, 'carried'],
+      ['S2', 'Q1,Q2,Q3', 'Q1→Q2', 'X1', 1, 'carried'],
+      ['S3', 'Q1,Q3', '', '', 0, 'no_dependency'],
+      ['S4', 'Q1', '', '', 0, 'local'],
+      ['S5', '', '', '', 0, 'unknown'],
+    ]);
+    expect(rules(findings)).not.toContain(RULES.ABSENCE);
+    expect(output!.reflexion.absent).toEqual([]);
+  });
+});
+
 describe('mismatch and coupling', () => {
   it('flags a sync cycle between quanta', () => {
     const { findings } = integrate(hand(2, { relationships: [rel('R-a', 'C1', 'C2', 'sync'), rel('R-b', 'C2', 'C1', 'sync')] }), K);
@@ -238,20 +276,22 @@ describe('mismatch and coupling', () => {
 });
 
 describe('reflexion', () => {
-  it('reports changed modes, relationships without an edge, edges without a relationship and scenario crossings without a connector', () => {
-    const input = hand(3, {
-      relationships: [rel('R-a', 'C1', 'C2', 'sync'), rel('R-b', 'C2', 'C3', 'sync')],
-      scenarios: [{ id: 'S1', componentIds: ['C1', 'C3'] }],
-    });
+  it('reports changed modes, relationships without an edge and edges without a relationship', () => {
+    const input = hand(3, { relationships: [rel('R-a', 'C1', 'C2', 'sync'), rel('R-b', 'C2', 'C3', 'sync')] });
     input.edges = [{ id: 'R-a', source: 'C1', target: 'C2', mode: 'ASYNC' }, { id: 'E9', source: 'C3', target: 'C1', mode: 'SYNC' }];
     const { output, findings } = integrate(input, K);
-    expect(output!.reflexion).toEqual({ convergent: [], divergent: ['R-a', 'E9'], absent: ['R-b', 'S1:Q1→Q3'] });
-    expect(findings.filter((f) => f.family === 'reflexion').map((f) => [f.ruleId, f.recordId])).toEqual([
-      [RULES.DIVERGENCE, 'R-a'], [RULES.ABSENCE, 'R-b'], [RULES.DIVERGENCE, 'E9'], [RULES.ABSENCE, 'S1'],
-    ]);
+    expect(output!.reflexion).toEqual({ convergent: [], divergent: ['R-a', 'E9'], absent: ['R-b'] });
+    expect(findings.filter((f) => f.family === 'reflexion').map((f) => [f.ruleId, f.recordId])).toEqual([[RULES.DIVERGENCE, 'R-a'], [RULES.ABSENCE, 'R-b'], [RULES.DIVERGENCE, 'E9']]);
     // The connector takes the reviewed mode: R-a is a message, R-b (no edge) keeps the model's sync.
     expect(output!.connectors.map((c) => [c.relationshipIds[0], c.kind])).toEqual([['R-a', 'message'], ['R-b', 'call']]);
-    expect(output!.scenarioChecks[0]!.status).toBe('missing_connector');
+  });
+
+  it('counts a mode the model left unknown and the reviewer answered in 4.5 as convergent, not the other way round', () => {
+    const input = hand(3, { relationships: [rel('R-a', 'C1', 'C2', 'unknown'), rel('R-b', 'C2', 'C3', 'sync')] });
+    input.edges = [{ id: 'R-a', source: 'C1', target: 'C2', mode: 'ASYNC' }, { id: 'R-b', source: 'C2', target: 'C3', mode: 'UNKNOWN' }];
+    const { output, findings } = integrate(input, K);
+    expect(output!.reflexion).toEqual({ convergent: ['R-a'], divergent: ['R-b'], absent: [] });
+    expect(findings.filter((f) => f.ruleId === RULES.DIVERGENCE).map((f) => f.recordId)).toEqual(['R-b']);
   });
 });
 
@@ -277,6 +317,63 @@ describe('quality scenarios and obligations', () => {
     const { output, findings } = integrate(input, K);
     expect(output!.obligations.map((o) => [o.requirementId, o.status])).toEqual([['R8', 'unassigned'], ['R9', 'unknown']]);
     expect(findings.filter((f) => f.ruleId === RULES.UNASSIGNED_OBLIGATION).map((f) => [f.recordId, f.severity])).toEqual([['O1', 'warning'], ['O2', 'info']]);
+  });
+
+  it('counts for a trade-off what holds on both ends of the connector or shares a source with it, not every need of either end', () => {
+    const need = (id: string, quality: string, componentIds: string[], source: string) => ({ id, quality, componentIds, sourceRequirementIds: [source] });
+    const input = hand(3, {
+      relationships: [rel('R-a', 'C1', 'C2', 'sync', ['R1']), rel('R-b', 'C2', 'C3', 'sync', ['R2'])],
+      stores: [{ id: 'D1', members: ['C1', 'C3'], policy: 'SPLITTABLE' }],
+      characteristics: [
+        need('CH1', 'performance', ['C1', 'C2'], 'R9'), need('CH2', 'security', ['C1', 'C3'], 'R8'), need('CH3', 'availability', ['C3'], 'R1'),
+        need('CH4', 'privacy', ['C1', 'C3'], 'R7'), need('CH5', 'other', ['C1', 'C2', 'C3'], 'R6'),
+      ],
+    });
+    const tradeoffs = integrate(input, K).findings.filter((f) => f.ruleId === RULES.TRADEOFF_POINT);
+    expect(tradeoffs.map((f) => f.message.split(':')[0])).toEqual([
+      'X1 Q1→Q2 serves performance, availability (CH1, CH3)', // CH3 shares R1 with the call
+      'X2 Q1→Q3 serves security, privacy (CH2, CH4)', // the store's members at both ends
+    ]);
+  });
+
+  it('says how well a connector is grounded: the strongest basis of its dependencies', () => {
+    const at = (id: string, from: string, to: string, basis: string) => ({ ...rel(id, from, to, 'sync' as const), basis });
+    const input = hand(3, {
+      relationships: [at('R-a', 'C1', 'C2', 'unknown'), at('R-b', 'C2', 'C3', 'unknown'), at('R-c', 'C2', 'C3', 'inferred')],
+      stores: [{ id: 'D1', members: ['C1', 'C3'], policy: 'SPLITTABLE' }],
+    });
+    expect(integrate(input, K).output!.connectors.map((c) => [c.id, c.kind, c.evidence])).toEqual([['X1', 'call', 'unknown'], ['X2', 'shared_data', 'inferred'], ['X3', 'call', 'inferred']]);
+  });
+
+  it('never reads the id of a question as a quantum, lists a step 6 question once, and says what is on record about each', () => {
+    const input = hand(3, {
+      characteristics: [
+        { id: 'CH4', quality: 'performance', componentIds: ['C1', 'C3'], sourceRequirementIds: ['R9'], question: 'Per scenario or overall?' },
+        { id: 'CH5', quality: 'security', componentIds: [], sourceRequirementIds: ['R8'], question: 'Which data?' },
+        { id: 'CH6', quality: 'availability', componentIds: [], sourceRequirementIds: ['R7'], question: 'At night too?' },
+      ],
+      openQuestions: [
+        { id: 'Q1', question: 'What then?' }, // step 7 of a run stored before its questions were RQ1, RQ2, ...
+        { id: 'RQ1', question: 'Who owns it?', componentIds: ['C2', 'C3'] },
+        { id: 'I7', question: 'Expected load?', neededBy: 'later' },
+        { id: 'CH4', question: 'Per scenario or overall?', componentIds: ['C1', 'C3'], requirementIds: ['R9'] },
+        { id: 'CH6', question: 'At night too?', requirementIds: ['R7'] },
+      ],
+    });
+    const { output, findings } = integrate(input, K);
+    const asked = findings.filter((f) => f.ruleId === RULES.OPEN_QUESTION);
+    expect(asked.map((f) => f.message)).toEqual([
+      'Open question Q1 has no component on record: "What then?".',
+      'Open question RQ1 spans Q2, Q3: "Who owns it?".',
+      'Open question I7 is needed only later: "Expected load?".',
+      'Open question CH4 spans Q1, Q3: "Per scenario or overall?".',
+      'Open question CH6 is about the whole system: "At night too?".',
+      'Characteristic CH5 (security) is system-wide and still asks: "Which data?".',
+    ]);
+    expect(asked.map((f) => f.recordId)).toEqual(['Q1', 'RQ1', 'I7', 'CH4', 'CH6', 'CH5']);
+    const records = asked.map((f) => output!.checks.find((c) => c.findingId === f.id)!);
+    expect(records.map((c) => c.affects)).toEqual([[], ['Q2', 'Q3'], [], ['Q1', 'Q3'], [], []]);
+    expect(records.map((c) => c.scenarioOrCharacteristicIds)).toEqual([[], [], [], ['CH4'], ['CH6'], ['CH5']]);
   });
 
   it('records a connector no check flags as a non-risk', () => {
@@ -324,7 +421,8 @@ describe('the architect review', () => {
       const r = resolve(findings, resolutions, { findingId: id, resolution: 'accepted_outstanding', comment: 'Known.' }, 'd1', NOW);
       if (r.ok) resolutions = r.resolutions;
     }
-    expect(currentResolutions(resolutions, 'd2').size).toBe(0); // resolutions of another input do not apply
+    expect(currentResolutions(resolutions, 'd1', findings).size).toBe(warnings.length);
+    expect(currentResolutions(resolutions, 'd2', findings).size).toBe(0); // resolutions of another input do not apply
     expect(decide({ ...base, resolutions }, { decision: 'HUMAN_APPROVED' }, NOW)).toMatchObject({ ok: false, kind: 'bad_request' }); // provisional needs a comment
     const approved = decide({ ...base, resolutions }, { decision: 'HUMAN_APPROVED', comment: 'Provisional until 4.6 is approved.' }, NOW);
     expect(approved).toMatchObject({ ok: true, record: { id: 'D1', provisional: true, outstandingFindingIds: warnings, proposalHash: 'h1' } });
@@ -342,18 +440,41 @@ describe('the architect review', () => {
 describe('system architecture drawing', () => {
   it('draws one package per quantum with its style, external systems outside, and one labelled arrow per connector', () => {
     const input = demoInput();
-    input.components = [...input.components!, { id: 'C9', name: 'SMS gateway', kind: 'external_system' }];
-    input.relationships = [...input.relationships!, rel('REL9', 'C1', 'C9', 'async')];
     input.style = { status: 'approved', l1: 'service_based', quanta: [{ componentIds: ['C4'], style: 'event_driven' }] };
     const { output } = integrate(input, K);
     const puml = systemPuml(output!, new Map([['C2', 'Hồ sơ bệnh nhân']]), 'Clinic');
-    expect(puml).toContain('package "Q1 Quản lý lịch hẹn" <<style unknown>> as Q1 {');
-    expect(puml).toContain('package "Q3 Kiểm soát phạm vi truy cập" <<event_driven>> as Q3 {');
+    expect(puml).toContain('title Clinic — system architecture (rev 2, stage 4.7, provisional)');
+    // A package is named by its id: the names of its components are on the boxes in it, and are not said twice.
+    expect(puml).toContain('package "Quantum Q1" <<style unknown>> as Q1 {\n  component "');
+    expect(puml).toContain('package "Quantum Q3" <<event-driven>> as Q3 {');
+    for (const q of output!.quanta) expect(puml).not.toContain(`"Quantum ${q.id} `);
     expect(puml).toContain('  component "Hồ sơ bệnh nhân" as C2');
-    expect(puml).toContain('component "SMS gateway" <<external>> as C9');
-    expect(puml).toContain('Q1 -- C9 : REL9');
     expect(puml).toContain('Q2 --> Q3 : X1 call · sync/unknown/unknown');
     expect(puml).toContain('!pragma layout smetana');
+    expect(legendRows(puml).map(([name]) => name)).toEqual(['Package', 'Lines', 'Labels']);
+    expect(puml).not.toMatch(/not drawn|\(\?\)/i); // both dependencies are in X1, and both are inferred
+  });
+
+  it('draws a dependency on an external system as an arrow from the quantum that has it, in its mode', () => {
+    const input = demoInput();
+    input.components = [...input.components!, { id: 'C9', name: 'SMS gateway', kind: 'external_system' }];
+    const at = (id: string, from: string, to: string, mode: 'sync' | 'async' | 'unknown', basis = 'explicit') => ({ ...rel(id, from, to, mode), basis });
+    input.relationships = [...input.relationships!, at('REL9', 'C1', 'C9', 'async'), at('REL10', 'C1', 'C9', 'async', 'unknown'), at('REL11', 'C2', 'C9', 'sync'), at('REL12', 'C9', 'C1', 'unknown')];
+    const { output } = integrate(input, K);
+    const puml = systemPuml(output!, new Map(), 'Clinic');
+    expect(puml).toContain('component "SMS gateway" <<external>> as C9');
+    expect(puml.split('\n').filter((l) => /\bC9 :|^C9 /.test(l))).toEqual(['Q1 ..> C9 : REL9, REL10 (?)', 'Q2 --> C9 : REL11', 'C9 .[#D9480F].> Q1 : REL12']);
+    expect(legendRows(puml)).toContainEqual(['Marks', '(?): unknown, needs Solution Architect confirmation']);
+  });
+
+  it('marks a connector nothing confirms and says how many dependencies inside quanta it leaves out', () => {
+    const input = demoInput();
+    input.relationships = [...input.relationships!.map((r) => ({ ...r, basis: 'unknown' })), rel('REL4', 'C2', 'C3', 'sync'), rel('REL5', 'C3', 'C2', 'async')];
+    const { output } = integrate(input, K);
+    expect(output!.quanta.map((q) => q.relationshipIds)).toEqual([[], ['REL4', 'REL5'], []]);
+    const puml = systemPuml(output!, new Map(), 'Clinic');
+    expect(puml).toContain('Q2 --> Q3 : X1 (?) call · sync/unknown/unknown');
+    expect(legendRows(puml)).toContainEqual(['Not drawn', '2 dependencies inside quanta, the component diagram shows them']);
   });
 
   it('prints input text literally: a new line in the title or a creole image in a name adds no PlantUML line', () => {

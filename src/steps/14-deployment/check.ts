@@ -74,9 +74,9 @@ function consistency(input: DeploymentInput, model: DeploymentModel): Finding[] 
       out.push(finding(RULES.CONNECTOR_WITHOUT_PATH, 'warning', `/connectors/${c.id}`, `Connector ${c.id} (${c.fromQuantum} → ${c.toQuantum}) joins nodes ${from} and ${to}, but no communication path carries it.`, c.id));
     }
   }
-  for (const p of model.paths.filter((x) => x.connectorIds.length === 0)) {
-    const carries = [...p.storeIds.map((s) => `store ${s}`), ...p.relationshipIds.map((r) => `relationship ${r}`), ...p.factIds.map((f) => `client fact ${f}`)];
-    out.push(finding(RULES.PATH_WITHOUT_CONNECTOR, 'info', `/paths/${p.id}`, `Path ${p.id} (${p.fromNodeId} – ${p.toNodeId}) carries no stage 4.7 connector, only ${carries.join(', ') || 'nothing'}; 4.7 did not check it.`, p.id));
+  // 4.7 joins quanta only, so a path that serves an external system or a client never has a connector: nothing to report.
+  for (const p of model.paths.filter((x) => x.connectorIds.length === 0 && (x.storeIds.length > 0 || x.relationshipIds.length + x.factIds.length === 0))) {
+    out.push(finding(RULES.PATH_WITHOUT_CONNECTOR, 'info', `/paths/${p.id}`, `Path ${p.id} (${p.fromNodeId} – ${p.toNodeId}) carries no stage 4.7 connector, only ${p.storeIds.map((s) => `store ${s}`).join(', ') || 'nothing'}; 4.7 did not check it.`, p.id));
   }
   return out;
 }
