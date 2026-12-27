@@ -70,6 +70,8 @@ function partitionCount(n: number): number {
 
 function caller(options: QuantumLlmOptions, deps: Partial<QuantumLlmDeps>, usage: CallUsage[]) {
   const call = deps.callStructured ?? callStructured;
+  // The server makes these calls in its own process, so each action counts its own: LLM_MAX_CALLS limits one action, not the server's life.
+  const budget = { used: 0 };
   return async (name: string, schema: StructuredCall['schema'], messages: StructuredCall['messages'], artefactDir: string): Promise<StructuredResult> => {
     const response = await call({
       step: STEP,
@@ -80,7 +82,7 @@ function caller(options: QuantumLlmOptions, deps: Partial<QuantumLlmDeps>, usage
       ...(options.sample === undefined ? {} : { sample: options.sample }),
       ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
       ...(options.useCache === undefined ? {} : { useCache: options.useCache }),
-    });
+    }, { budget });
     usage.push({ name, ok: response.ok, usage: response.usage, latencyMs: response.latencyMs, attempts: response.attempts, cached: response.cached });
     return response;
   };

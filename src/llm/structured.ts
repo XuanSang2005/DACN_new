@@ -60,12 +60,11 @@ export interface StructuredDeps {
   fetch: typeof fetch;
   cacheDir: string;
   sleep: (ms: number) => Promise<void>;
-  /** HTTP calls made so far in this process. */
+  /** HTTP calls made so far by the calls that share it; without one, every call of this process does. */
   budget: { used: number };
 }
 
 const processBudget = { used: 0 };
-let processConfig: LlmConfig | undefined;
 
 const ZERO_USAGE: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reasoningTokens: null, cachedTokens: null };
 
@@ -146,7 +145,7 @@ function done(findings: Finding[], rest: Omit<StructuredResult, 'ok' | 'findings
  */
 export async function callStructured(call: StructuredCall, deps: Partial<StructuredDeps> = {}): Promise<StructuredResult> {
   const started = Date.now();
-  const config = deps.config ?? (processConfig ??= loadConfigFromProcess());
+  const config = deps.config ?? loadConfigFromProcess();
   const doFetch = deps.fetch ?? fetch;
   const cacheDir = deps.cacheDir ?? DEFAULT_CACHE_DIR;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -308,5 +307,5 @@ function retryDelayMs(attempt: number, retryAfterMs: number | null, rateLimited:
 }
 
 function budgetFinding(maxCalls: number): Finding {
-  return llmFinding(RULES.BUDGET, `The LLM call budget of ${maxCalls} HTTP calls for this process (LLM_MAX_CALLS) is used up; no call was made.`);
+  return llmFinding(RULES.BUDGET, `The LLM call budget of ${maxCalls} HTTP calls (LLM_MAX_CALLS) is used up; no call was made.`);
 }

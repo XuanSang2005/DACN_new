@@ -66,7 +66,8 @@ export async function extractFacts(input: DeploymentInput, options: FactsOptions
     ...(options.sample === undefined ? {} : { sample: options.sample }),
     ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
     ...(options.useCache === undefined ? {} : { useCache: options.useCache }),
-  });
+    // The server makes this call in its own process, so it counts its own: LLM_MAX_CALLS limits one action, not the server's life.
+  }, { budget: { used: 0 } });
   const usage: CallUsage = { name: 'deployment-facts', ok: response.ok, usage: response.usage, latencyMs: response.latencyMs, attempts: response.attempts, cached: response.cached };
   if (!response.ok) return finish([], [...response.findings], usage);
   const normalized = normalizeFacts(response.data, { requirementIds, appliesTo });

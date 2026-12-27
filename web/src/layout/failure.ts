@@ -24,7 +24,8 @@ const PLAIN: [RegExp, string][] = [
   [/^LLM-NETWORK-ERROR$/, 'The pipeline could not reach the LLM provider (a network error).'],
   [/^LLM-TIMEOUT$/, 'The LLM provider did not answer in time.'],
   [/^LLM-HTTP-ERROR$/, 'The LLM provider refused the request.'],
-  [/^LLM-BUDGET$|^LLM-TRUNCATED$/, 'The LLM answer was cut off at the token limit.'],
+  [/^LLM-BUDGET$/, 'The run used up its limit of LLM calls (LLM_MAX_CALLS).'],
+  [/^LLM-TRUNCATED$/, 'The LLM answer was cut off at the token limit.'],
   [/^LLM-/, 'The LLM answer could not be read.'],
   [/^STEP\d+-/, 'A step found a problem it cannot go past.'],
 ];

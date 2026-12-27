@@ -30,4 +30,9 @@ describe('failureOf', () => {
     expect(plainReason('LLM-TIMEOUT', 'x')).toBe('The LLM provider did not answer in time.');
     expect(plainReason(null, 'TypeError: x')).toBe('The run stopped on an error.');
   });
+
+  it('tells a used-up call limit from an answer that was cut off', () => {
+    expect(plainReason('LLM-BUDGET', 'x')).toBe('The run used up its limit of LLM calls (LLM_MAX_CALLS).');
+    expect(plainReason('LLM-TRUNCATED', 'x')).toBe('The LLM answer was cut off at the token limit.');
+  });
 });

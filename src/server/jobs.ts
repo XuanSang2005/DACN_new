@@ -1,10 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { readEnvFile } from '../core/env.js';
 import type { RunStore } from '../store/run-store.js';
 
 // Runs one pipeline phase as a child process: `run-case <case> --phase <phase> --run <id>` (cli/run-case.ts).
 // One job at a time: the provider account allows one request at a time (CLAUDE.md), and a
 // process per phase keeps the per-process LLM call budget (LLM_MAX_CALLS) per run.
 // stdout and stderr are appended to the run's console.log artefact in the run store.
+// The child inherits the environment, so `.env` is read again first: a run started after an edit has the new LLM settings.
 
 export type JobPhase = 'clarify' | 'build';
 
@@ -34,7 +36,7 @@ export class BusyError extends Error {
   }
 }
 
-export function createJobRunner(root: string, store: RunStore): JobRunner {
+export function createJobRunner(root: string, store: RunStore, readEnv: () => void = readEnvFile): JobRunner {
   let current: { job: ActiveJob; child: ChildProcess } | null = null;
 
   return {
@@ -62,6 +64,7 @@ export function createJobRunner(root: string, store: RunStore): JobRunner {
         ...(spec.useCache ? [] : ['--fresh']),
       ];
       log(`\n$ run-case ${args.slice(3).join(' ')}  (${new Date().toISOString()})\n`);
+      readEnv();
       const child = spawn(process.execPath, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
       child.stdout?.setEncoding('utf8').on('data', log);
       child.stderr?.setEncoding('utf8').on('data', log);

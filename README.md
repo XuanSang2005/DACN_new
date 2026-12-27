@@ -434,7 +434,7 @@ the directory it is given; the pipeline stores them after every step under the s
 | Model right, PlantUML wrong | `diagram.puml` | `steps/8-render/generate.ts` |
 | PlantUML right, SVG wrong | `diagram.svg` | `steps/8-render/render.ts` |
 | Steps in the wrong order or phase | `runs.summary` | `pipeline/run.ts`; the loop: `pipeline/refine.ts` |
-| Timeouts, retries, provider errors | `request.json`, `attempts.jsonl` | `llm/` |
+| Timeouts, retries, provider errors | `request.json`, `attempts.jsonl` | `llm/`; a setting of `.env` that is not picked up: `core/env.ts` |
 | Missing options, or the wrong question assumed | `1-clarify/output.json`, then `model.json` | `steps/1-clarify/`; which questions are assumed: `pipeline/answers.ts` |
 | Review blocked or recorded wrongly | `9-review/<time>/findings.json` | `steps/9-review/rules.ts` |
 | A style score differs from the report's engine | `out/style/<system>/output.json` (`l1[].contributions`) | data or parameter: `knowledge/style-selection/`; pooling: `steps/12-style/evidence.ts`; gate, L1, L2, bundle: `steps/12-style/rank.ts`; combination plans: `steps/12-style/combine.ts` |

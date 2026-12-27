@@ -4,7 +4,7 @@ import type { Finding, Severity } from '../contracts/finding.js';
 // envelope only; whether the content fits a step's contract is that step's job.
 
 export const RULES = {
-  /** More HTTP calls than LLM_MAX_CALLS in this process. No network call is made. */
+  /** More HTTP calls than LLM_MAX_CALLS in one run phase, or in one action of stages 4.4, 4.5 and 4.8. No network call is made. */
   BUDGET: 'LLM-BUDGET',
   /** HTTP status 4xx/5xx, after retries where the status is retryable. */
   HTTP_ERROR: 'LLM-HTTP-ERROR',

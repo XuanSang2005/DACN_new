@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
 import pg from 'pg';
+import { readEnvFile } from '../core/env.js';
 import { openPool } from './pg-pool.js';
 import type { Artefact, RunStore, Summary } from './run-store.js';
 
@@ -143,7 +143,7 @@ export class PgRunStore implements RunStore {
 
 /** DATABASE_URL from the environment, after `.env` of the working directory (variables already set win). */
 export function databaseUrl(): string {
-  if (existsSync('.env')) process.loadEnvFile('.env');
+  readEnvFile();
   return process.env.DATABASE_URL?.trim() || DEFAULT_DATABASE_URL;
 }
 
