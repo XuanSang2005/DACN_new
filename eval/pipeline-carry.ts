@@ -1,26 +1,37 @@
 import { fileURLToPath } from 'node:url';
 import { reviewedPackage, readReviews, reviewRun } from '../src/pipeline/review-run.js';
-import { checkPartition, confirmPartition, quantumStatus, recordRound, runCount, runPartitions } from '../src/pipeline/quantum-run.js';
+import type { QuantumProposal } from '../src/pipeline/quantum-proposal.js';
+import { checkPartition, confirmPartition, quantumStatus, recordRound, type RoundReview, runCount, runPartitions } from '../src/pipeline/quantum-run.js';
 import { answerStyleCards, computeStyle, decideStyle } from '../src/pipeline/style-run.js';
 import { computeIntegration, decideIntegration, resolveFinding } from '../src/pipeline/integration-run.js';
 import { computeDeployment, decideDeployment } from '../src/pipeline/deployment-run.js';
 import { preferredOption } from '../src/steps/11-quantum/count.js';
+import type { ReviewAnswer, ReviewCard } from '../src/steps/12-style/contract.js';
+import { type Knowledge, loadKnowledge, pairKey } from '../src/steps/12-style/knowledge.js';
+import { RULES as STYLE_RULES } from '../src/steps/12-style/rules.js';
+import { answerLevel } from '../src/steps/12-style/step.js';
 import { openRunStore } from '../src/store/pg-run-store.js';
 import { runOf, type RunHandle } from '../src/store/run-store.js';
+import { draftFrom, toRoundRequest } from '../web/src/screens/11-quantum/review-form.js';
 
 // pnpm tsx eval/pipeline-carry.ts <case> <run id> [--fresh]
 // Carries a finished run (pnpm run-case) through stages 4.4–4.8 with scripted reviewer decisions, for the
 // pipeline evaluation (eval/pipeline-report.ts). Every decision is made by "evaluation script", never by a
-// Solution Architect: where a request has an actor field it says so, elsewhere the comment does.
+// Solution Architect: where a request has an actor field it says so, elsewhere the comment does. The script adds no
+// opinion: where a screen has a default it sends that, and a review card gets the answer the data already holds.
 //   4.4  accept the final revision (step 9 Human Review); the advisory LLM review is not run.
-//   4.5  round 1 with the DACN prefill unchanged → LLM partitions → LLM count → guard → confirm the first option that is
-//        acceptable and passes the count guard (option A when there is none), else the leader.
-//   4.6  compute from the 4.5 selection; RECOMMENDED: answer every required card fits_naturally/AGREE and approve the
-//        top bundle; INCOMPATIBLE: go on without a style.
+//   4.5  round 1 as the 4.5 screen sends it when nothing is changed (the DACN prefill, every keep_shared store of step 2
+//        confirmed) → LLM partitions → LLM count → guard → confirm the first option that is acceptable and passes the
+//        count guard (option A when there is none), else the leader.
+//   4.6  compute from the 4.5 selection; RECOMMENDED: answer every required card with the level the compatibility table
+//        gives its pair (so the ranking stays as computed) and approve the top bundle, saying in the outcome when there is
+//        no clear winner; INCOMPATIBLE: go on without a style.
 //   4.7  compute; keep every warning outstanding ("evaluation run"); approve.
 //   4.8  compute (live facts call); approve.
 // A stage that refuses is recorded with its reason; the stages after it are skipped. The outcome of every stage is
 // stored in the run as eval/carry.json. LLM calls replay from .cache/llm/ unless --fresh.
+// The runs up to fix-sonnet56-* (2026-12-27) were carried by an earlier version, which confirmed no store in 4.5 and
+// answered every required card fits_naturally.
 
 const ROOT = new URL('../', import.meta.url);
 export const ACTOR = 'evaluation script';
@@ -52,11 +63,18 @@ async function review(run: RunHandle): Promise<string> {
   return `accepted revision ${pkg.revision} (loop stopped: ${pkg.stopped}, open issues: ${pkg.openIssueIds.length})`;
 }
 
+/** The review of a 4.5 round as the screen sends it when the reviewer changes nothing (web ReviewForm.tsx). */
+export const unchangedRound = (proposal: QuantumProposal, round: number): RoundReview =>
+  toRoundRequest({ ...draftFrom(proposal, round === 1, ACTOR), rationale: `${NOTE}; the DACN prefill is taken unchanged, as the 4.5 screen sends it.` }, proposal);
+
 async function quantum(run: RunHandle, useCache: boolean): Promise<string> {
   let status = await quantumStatus(run);
   if (status.selection) return `already confirmed: ${status.selection.id}`;
   let round = status.rounds.at(-1);
-  if (!round?.review) status = await recordRound(run, { actor: ACTOR, rationale: `${NOTE}; the DACN prefill is taken unchanged.` });
+  if (!round?.review) {
+    if (!status.proposal) throw new Error(status.reason ?? 'Stage 4.5 has no proposal.');
+    status = await recordRound(run, unchangedRound(status.proposal, status.currentRound));
+  }
   round = status.rounds.at(-1)!;
   if (round.analysis?.search.status !== 'INFEASIBLE' && !round.partitions) status = await runPartitions(run, { useCache });
   round = status.rounds.at(-1)!;
@@ -71,7 +89,14 @@ async function quantum(run: RunHandle, useCache: boolean): Promise<string> {
   return `confirmed ${picked} k=${groups.length}, guard ${guard.status} (${confirmed.selection?.id})`;
 }
 
-async function style(run: RunHandle): Promise<string> {
+/** An answer to every required card that repeats what the compatibility table says of its pair. */
+export const cardAnswers = (cards: readonly ReviewCard[], k: Knowledge): ReviewAnswer[] =>
+  cards.filter((c) => c.required).map((c) => ({
+    l1: c.l1, quantumId: c.quantumId, l2: c.proposed, answer: answerLevel(k.compat.get(pairKey(c.l1, c.proposed))!, k),
+    reasons: [{ code: 'AGREE', text: NOTE }], confidence: 'guess', scope: 'project', alternative: null, explanation: NOTE,
+  }));
+
+export async function style(run: RunHandle): Promise<string> {
   let status = await computeStyle(run);
   const rec = status.recommendation;
   if (!rec) throw new Error('No recommendation.');
@@ -79,18 +104,15 @@ async function style(run: RunHandle): Promise<string> {
     const r = await decideStyle(run, { decision: 'HUMAN_NO_STYLE', l1: null, comment: `${NOTE}; the result is ${rec.state}, so there is no bundle to approve.` });
     return `${rec.state}: went on without a style (${r.record?.id ?? 'not recorded'})`;
   }
-  const required = rec.cards.filter((c) => c.required);
-  if (required.length) {
-    status = await answerStyleCards(run, required.map((c) => ({
-      l1: c.l1, quantumId: c.quantumId, l2: c.proposed, answer: 'fits_naturally', reasons: [{ code: 'AGREE', text: NOTE }],
-      confidence: 'guess', scope: 'project', alternative: null, explanation: NOTE,
-    })));
-  }
+  const answers = cardAnswers(rec.cards, loadKnowledge());
+  if (answers.length) status = await answerStyleCards(run, answers);
   const top = status.recommendation!.bundles[0];
   if (!top) throw new Error('RECOMMENDED without a bundle.');
+  const tie = status.findings.find((f) => f.ruleId === STYLE_RULES.NO_CLEAR_WINNER);
   const r = await decideStyle(run, { decision: 'HUMAN_APPROVED', l1: top.l1, comment: NOTE });
   if (!r.ok) throw new Error(r.findings.map((f) => f.message).join(' '));
-  return `RECOMMENDED: ${required.length} required card(s) answered, approved ${top.l1} (${r.record?.id})`;
+  const cards = answers.length ? `${answers.length} required card(s) answered as the table rates them` : 'no required card';
+  return `RECOMMENDED: ${cards}, approved ${top.l1}${tie ? `, no clear winner: ${tie.message}` : ''} (${r.record?.id})`;
 }
 
 async function integration(run: RunHandle): Promise<string> {

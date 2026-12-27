@@ -1,5 +1,8 @@
+import { cycles } from '../src/core/graph.js';
+
 // Pure metrics over one run carried through stages 4.2–4.8 (eval/pipeline-report.ts loads the artefacts from the
-// run store; eval/pipeline-carry.ts makes the scripted reviewer decisions). No LLM, no database here.
+// run store; eval/pipeline-carry.ts makes the scripted reviewer decisions; eval/compare.ts sets repeated runs side by
+// side). No LLM, no database here.
 // Every artefact is read loosely: a missing artefact makes its metrics null, a missing list counts as empty.
 
 type Json = Record<string, any>;
@@ -17,6 +20,8 @@ export interface PipelineArtefacts {
   /** The mapping of the final revision: step 4 for revision 0, else step 7's. */
   finalMapping: Json | null;
   model: Json | null;
+  /** Step 7's output on each revision from 0 to the final one; null where step 7 did not run. */
+  passes: (Json | null)[];
   reviews: Json | null;
   quantum: { rounds: number; proposal: Json | null; analysis: Json | null; options: Json | null; selection: Json | null };
   style: { output: Json | null; decisions: Json[] | null };
@@ -25,12 +30,24 @@ export interface PipelineArtefacts {
   carry: Json | null;
   /** Paths of raw.json artefacts that are a cache replay (`cached: true`). */
   cachedRaw: string[];
+  /** The text of every attempts.jsonl of the run, whatever the stage. */
+  attempts: string[];
 }
+
+interface GoldQuestion { id: string; requirementId: string; questionPattern: string }
 
 /** Step 1 gold expectations (cases/<case>/gold/1-clarify.json): issues that must be raised, questions already answered by the input. */
 export interface ClarifyGold {
-  mustRaise: { id: string; requirementId: string; questionPattern: string }[];
-  alreadyInInput: { id: string; requirementId: string; questionPattern: string }[];
+  /** `status: "draft"` in the file: nobody has confirmed it, so every figure that rests on it says so. */
+  draft: boolean;
+  mustRaise: GoldQuestion[];
+  alreadyInInput: GoldQuestion[];
+}
+
+/** The expectations of a gold file; null when it has none on the questions. */
+export function clarifyGold(file: Json | null): ClarifyGold | null {
+  if (!Array.isArray(file?.mustRaise)) return null;
+  return { draft: file.status === 'draft', mustRaise: file.mustRaise, alreadyInInput: file.alreadyInInput ?? [] };
 }
 
 const list = (v: unknown): Json[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
@@ -68,8 +85,9 @@ export function questionMetrics(clarify: Json | null, gold: ClarifyGold | null =
   const issues = list(clarify.issues);
   const questions = issues.filter((i) => typeof i.question === 'string' && i.question.trim() !== '');
   const withOptions = questions.filter((q) => strings(q.options).length === 3 && Number.isInteger(q.recommended));
-  const hits = (item: ClarifyGold['mustRaise'][number]) =>
+  const hits = (item: GoldQuestion) =>
     questions.filter((q) => strings(q.requirementIds).includes(item.requirementId) && matches(item.questionPattern, String(q.question))).length;
+  const missed = (gold?.mustRaise ?? []).filter((m) => hits(m) === 0).map((m) => m.id);
   return {
     issues: issues.length,
     questions: questions.length,
@@ -77,8 +95,10 @@ export function questionMetrics(clarify: Json | null, gold: ClarifyGold | null =
     withThreeOptions: withOptions.length,
     /** Gold checks where the case has them: each must-raise item hit, and questions on what the input already says. */
     gold: gold ? {
-      mustRaiseHit: gold.mustRaise.filter((m) => hits(m) > 0).length,
+      draft: gold.draft,
+      mustRaiseHit: gold.mustRaise.length - missed.length,
       mustRaise: gold.mustRaise.length,
+      missed,
       alreadyInInputAsked: gold.alreadyInInput.reduce((n, m) => n + hits(m), 0),
     } : null,
   };
@@ -112,15 +132,22 @@ export function coverageMetrics(mapping: Json | null, input: Json | null) {
 export function modelMetrics(model: Json | null) {
   if (!model) return null;
   const components = list(model.components);
+  const internal = components.filter((c) => c.kind !== 'external_system');
   const relationships = list(model.relationships);
+  const edges = relationships.map((r) => ({ from: String(r.from), to: String(r.to) }));
   const responsibilities = components.flatMap((c) => list(c.responsibilities));
+  const [largest] = [...internal].sort((a, b) => list(b.responsibilities).length - list(a.responsibilities).length);
   const unsupported = relationships.filter((r) => strings(r.sourceRequirementIds).length === 0);
   const unknown = [...responsibilities, ...relationships].filter((r) => r.basis === 'unknown').length;
   return {
-    components: components.filter((c) => c.kind !== 'external_system').length,
-    externalSystems: components.filter((c) => c.kind === 'external_system').length,
+    components: internal.length,
+    externalSystems: components.length - internal.length,
     responsibilities: responsibilities.length,
+    /** The internal component with the most responsibilities. */
+    largestComponent: largest ? { name: String(largest.name), responsibilities: list(largest.responsibilities).length } : null,
     relationships: relationships.length,
+    /** Internal components that depend on each other in a circle: how many are in each circle, the largest first. */
+    cycles: cycles(internal.map((c) => String(c.id)), edges).map((group) => group.length).sort((a, b) => b - a),
     unsupportedRelationships: unsupported.length,
     unsupportedShare: share(unsupported.length, relationships.length),
     relationshipBasis: counts(relationships.map((r) => r.basis)),
@@ -131,6 +158,27 @@ export function modelMetrics(model: Json | null) {
     stopped: typeof model.stopped === 'string' ? model.stopped : null,
     openIssues: strings(model.openIssueIds).length,
     openQuestions: list(model.openQuestions).length,
+  };
+}
+
+/**
+ * The restructure loop (7 → 5–6): the issues step 7 was given in each pass, and those open when it stopped; null for a
+ * model from before the loop. Dependency cycles are left out of both, because they became issues only on 27/12/2026
+ * (docs/adr/0015) and older runs would look better for it; `openCycles` counts the ones left open. A pass on the final
+ * revision counts only when the loop can have ended with it (it changed nothing): any other output found there is left
+ * from an earlier build of the run.
+ */
+export function loopMetrics(passes: (Json | null)[], model: Json | null) {
+  if (!Array.isArray(model?.openIssueIds)) return null;
+  const last = Number(model.revision);
+  const ended = model.stopped !== 'no_issues' && model.stopped !== 'limit';
+  const ran = passes.filter((p, n) => p && (n < last || (n === last && ended && (p.model?.revision ?? last) === last)));
+  const open = strings(model.openIssueIds);
+  const openCycles = open.filter((id) => /^CY\d+$/.test(id)).length;
+  return {
+    issuesPerPass: ran.map((p) => list(p!.issues).filter((i) => i.source !== 'cycle').length),
+    open: open.length - openCycles,
+    openCycles,
   };
 }
 
@@ -151,6 +199,7 @@ export function quantumMetrics(q: PipelineArtefacts['quantum']) {
   if (!q.proposal && !q.analysis) return null;
   const partitions = q.options?.partitions ?? null;
   const proposals = list(q.options?.count?.record?.proposals);
+  const sensitivity = q.options?.labelSensitivity;
   return {
     components: list(q.proposal?.components).length,
     edges: list(q.proposal?.edges).length,
@@ -165,15 +214,20 @@ export function quantumMetrics(q: PipelineArtefacts['quantum']) {
     guardCapped: proposals.filter((p) => p.guardedCount !== p.llmCount).length,
     leaderK: q.options?.leader?.k ?? null,
     confirmed: q.selection ? { k: q.selection.k as number, option: (q.selection.option as string | null) ?? null, guard: String(q.selection.guardStatus) } : null,
+    /** The labels that change the number of quanta when one of them is taken away; null when the round did not check. */
+    labelSensitivity: sensitivity ? { checked: Number(sensitivity.checked), changes: list(sensitivity.changes) } : null,
   };
 }
 
 export function styleMetrics(s: PipelineArtefacts['style']) {
   if (!s.output) return null;
   const last = list(s.decisions).at(-1);
+  const [first, second] = list(s.output.bundles);
   return {
     state: String(s.output.state),
-    top: list(s.output.bundles)[0]?.l1 ?? null,
+    top: first?.l1 ?? null,
+    /** How far B of the top bundle is above B of the next one; null without a second bundle. */
+    lead: first && second ? Number(first.b) - Number(second.b) : null,
     requiredCards: list(s.output.cards).filter((c) => c.required).length,
     decision: last ? { decision: String(last.decision), l1: last.l1 ?? null } : null,
   };
@@ -271,6 +325,21 @@ export function costMetrics(a: Pick<PipelineArtefacts, 'summary' | 'quantum' | '
   return { ...out, total };
 }
 
+/**
+ * Every HTTP call of the run, retries and all stages included, from its attempts.jsonl texts: the tokens a cost at list
+ * price is computed from. A response replayed from the cache made no call and is not in here.
+ */
+export function callMetrics(attempts: string[]) {
+  const calls = attempts.flatMap((text) => text.split('\n')).flatMap((line): Json[] => {
+    try { return [JSON.parse(line)]; } catch { return []; } // blank, or cut short by a crash
+  });
+  const sum = (key: string) => calls.reduce((n, c) => n + Number(c[key] ?? 0), 0);
+  return {
+    calls: calls.length, retries: calls.filter((c) => c.attempt > 1).length,
+    promptTokens: sum('promptTokens'), completionTokens: sum('completionTokens'), seconds: sum('ms') / 1000,
+  };
+}
+
 // ------------------------------------------------------------------ one run
 
 export function pipelineMetrics(a: PipelineArtefacts, gold: ClarifyGold | null = null) {
@@ -282,6 +351,7 @@ export function pipelineMetrics(a: PipelineArtefacts, gold: ClarifyGold | null =
     coverageStep4: coverageMetrics(a.mapping, a.input),
     coverageFinal: coverageMetrics(a.finalMapping, a.input),
     model: modelMetrics(a.model),
+    loop: loopMetrics(a.passes, a.model),
     dataPolicy: dataPolicyMetrics(a.workflows),
     review: reviewMetrics(a.reviews),
     quantum: quantumMetrics(a.quantum),
@@ -290,6 +360,7 @@ export function pipelineMetrics(a: PipelineArtefacts, gold: ClarifyGold | null =
     deployment: deploymentMetrics(a.deployment),
     stages: list(a.carry?.outcomes).map((o) => ({ stage: String(o.stage), ok: Boolean(o.ok), note: String(o.note ?? '') })),
     cost: costMetrics(a),
+    calls: callMetrics(a.attempts),
   };
 }
 export type PipelineMetrics = ReturnType<typeof pipelineMetrics>;
