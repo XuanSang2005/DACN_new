@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { StepPage } from './StepPage';
+import { NotWritten } from './NotWritten';
 import { revisionsOf } from '../pipeline/status';
 import type { StepKey } from '../pipeline/steps';
 import { useRun } from '../run/context';
-import { Empty, Segments } from '../ui';
+import { Segments } from '../ui';
 
 // Steps 5-7 run once per revision of the model. Each has its own screen; this is what the three
 // share: which revision is on screen (kept in the address) and the control that changes it.
@@ -32,11 +32,4 @@ export function useLoopRevision(step: LoopStep, asked: number | undefined): Loop
 }
 
 /** A loop step screen before the loop has run on any revision. */
-export function LoopNotRun({ step }: { step: LoopStep }) {
-  const { detail } = useRun();
-  return (
-    <StepPage step={step} rawPath={null} title="Loop 5–7 has not run">
-      <Empty>{detail.state === 'running' ? 'The pipeline has not reached the loop yet.' : 'This run has no revisions yet.'}</Empty>
-    </StepPage>
-  );
-}
+export const LoopNotRun = ({ step }: { step: LoopStep }) => <NotWritten step={step} title="Loop 5–7 has not run">This run has no revisions yet.</NotWritten>;

@@ -12,6 +12,9 @@ describe('linkEnds', () => {
   it('reads the component numbers of a path id', () => {
     expect(linkEnds('n5-n3')).toEqual({ from: 5, to: 3 });
     expect(linkEnds('n12-n1-1')).toEqual({ from: 12, to: 1 });
+    // A dependency on an external system is an arrow, which PlantUML names in words.
+    expect(linkEnds('n7-to-n12')).toEqual({ from: 7, to: 12 });
+    expect(linkEnds('n2-to-n6-1')).toEqual({ from: 2, to: 6 });
     expect(linkEnds('lnk15')).toBeNull();
   });
 });

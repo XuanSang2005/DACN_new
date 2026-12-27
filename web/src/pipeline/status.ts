@@ -22,6 +22,8 @@ export function nextStep(detail: RunDetail): StepKey | null {
   const rows = detail.summary?.rows ?? [];
   const last = rows.at(-1)?.step.split('@')[0];
   if (!last) return '0-input';
+  // The loop has said why it stopped (summary.loop): no other pass comes, the diagram is drawn.
+  if (stepMeta(last)?.loop && detail.summary?.loop) return '8-render';
   if (last === '5-interactions') return '6-characteristics';
   if (last === '6-characteristics') return '7-restructure';
   if (last === '7-restructure') return '5-interactions';
@@ -29,6 +31,15 @@ export function nextStep(detail: RunDetail): StepKey | null {
   if (last === '0-input' && rows.some((r) => r.step === '1-clarify')) return '2-workflows';
   const i = STEPS.findIndex((s) => s.key === last);
   return STEPS[i + 1]?.key ?? null;
+}
+
+/** Where a step without output stands: the running job is on it, has yet to come to it, or (null) no job will write it. */
+export function pendingOf(detail: RunDetail, key: StepKey): 'running' | 'ahead' | null {
+  const now = detail.state === 'running' ? nextStep(detail) : null;
+  if (now === null) return null;
+  if (now === key) return 'running';
+  // The loop is over once the diagram is being drawn: a loop step without output did not run on that revision.
+  return now === '8-render' && stepMeta(key)!.loop ? null : 'ahead';
 }
 
 export function statusOf(detail: RunDetail, key: StepKey): StepStatus {

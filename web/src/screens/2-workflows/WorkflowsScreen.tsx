@@ -1,9 +1,10 @@
 import type { Rule, WorkflowAnalysis } from '../../api/types';
 import { Loading } from '../../layout/Page';
+import { NotWritten } from '../../layout/NotWritten';
 import { StepPage } from '../../layout/StepPage';
 import { ROW } from '../../records/table';
 import { useFile } from '../../run/files';
-import { cx, Empty, Tabs } from '../../ui';
+import { cx, Tabs } from '../../ui';
 import { DataList } from './DataList';
 import { OperationTable } from './OperationTable';
 import { WorkflowRows } from './WorkflowRows';
@@ -15,7 +16,7 @@ const ID_ROW = cx(ROW, 'grid-cols-[56px_minmax(0,1fr)_auto]');
 export function WorkflowsScreen() {
   const a = useFile<WorkflowAnalysis>('2-workflows/output.json');
   if (a === undefined) return <StepPage step="2-workflows" title="Workflows"><Loading /></StepPage>;
-  if (a === null) return <StepPage step="2-workflows" title="Workflows have not run"><Empty>Step 2 has not written output.</Empty></StepPage>;
+  if (a === null) return <NotWritten step="2-workflows" title="Workflows have not run">Step 2 has not written output.</NotWritten>;
   const dataNames = new Map(a.data.map((d) => [d.id, d.name]));
 
   return (

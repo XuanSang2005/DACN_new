@@ -1,12 +1,13 @@
 import type { Concern, InteractionsOutput } from '../../api/types';
 import { Loading } from '../../layout/Page';
+import { NotWritten } from '../../layout/NotWritten';
 import { StepPage } from '../../layout/StepPage';
 import { label, plural } from '../../pipeline/format';
 import { DependencyTable } from '../../records/DependencyTable';
 import { ScenarioTable } from '../../records/ScenarioTable';
 import { NONE, ROW } from '../../records/table';
 import { useComponentsAt, useFile } from '../../run/files';
-import { cx, Empty, Ids, Tabs, TAG } from '../../ui';
+import { cx, Ids, Tabs, TAG } from '../../ui';
 import { LoopNotRun, useLoopRevision, type LoopScreenProps } from '../../layout/loop-revision';
 
 const STEP = '5-interactions';
@@ -18,7 +19,7 @@ export function InteractionsScreen({ rev: asked }: LoopScreenProps) {
   const comps = useComponentsAt(rev ?? 0);
   if (rev === undefined) return <LoopNotRun step={STEP} />;
   if (out === undefined) return <StepPage step={STEP} rev={rev} right={picker} title="Interactions"><Loading /></StepPage>;
-  if (out === null) return <StepPage step={STEP} rev={rev} right={picker} title="Step 5 did not run on this revision"><Empty>No output.</Empty></StepPage>;
+  if (out === null) return <NotWritten step={STEP} rev={rev} right={picker} title="Step 5 did not run on this revision">No output.</NotWritten>;
 
   const names = new Map((comps ?? []).map((c) => [c.id, c.name]));
   const count = (status: string) => out.scenarios.filter((x) => x.status === status).length;

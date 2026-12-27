@@ -16,8 +16,8 @@ export interface CoverageView {
   partial: number;
   /** Not covered, unknown or not mapped at all. */
   notCovered: number;
-  /** Linked to at least one component, whatever its status. */
-  linked: number;
+  /** Mapped to at least one component, whatever the status; null when only the counts are known. */
+  linked: number | null;
   /** Acceptance criteria, with the same meaning of covered; null when the input has none. */
   criteria: { targets: number; covered: number } | null;
 }
@@ -36,7 +36,7 @@ export function coverageOf(c: Coverage, mappings?: Mapping[]): CoverageView {
     systemWide: c.systemWide,
     partial: c.partial,
     notCovered: Math.max(0, c.targets - covered - c.partial),
-    linked: c.mapped,
+    linked: mappings ? mappings.filter((m) => m.componentIds.length > 0).length : null,
     criteria: c.criterionTargets ? { targets: c.criterionTargets, covered: criteriaCovered } : null,
   };
 }
@@ -49,7 +49,8 @@ export function coverageHeadline(v: CoverageView): string {
 
 /** The secondary line: how the covered targets split, the links, and the acceptance criteria. */
 export function coverageDetail(v: CoverageView): string {
-  const parts = [`${v.byComponent} by a component`, `${v.systemWide} system-wide`, `${v.linked}/${v.targets} linked to a component`];
+  const parts = [`${v.byComponent} by a component`, `${v.systemWide} system-wide`];
+  if (v.linked !== null) parts.push(`${v.linked}/${v.targets} name a component`);
   if (v.criteria) parts.push(`acceptance criteria ${v.criteria.covered}/${v.criteria.targets} covered`);
   return parts.join(' · ');
 }

@@ -1,11 +1,12 @@
 import type { Component, Coverage, MappingOutput } from '../../api/types';
 import { Loading } from '../../layout/Page';
+import { NotWritten } from '../../layout/NotWritten';
 import { StepPage } from '../../layout/StepPage';
 import { MappingTable } from '../../records/MappingTable';
 import { NONE } from '../../records/table';
 import { coverageDetail, coverageHeadline, coverageOf } from '../../pipeline/coverage';
 import { useFile } from '../../run/files';
-import { Empty, Sheet, StackBar, Tabs } from '../../ui';
+import { Sheet, StackBar, Tabs } from '../../ui';
 
 const NOT_FULL = ['partial', 'not_covered', 'unknown'];
 
@@ -14,7 +15,7 @@ export function MappingScreen() {
   const m = useFile<MappingOutput>('4-mapping/output.json');
   const comps = useFile<{ components: Component[] }>('3-components/output.json');
   if (m === undefined) return <StepPage step="4-mapping" title="Mapping"><Loading /></StepPage>;
-  if (m === null) return <StepPage step="4-mapping" title="Mapping has not run"><Empty>Step 4 has not written output.</Empty></StepPage>;
+  if (m === null) return <NotWritten step="4-mapping" title="Mapping has not run">Step 4 has not written output.</NotWritten>;
   const c = m.coverage;
   const names = new Map((comps?.components ?? []).map((x) => [x.id, x.name]));
   const gaps = m.mappings.filter((x) => NOT_FULL.includes(x.status));
@@ -35,7 +36,7 @@ export function MappingScreen() {
 
 const CoverageBar = ({ coverage: c }: { coverage: Coverage }) => (
   <StackBar parts={[
-    { label: 'covered', value: c.covered, className: 'bg-ink' },
+    { label: 'by a component', value: c.covered, className: 'bg-ink' },
     { label: 'partial', value: c.partial, className: 'bg-wait' },
     { label: 'not covered', value: c.notCovered, className: 'bg-bad' },
     { label: 'system-wide', value: c.systemWide, className: 'bg-accent' },
