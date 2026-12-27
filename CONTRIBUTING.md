@@ -65,6 +65,10 @@ contract and one prompt set per step — history lives in git, so no backward-co
 Schemas sent to the provider stay in a simple subset: flat objects, arrays, strings and typed enums; no `oneOf`,
 `const`, `pattern` or `format`. `src/llm/schema.ts` enforces this and fails in a unit test.
 
+**An example in a prompt never comes from a case under `cases/`.** Use the domain of a library that lends books, as the
+prompts and the judge rubric do: an example taken from a case gives its answer away, and a better score then says
+nothing. `src/contracts/glossary.test.ts` looks for words of the cases in every prompt.
+
 **A change to a prompt or contract is not done until it has run against the real LLM:**
 
 ```bash

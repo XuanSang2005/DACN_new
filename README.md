@@ -28,8 +28,8 @@ fact, and nothing is decided without the reviewer.
 > profile (`pnpm style`). Stages 4.4 (advisory LLM review), 4.5 (quantum identification: reviewed rounds,
 > candidates and a confirmed selection), 4.6 (style recommendation on the accepted revision), 4.7 (system-wide
 > integration: connectors between quanta and checks in code) and 4.8 (deployment model from one facts call and code;
-> it needs a computed 4.7 output), [ADR 0007](docs/adr/0007-integration-and-deployment-stages.md), run as unreleased
-> previews; stages 4.4–4.8 are shown as locked in the UI.
+> it needs a computed 4.7 output), [ADR 0007](docs/adr/0007-integration-and-deployment-stages.md), are open in the UI, each
+> once the stage it builds on has its result.
 
 ## Contents
 
@@ -53,7 +53,7 @@ fact, and nothing is decided without the reviewer.
 - **Small, checked LLM calls.** Each step makes a few small structured-output calls (strict JSON Schema generated
   from Zod). Bad records are isolated with a finding; the rest of the response is kept.
 - **Patch, don't regenerate.** Restructuring proposes patch operations (split, merge, move, update) on the current
-  model; at most two passes of restructure → re-analysis, each stored as an immutable revision.
+  model; at most three passes of restructure → re-analysis, each stored as an immutable revision.
 - **Review per revision.** Accept or reject a revision with a comment; earlier revisions are never overwritten.
 - **Reproducible.** Runs replay cached LLM responses by default, so the same input and answers give the same model;
   `--fresh` calls the LLM again. Every request, raw response and finding is stored with the run.
@@ -80,7 +80,7 @@ flowchart LR
   S4 --> S5[5 · Interactions]
   S5 --> S6[6 · Characteristics]
   S6 --> S7[7 · Restructure]
-  S7 -->|"new revision<br/>(≤ 2 passes)"| S5
+  S7 -->|"new revision<br/>(≤ 3 passes)"| S5
   S7 --> S8[8 · Render<br/>PlantUML → SVG]
   S8 --> S9[9 · Review<br/>accept / reject]
 ```
@@ -92,12 +92,12 @@ flowchart LR
 | `2-workflows` | Business operations (actors, data read/written, rules) and light workflows | ✓ | 4.3.2 |
 | `3-components` | Groups operations into initial logical components; states responsibilities | ✓ | 4.3.2 |
 | `4-mapping` | Maps every requirement and acceptance criterion to components | ✓ | 4.3.3 |
-| `5-interactions` | Dependencies between components and scenario walkthroughs | ✓ | 4.3.4 |
+| `5-interactions` | Dependencies between components, each with its mode, and scenario walkthroughs; code reports cycles, hubs and components much larger than the others ([ADR 0016](docs/adr/0016-shared-rules-actors-and-actions-in-quality-requirements.md)) | ✓ | 4.3.4 |
 | `6-characteristics` | Quality needs per operation; boundary proposals only when needs differ | ✓ | 4.3.5 |
-| `7-restructure` | Patch operations on the model; a merge keeps every obligation ([ADR 0013](docs/adr/0013-merged-responsibilities-keep-every-obligation.md)); loops back to 5–6 at most twice | ✓ | 4.3.5 |
+| `7-restructure` | Patch operations on the model; a merge keeps every obligation ([ADR 0013](docs/adr/0013-merged-responsibilities-keep-every-obligation.md)); a dependency cycle is an issue it must answer ([ADR 0015](docs/adr/0015-dependency-cycles-are-issues.md)); loops back to 5–6 at most three times | ✓ | 4.3.5 |
 | `8-render` | Model → PlantUML → SVG; checks the drawing against the model | – | 4.3.6 |
 | `9-review` | Accept / reject a revision with a comment, appended per revision | – | 4.3.6 |
-| `11-quantum` | Groups the accepted revision's components into quanta: reviewed rounds, five-axis solver, LLM partitions and quantum count, guard, confirmed selection ([ADR 0006](docs/adr/0006-quantum-stage-in-repo.md)) | ✓ | 4.5 |
+| `11-quantum` | Groups the accepted revision's components into quanta: reviewed rounds, five-axis solver, LLM partitions and quantum count, guard, confirmed selection ([ADR 0006](docs/adr/0006-quantum-stage-in-repo.md)); says which labels the number of quanta rests on ([ADR 0017](docs/adr/0017-the-count-says-which-label-decides-it.md)); a need on the whole system counts for every component ([ADR 0019](docs/adr/0019-needs-on-the-whole-system.md)) | ✓ | 4.5 |
 | `12-style` | From the 4.5 hand-off (quanta with weights w_q,c): top 3 system styles (L1), one style per quantum (L2) each, ranked bundles, review cards, decision ([ADR 0009](docs/adr/0009-style-weights-from-quantum-handoff.md)), which may be to go on without a style ([ADR 0014](docs/adr/0014-going-on-without-a-style.md)) | – | 4.6 |
 | `13-integration` | From the confirmed quanta: connectors with the saga cell, obligations, scenario checks, reflexion / mismatch / quality findings in ATAM vocabulary, resolutions and decision | – | 4.7 |
 | `14-deployment` | One call for sourced deployment facts; code derives environment, nodes, artifacts (UML manifest → deploy), paths from 4.7 connectors; three check tiers; nested-node PlantUML ([ADR 0007](docs/adr/0007-integration-and-deployment-stages.md)) | ✓ | 4.8 |
@@ -156,7 +156,8 @@ Or run a case from the command line:
 ```bash
 pnpm run-case clinic                       # steps 0–8; replays cached LLM responses when it can
 pnpm run-case biking2 --fresh              # call the LLM again for every step
-pnpm run-case clinic --phase clarify       # steps 0–1 only, then answer in the UI
+pnpm run-case clinic --phase clarify       # steps 0–1 only; to answer in the UI, give the run to your account first:
+pnpm user claim you@example.org            #   every run without an owner is then yours
 ```
 
 Three cases ship with the repo: `clinic` (5 requirements, Vietnamese, hand-written gold fixtures for every step),
@@ -184,18 +185,18 @@ explains every number it prints, in plain words, on the worked example.
 > **Graphviz** (`brew install graphviz`) gives step 8 the `dot` layout. Without it step 8 falls back to `smetana`
 > and records the finding `STEP8-LAYOUT-FALLBACK`. `pnpm test` needs neither a database nor an LLM.
 
-> **Stage 4.4 and 4.5 settings.** The advisory LLM review (4.4) and the two LLM calls of 4.5 (partitions, quantum
-> count) use the same `LLM_*` settings. With Ollama or another local server, set `LLM_CONTEXT_TOKENS` to the server's
+> **Stage 4.4 and 4.5 settings.** The advisory LLM review (4.4) and the LLM calls of 4.5 (partitions, quantum count and,
+> on request, user interfaces) use the same `LLM_*` settings. With Ollama or another local server, set `LLM_CONTEXT_TOKENS` to the server's
 > context window (default 16384) and start Ollama with `OLLAMA_CONTEXT_LENGTH` at least as large; a cloud provider
 > needs neither (the review assumes 128000 tokens unless `LLM_CONTEXT_TOKENS` says otherwise). Stage 4.5 needs
 > nothing else: it runs in this repository, without Quantum Studio or Python.
 
 ## Evaluation
 
-A benchmark on `biking2` — a case none of the prompts were tuned on — compared three runs of the previous version
-with three runs of the current one. The Solution Architect answered nothing, so every model rests partly on assumptions. Two
-independent LLM judges graded the six final models blind, against the requirements and the published reference
-architecture.
+A benchmark on `biking2` — at that time a case none of the prompts were tuned on; since 2026-12-27 its runs have been
+read to find defects — compared three runs of the previous version with three runs of the version that followed it.
+The Solution Architect answered nothing, so every model rests partly on assumptions. Two independent LLM judges graded
+the six final models blind, against the requirements and the published reference architecture.
 
 | | Previous | Current |
 |---|:---:|:---:|
@@ -215,77 +216,114 @@ pnpm eval:stability biking2 --runs <run-a>,<run-b>,<run-c>
 It writes a Markdown report and `out/eval/stability/<timestamp>-<case>/summary.json`, and counts only runs that
 called the LLM fresh, so replayed runs cannot inflate stability.
 
-**Whole pipeline, 4.2 → 4.8 (2026-12-05).** Each shipped case ran once with Claude Opus 5.5 (`claude-opus-5-5`, OpenAI-compatible
-endpoint, reasoning `low`): `clinic` with its `answers.json` (one Solution Architect answer), `mama-crm` and `biking2`
-with none, so their models rest on the recommended options as assumptions. Every LLM call was fresh except step 1 of
-`clinic`, replayed from the cache. **The reviewer decisions of 4.4–4.8 were made by a script**
-(`eval/pipeline-carry.ts`), recorded as "evaluation script", not by a Solution Architect: accept the final revision,
-take the 4.5 prefill unchanged and confirm option A, answer every required 4.6 card `fits_naturally` (none was
-required) and approve the top bundle, keep 4.7 warnings outstanding and approve, approve 4.8 without reviewing its
-facts (so every 4.8 approval is provisional). No stage refused. Every relationship has a source requirement. In all
-three cases the 4.5 solver and guard settled on **one quantum** (the LLM proposed up to 2–4; the guard caps a count that
-would cut a SYNC or `unknown`-mode edge), so 4.7 has no connectors and its reflexion check is trivially convergent; 4.6
-still ranks a distributed L1 style first for that single quantum, a result to examine rather than a validated
-recommendation. The three runs took 92 calls, 1.15 M tokens and 29 minutes of LLM time; steps 2–7 are 87 % of the
-tokens.
+**Whole pipeline, 4.2 → 4.8, three models (2026-12-27).** Each shipped case ran three times with each of Claude Opus 5.5
+(`claude-opus-5-5`), Sonnet 5.6 (`claude-sonnet-5-6`) and Opus 5.6 (`claude-opus-5-6`): 27 runs on one version of the code
+(before the fixes listed below), through the OpenAI-compatible endpoint, reasoning `low`, every LLM call fresh. `clinic` has its `answers.json` (one Solution
+Architect answer); `mama-crm` and `biking2` have none, so their models rest on the recommended options as assumptions.
+**The reviewer decisions of 4.4–4.8 were made by a script** (`eval/pipeline-carry.ts`), recorded as "evaluation script", not
+by a Solution Architect: accept the final revision, take the 4.5 suggestion unchanged and confirm the preferred option,
+answer every required 4.6 card `fits_naturally` and approve the top bundle, keep 4.7 warnings outstanding, approve 4.8
+without reviewing its facts. No stage refused and no call failed or was retried.
 
-| | `clinic` | `mama-crm` | `biking2` |
+Values are run 1 · run 2 · run 3 unless the row says otherwise. Cost is tokens at the list price of 2026-12-27 (USD per
+million input / output tokens: Opus 4 / 20, Sonnet 2 / 10).
+
+| `clinic` | Opus 5.5 | Sonnet 5.6 | Opus 5.6 |
 |---|:---:|:---:|:---:|
-| Run id | `eval-clinic-2026-12-05` | `eval-mama-crm-2026-12-05` | `eval-biking2-2026-12-05` |
-| Requirements FR / NFR / constraints | 2 / 2 / 1 | 19 / 19 / 13 | 9 / 9 / 16 |
-| Acceptance criteria | 10 | 0 | 0 |
-| 4.2 issues / questions to the Solution Architect | 8 / 7 | 11 / 9 | 11 / 9 |
-| 4.2 questions by need | component_modelling 6 · later 1 | component_modelling 8 · later 1 | component_modelling 6 · later 3 |
-| 4.2 gold: must-raise hit · questions on what the input says | 1/1 · 0 | no gold | no gold |
-| Acceptance criteria after step 4: covered · partial · mapped | 60 % · 0 · 60 % | none in input | none in input |
-| Acceptance criteria, final revision: covered · partial · mapped | 60 % · 0 · 60 % | none in input | none in input |
-| Requirements, final revision: covered · partial · system-wide · mapped | 60 % · 0 · 2 · 60 % | 51 % · 0 · 25 · 76 % | 35 % · 0 · 22 · 41 % |
-| Components (+ external systems) · responsibilities | 4 (+0) · 14 | 11 (+2) · 53 | 4 (+2) · 27 |
-| Relationships · without source requirement | 3 · 0 (0 %) | 42 · 0 (0 %) | 2 · 0 (0 %) |
-| Relationship basis | inferred 2 · unknown 1 | inferred 23 · unknown 10 · explicit 9 | explicit 2 |
-| `unknown` share (responsibilities + relationships) | 24 % | 18 % | 24 % |
-| Final revision · loop stop · open issues · open questions | 2 · no_issues · 0 · 7 | 2 · limit · 5 · 9 | 2 · limit · 1 · 10 |
-| Relationship modes | sync 3 | unknown 31 · sync 11 | unknown 2 |
-| Data policies (step 2) | splittable 3 · keep_shared 2 | splittable 18 · keep_shared 9 | splittable 9 · keep_shared 2 |
-| 4.4 Human Review (scripted) | accept rev 2 | accept rev 2 | accept rev 2 |
-| 4.5 components · edges · stores | 4 · 3 · 5 | 11 · 36 · 27 | 4 · 0 · 11 |
-| 4.5 search · feasible · frontier | OPTIMAL · 15 · 1 | OPTIMAL · 678570 · 2 | OPTIMAL · 15 · 1 |
-| 4.5 LLM partitions proposed · valid · agreeing (leader?) | 3 · 3 · 3 (yes) | 3 · 3 · 3 (yes) | 3 · 3 · 3 (yes) |
-| 4.5 LLM count proposals · capped by guard | 1, 2 · 1 | 1, 2, 3 · 2 | 2, 1, 4 · 0 |
-| 4.5 confirmed quanta (option, guard) | 1 (A, PASSED_WITH_WARNINGS) | 1 (A, PASSED_WITH_WARNINGS) | 1 (A, PASSED_WITH_WARNINGS) |
-| 4.6 state · top L1 · required cards | RECOMMENDED · microservices · 0 | RECOMMENDED · event_driven · 0 | RECOMMENDED · microservices · 0 |
-| 4.6 decision (scripted) | HUMAN_APPROVED microservices | HUMAN_APPROVED event_driven | HUMAN_APPROVED microservices |
-| 4.7 connectors | 0 (–) | 0 (–) | 0 (–) |
-| 4.7 findings by family | quality 2 | quality 1 | quality 5 |
-| 4.7 findings by severity | info 2 | info 1 | info 5 |
-| 4.7 reflexion convergent · divergent · absent | 3 · 0 · 0 | 36 · 0 · 0 | 0 · 0 · 0 |
-| 4.7 obligations · placed (assigned or deployment) | 3 · 100 % (assigned 2 · deployment 1) | 32 · 100 % (assigned 28 · deployment 4) | 25 · 100 % (assigned 23 · deployment 2) |
-| 4.7 decision (scripted) | HUMAN_APPROVED | HUMAN_APPROVED | HUMAN_APPROVED |
-| 4.8 facts by kind | 6: load 2 · none 2 · data_residency 1 · location 1 | 33: none 21 · isolation 2 · load 2 · availability 1 · client 1 · data_residency 1 · database_product 1 · location 1 · operating_system 1 · runtime 1 · scaling 1 | 28: none 19 · availability 2 · client 2 · location 2 · load 1 · operating_system 1 · runtime 1 |
-| 4.8 fact basis | explicit 5 · unknown 1 | explicit 31 · inferred 1 · unknown 1 | explicit 24 · unknown 3 · inferred 1 |
-| 4.8 nodes · artifacts · paths | 1 · 2 · 0 | 4 · 5 · 3 | 5 · 6 · 4 |
-| 4.8 node kinds | unknown 1 | external_node 2 · client_device 1 · virtual_machine 1 | client_device 2 · external_node 2 · unknown 1 |
-| 4.8 findings by rule | warning:STEP14-PROVISIONAL 1 | info:STEP14-PATH-WITHOUT-CONNECTOR 3 · warning:STEP14-DATA-LEAVES-ENVIRONMENT 2 · warning:STEP14-CONSTRAINT-UNRESOLVED 1 · warning:STEP14-PROVISIONAL 1 | info:STEP14-PATH-WITHOUT-CONNECTOR 4 · warning:STEP14-PROVISIONAL 2 |
-| 4.8 explicit nodes · explicit deployments | 0 % · 0 % | 100 % · 100 % | 80 % · 67 % |
-| 4.8 decision (scripted) | HUMAN_APPROVED (provisional) | HUMAN_APPROVED (provisional) | HUMAN_APPROVED (provisional) |
-| Stages refused | none | none | none |
-| LLM 4.2: calls · tokens · seconds | 1 (1 replayed) · 6k · 0 s | 1 · 12k · 48 s | 1 · 9k · 37 s |
-| LLM 4.3 (steps 2–7) | 23 · 199k · 321 s | 26 · 536k · 787 s | 25 · 267k · 390 s |
-| LLM 4.5 (partitions, count) | 4 · 19k · 45 s | 4 · 56k · 52 s | 4 · 23k · 38 s |
-| LLM 4.8 (facts) | 1 · 4k · 5 s | 1 · 9k · 15 s | 1 · 7k · 13 s |
-| LLM total | 29 (1 replayed) · 228k · 370 s | 32 · 612k · 902 s | 31 · 305k · 478 s |
+| 4.2 questions to the Solution Architect | 7 · 6 · 7 | 8 · 8 · 8 | 9 · 11 · 10 |
+| Components, without external systems | 4 · 4 · 4 | 4 · 4 · 3 | 3 · 3 · 3 |
+| Relationships | 5 · 3 · 3 | 3 · 3 · 3 | 3 · 3 · 3 |
+| Relationships without a source requirement | 0 · 0 · 0 | 0 · 0 · 0 | 0 · 0 · 0 |
+| Requirements mapped to a component, % | 60 · 60 · 60 | 60 · 60 · 60 | 60 · 60 · 60 |
+| Issues open when the loop stopped | 0 · 0 · 0 | 0 · 0 · 0 | 0 · 2 · 0 |
+| Loop stopped by the pass limit, runs | 0/3 | 0/3 | 1/3 |
+| Grouping of functional requirements, mean Rand index | 1.00 | 1.00 | 1.00 |
+| 4.5 confirmed quanta | 1 · 1 · 1 | 1 · 1 · 1 | 1 · 1 · 1 |
+| 4.6 top L1 style | layered · event_driven · layered | layered · layered · layered | layered · layered · layered |
+| 4.8 nodes | 1 · 1 · 1 | 1 · 1 · 1 | 1 · 1 · 1 |
+| Tokens per run, mean | 182k | 155k | 183k |
+| LLM seconds per run, mean | 288 | 203 | 251 |
+| Cost per run at list price, mean | $1.25 | $0.57 | $1.28 |
 
-Not measured here: seeded-gap recall (not run); question precision (the `clinic` gold only checks that the
-who-may-cancel gap is raised and that the given peak load is not asked again; no case has a per-question label of
-"needs the Solution Architect"); stability (not rerun: one run per case, see the `biking2` numbers above); agreement of
-the 4.8 model with the Architecture KB reference; the advisory LLM review of 4.4 (not run). `mama-crm` and `biking2`
-have no acceptance criteria, so their coverage is given per requirement.
+| `biking2` | Opus 5.5 | Sonnet 5.6 | Opus 5.6 |
+|---|:---:|:---:|:---:|
+| 4.2 questions to the Solution Architect | 9 · 9 · 8 | 13 · 13 · 14 | 27 · 21 · 18 |
+| Components, without external systems | 4 · 5 · 4 | 5 · 4 · 4 | 7 · 5 · 7 |
+| Relationships | 2 · 2 · 3 | 7 · 4 · 3 | 16 · 7 · 13 |
+| Relationships without a source requirement | 0 · 0 · 0 | 0 · 0 · 0 | 0 · 0 · 0 |
+| Requirements mapped to a component, % | 41 · 41 · 44 | 44 · 41 · 41 | 44 · 44 · 44 |
+| Issues open when the loop stopped | 3 · 3 · 2 | 1 · 0 · 0 | 0 · 0 · 2 |
+| Loop stopped by the pass limit, runs | 3/3 | 1/3 | 1/3 |
+| Grouping of functional requirements, mean Rand index | 1.00 | 1.00 | 0.46 |
+| 4.5 confirmed quanta | 2 · 3 · 1 | 1 · 2 · 3 | 1 · 1 · 1 |
+| 4.6 top L1 style | microservices · microservices · layered | event_driven · event_driven · event_driven | event_driven · event_driven · event_driven |
+| 4.8 nodes | 6 · 7 · 5 | 4 · 6 · 6 | 7 · 7 · 8 |
+| Tokens per run, mean | 264k | 283k | 329k |
+| LLM seconds per run, mean | 387 | 358 | 452 |
+| Cost per run at list price, mean | $1.73 | $1.02 | $2.26 |
+
+| `mama-crm` | Opus 5.5 | Sonnet 5.6 | Opus 5.6 |
+|---|:---:|:---:|:---:|
+| 4.2 questions to the Solution Architect | 9 · 7 · 11 | 12 · 12 · 12 | 18 · 13 · 18 |
+| Components, without external systems | 9 · 10 · 11 | 10 · 10 · 9 | 10 · 12 · 12 |
+| Relationships | 32 · 36 · 40 | 39 · 47 · 30 | 34 · 49 · 47 |
+| Relationships without a source requirement | 0 · 0 · 0 | 0 · 0 · 0 | 0 · 0 · 0 |
+| Requirements mapped to a component, % | 76 · 78 · 78 | 71 · 75 · 73 | 75 · 75 · 75 |
+| Issues open when the loop stopped | 10 · 2 · 0 | 2 · 9 · 6 | 7 · 5 · 8 |
+| Loop stopped by the pass limit, runs | 2/3 | 3/3 | 3/3 |
+| Grouping of functional requirements, mean Rand index | 0.79 | 0.71 | 0.83 |
+| 4.5 confirmed quanta | 1 · 1 · 1 | 1 · 1 · 1 | 1 · 1 · 1 |
+| 4.6 top L1 style | event_driven · event_driven · event_driven | event_driven · event_driven · event_driven | event_driven · event_driven · event_driven |
+| 4.8 nodes | 4 · 4 · 4 | 4 · 4 · 4 | 4 · 5 · 4 |
+| Tokens per run, mean | 511k | 530k | 582k |
+| LLM seconds per run, mean | 738 | 669 | 786 |
+| Cost per run at list price, mean | $3.43 | $1.93 | $4.00 |
+
+What the runs show:
+
+- No model is best on every row. Opus 5.5 asks the fewest questions, Sonnet 5.6 costs about 55 % of Opus 5.5, and Opus 5.6
+  asks the most and costs the most.
+- Three runs per cell show the spread, not a significant difference between models.
+- The number of quanta of `biking2` changes between runs of the same model (1–3). Its components have almost no
+  dependencies on each other, so one quality label of step 6 on one component decides the split. Do not report the 4.5
+  result of this case from a single run.
+- The first two styles of 4.6 are less than 0.01 apart in 22 of the 27 runs, and every run carries `LOW_EVIDENCE` warnings:
+  read the top style as a near tie, not as a validated recommendation.
+- 14 of the 27 runs stopped at the pass limit of the restructure loop, 13 of them on `biking2` and `mama-crm`.
+- The low Rand index of Opus 5.6 on `biking2` comes partly from an access-control component whose responsibilities cite most
+  functional requirements, which counts those requirements as grouped together.
+
+Run ids: `cmp-opus55-<case>-r1..r3`, `cmp-opus56-<case>-r1..r3`, `sonnet56-<case>-2026-12-27` (Sonnet run 1) and
+`cmp-sonnet56-<case>-r2..r3`. The Opus 5.5 runs of 2026-12-05 (`eval-<case>-2026-12-05`) used an earlier version of the code
+and are not comparable with this table.
+
+Not measured here: seeded-gap recall; question precision (the `clinic` gold only checks that the who-may-cancel gap is raised,
+which all nine runs do, and that the given peak load is not asked again); agreement of the 4.8 model with the Architecture KB
+reference; the advisory LLM review of 4.4; an independent quality score of these 27 models. `mama-crm` and `biking2` have no
+acceptance criteria, so their coverage is given per requirement.
 
 ```bash
 pnpm run-case <case> --run <id>                         # 4.2–4.3
 pnpm tsx eval/pipeline-carry.ts <case> <id>              # 4.4–4.8 with scripted decisions (eval/carry.json in the run)
-pnpm tsx eval/pipeline-report.ts [<case>/<id> ...]       # the table above, also out/eval/pipeline/<timestamp>/
+pnpm tsx eval/compare.ts <case> "<label>=<id>,<id>,…" …  # the tables above, one column per label; also out/eval/compare/
+pnpm tsx eval/pipeline-report.ts <case>/<id> …           # every measure of single runs, also out/eval/pipeline/
 ```
+
+**What was fixed after these runs.** The 30 runs of that day (the 27 above and three on an intermediate version) were read
+record by record, and the defects found were fixed on the same day (ADR 0003 and 0015 to 0019). Those that change what
+the tables show:
+
+- step 1 assumed answers that no requirement supports, such as an assignment of campaigns to administrators in all ten
+  `mama-crm` runs; steps 2–4 lost a business action or an interface named in a quality requirement;
+- a recheck after a restructure pass judged every scenario and concern again, so new issues appeared in each pass;
+- a need on the whole system reached no component in 4.5 and so no quantum in 4.6;
+- the scripted reviewer answered every style card `fits_naturally`, also where the compatibility table says it is risky, and
+  left the shared stores of 4.5 unconfirmed; it now sends what the screens send by default and what the table says;
+- examples in some prompts repeated requirements of the three cases; they now come from another domain.
+
+Replayed offline with the stored LLM answers, stages 4.5 to 4.8 give the same number of quanta in 25 of the 27 runs (two
+`biking2` runs go from 3 to 2) and the same top style in 24 (the three `biking2` runs of Opus 5.5 change). The effect of the
+new prompts of steps 1 to 7 needs new runs and is not measured yet.
 
 The style stage (4.6) is checked against the reference engine of its design (the Python engine behind the style
 report, v0.13, run with η = 0 and the mean of the quanta's weights as system weights) on 60 seeded random quantum
@@ -327,7 +365,8 @@ structure signals, and passes the mean of the quanta's weights as system weights
 ```text
 src/          Pipeline and API (Node, TypeScript)
   contracts/    Shared types (Zod): input, operation, component, relationship, mapping, finding, patch
-  core/         Pure code: ID assignment, reference checks, patch application, dependency-graph analysis
+  core/         Pure code: ID assignment, reference checks, patch application, dependency-graph analysis; the look of every
+                diagram and the only call to plantuml.jar (plantuml.ts, plantuml-legend.ts)
   llm/          Everything that touches the provider: client, structured call, retry, log, cache
   steps/        One folder per pipeline step, each with the same set of files
   pipeline/     The only place that knows the order of the steps; the 7 → 5–6 loop; answers and assumptions
@@ -370,7 +409,7 @@ only; inside `web/src`, screens never import each other (shared parts live in `r
 | `step.live.test.ts` | Calls the real LLM for this step only, with the previous step's gold as input |
 
 Steps without an LLM (0, 8, 9, 12, 13) have no `prompt.ts`, and only 13 has a `normalize.ts` (its reference checks). `8-render` uses `contracts/model.ts` and adds
-`generate.ts` (model → PlantUML, pure) and `render.ts` (the only file that shells out to `plantuml.jar`).
+`generate.ts` (model → PlantUML, pure) and `render.ts` (runs it through `core/plantuml.ts`).
 `12-style` adds `knowledge.ts` (reads `knowledge/style-selection/`), `evidence.ts` (Beta pooling of the evidence per
 style and characteristic), `rank.ts` (S1 gate, S2 book filter, L1, L2, bundles) and `combine.ts`
 (style combinations per level, from distributed down to atomic; ADR 0011).
@@ -404,6 +443,7 @@ the directory it is given; the pipeline stores them after every step under the s
   model.json             final component model, with openQuestions (and assumedAnswer where one was used)
   diagram.puml, diagram.svg
   answers.json           answers the Solution Architect picked or typed in the UI
+  console.log            what run-case printed, for a run started in the UI
   9-review/reviews.json  accept/reject decisions, append-only
   11-quantum/rev-<n>/    stage 4.5 on an accepted revision: proposal.json, rounds.json (feedback history),
                          round-<r>/{review,problem,analysis,options,guard}.json, round-<r>/partitions/ and
@@ -415,7 +455,11 @@ the directory it is given; the pipeline stores them after every step under the s
   sub-folder per call (`2-workflows/operations-1/`, …).
 - From the UI a run has two phases with the same run ID: `clarify` (steps 0–1, then wait for answers) and `build`
   (steps 0 and 2–8 with those answers).
-- Open an artefact at `/api/cases/<case>/runs/<run>/files/<path>`, or with
+- A run is built once. When it has a `model.json`, another model takes a new run, which the UI opens with the answers of
+  this one; run-case and the server refuse a second build.
+- How a run ended is in its `summary`: `status` (`done`, `failed` or `stopped`), `finishedAt`, and an `error` line when it
+  was stopped, crashed or could not start.
+- Open an artefact at `/api/cases/<case>/runs/<run>/files/<path>` (JSON, or plain text such as `console.log`), or with
   `psql dacn -Atc "select json from artefacts where run_id='<run>' and path='2-workflows/output.json'"`.
 
 </details>
@@ -433,6 +477,7 @@ the directory it is given; the pipeline stores them after every step under the s
 | A patch applied wrongly | `model.json` | `core/` |
 | Model right, PlantUML wrong | `diagram.puml` | `steps/8-render/generate.ts` |
 | PlantUML right, SVG wrong | `diagram.svg` | `steps/8-render/render.ts` |
+| The font, a colour or the frame of a legend, in any diagram | `diagram.puml`, `13-integration/rev-<n>/system.puml`, `14-deployment/rev-<n>/deployment.puml` | `core/plantuml.ts` (skin), `core/plantuml-legend.ts` (legend) |
 | Steps in the wrong order or phase | `runs.summary` | `pipeline/run.ts`; the loop: `pipeline/refine.ts` |
 | Timeouts, retries, provider errors | `request.json`, `attempts.jsonl` | `llm/`; a setting of `.env` that is not picked up: `core/env.ts` |
 | Missing options, or the wrong question assumed | `1-clarify/output.json`, then `model.json` | `steps/1-clarify/`; which questions are assumed: `pipeline/answers.ts` |
@@ -450,10 +495,11 @@ the directory it is given; the pipeline stores them after every step under the s
 | Stage 4.8 facts wrong (missing, wrong kind or target, an invented product) | `14-deployment/rev-<n>/facts/<stamp>/raw.json`, then `normalized.json` | prompt: `steps/14-deployment/prompt.ts`; normalize: `steps/14-deployment/normalize.ts`; input gathered from the run: `pipeline/deployment-input.ts` |
 | Stage 4.8 nodes, placement, paths or a `STEP14-` finding wrong | `14-deployment/rev-<n>/model.json`, `findings.json` | derivation: `steps/14-deployment/derive.ts`; checks: `steps/14-deployment/check.ts`; drawing and SVG check: `steps/14-deployment/generate.ts` |
 | Stage 4.8 refused, STALE, or its screen wrong | `/api/cases/<case>/runs/<run>/deployment` | wrong response: `pipeline/deployment-run.ts`; right response: `web/src/screens/14-deployment/` |
+| A run says that it stopped or failed, but not why, or it still says `running` | `runs.summary` (`status`, `error`), then `console.log` | how an end is recorded: `store/run-end.ts`, `cli/run-case.ts`, `server/jobs.ts`; whether its process lives: `server/run-process.ts`; the words on the screen: `web/src/layout/failure.ts` |
 | A step ran but its artefacts are not in the database | table `artefacts` | `store/scratch.ts`, then `store/pg-run-store.ts` |
 | Run history missing or wrong columns | `/api/cases/<case>/history` | `server/run-view.ts`, then `web/src/screens/history/` |
 | Sign-in, sign-up or session answers 401 / 403 / 429 unexpectedly | the `/api/auth/...` response | `server/auth-routes.ts`, `server/guard.ts` (session, CSRF), `server/session.ts`, `server/rate-limit.ts` |
-| GitHub sign-in fails | redirect to `#/login?error=github`, server log | `server/github.ts` |
+| GitHub sign-in fails | redirect to `#/login?error=github` (`github-email`: that email has an account with a password), server log | `server/github.ts` |
 | A user sees another user's case or run, or not their own | `/api/cases`, `case_owners`, `runs.owner_id` | `server/app.ts`, `store/pg-run-store.ts`, `store/pg-user-store.ts` |
 | A screen shows something wrong | the `/api/...` response in the Network tab | wrong response: `server/`; right response: `web/src/screens/<screen>/` |
 
@@ -474,7 +520,7 @@ from the wrapper (`src/llm/rules.ts`): `LLM-BUDGET`, `LLM-HTTP-ERROR` (429 and 5
 | `source.json` | Origin and conversion rules, for a case taken from elsewhere |
 | `gold/<step>.json` | Hand-written expected output of that step (`{ note, output }`); the input of the next step's tests |
 | `gold/<step>.expect.json` | What the live test of that step checks |
-| `gold/1-clarify.json` | Expectations for step 1, not a sample output: `mustRaise`, `alreadyInInput`, `thresholds` |
+| `gold/1-clarify.json` | Expectations for step 1, not a sample output: `mustRaise`, `alreadyInInput`, `thresholds`. `"status": "draft"`: written by Claude and not confirmed yet, so every figure from it is marked `(draft gold)` |
 | `gold/model.json` | Hand-written component model: the expected output of steps 3–7 and the input of step 8 |
 | `reference/` | A model converted from an external source, same contract as gold — for comparison, not an answer |
 
@@ -489,13 +535,14 @@ pnpm test             # unit and integration tests; no LLM, no database
 pnpm test:live        # *.live.test.ts only; calls the real LLM (needs .env); artefacts in out/live/
 pnpm typecheck
 pnpm ui               # build web/ and serve UI + API at http://127.0.0.1:8787
-pnpm server           # API only; for UI development also run `pnpm web` (Vite on :5173, proxies /api)
+pnpm api              # API only; for UI development also run `pnpm web` (Vite on :5173, proxies /api)
 pnpm db init          # create the database of DATABASE_URL (default postgres://localhost:5432/dacn) and its tables
 pnpm user add <email> [--name <name>] [--password-stdin]   # create an account from the command line
 pnpm user list
 pnpm user claim <email>                                     # give every run without an owner to this account
 pnpm run-case <case> [--fresh] [--phase all|clarify|build] [--run <id>] [--answers <file>]
-pnpm render <case> [gold|reference]   # step 8 only, on cases/<case>/<gold|reference>/model.json
+pnpm render clinic                    # step 8 only, on the case's gold/model.json; writes to .cache/render/<case>/
+pnpm render mama-crm reference        #   or on its reference/model.json (mama-crm and biking2 have only that one)
 pnpm eval:stability <case> [--runs a,b] [--last N] [--model name]
 ```
 
@@ -512,11 +559,11 @@ replay is how a run is made repeatable.
   4.4 (advisory LLM review), 4.5 (quantum identification: round review, candidates, guarded selection) and
   4.6 (style recommendation, review cards and decision, on a run's accepted revision), 4.7 (integration in code:
   connectors, obligations, three check families, per-finding resolution and decision) and 4.8 (deployment facts,
-  derived deployment model, placement edits and decision) run as unreleased previews. 4.8 never lets the LLM choose
+  derived deployment model, placement edits and decision) follow in the UI. 4.8 never lets the LLM choose
   placement; with no fact separating them, every artifact shares one node of unstated kind. 4.6 also runs from the command line. Its profile
-  takes the quanta of the confirmed 4.5 selection (only while it is CURRENT), step 6's needs per quantum with equal
-  weights (stage 4.5 has no reviewed weights w_q,c yet, ADR 0009), and the edge modes and confirmed stores of that
-  round's reviewed problem (ADR 0005, ADR 0006). Step 6 qualities such as security or data_integrity are not in the style
+  takes the quanta of the confirmed 4.5 selection (only while it is CURRENT), the qualities of the labels its round
+  applies with equal weights (stage 4.5 has no reviewed weights w_q,c yet, ADR 0009), and the edge modes and confirmed
+  stores of that round's reviewed problem (ADR 0005, ADR 0006). Step 6 qualities such as security or data_integrity are not in the style
   vocabulary; 4.6 reports them as `STEP12-UNKNOWN-CHARACTERISTIC`.
 - Clarification blocks downstream work by batch of questions rather than by scope; resume works per step, not per
   record; review accepts or rejects a whole revision with a comment rather than conditionally.
