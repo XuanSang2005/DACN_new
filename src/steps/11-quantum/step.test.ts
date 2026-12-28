@@ -1347,13 +1347,15 @@ describe('which labels the count of the leader rests on (labelSensitivity, ADR 0
       edges: [9, 10, 11, 12].map((n) => edge(`E${n}`, `C${n}`, `C${n - 8}`, 'SYNC')), stores: [], keepApart: [],
       labels: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`C${i + 1}`, [0, 1, 2].map((d) => `${traits[(i + d) % 5]} · CH${d}`)])),
     };
-    const full = rank(wide);
-    const started = performance.now();
-    const result = labelSensitivity(wide, full, prefs, 'SYNC_FIRST');
-    const ms = performance.now() - started;
+    const timed = <T>(run: () => T) => { const started = performance.now(); const result = run(); return { result, ms: performance.now() - started }; };
+    // Against one ranking on the same machine, because a limit in ms measures the machine: CI took 1.2 s once and 2.4 s the next time.
+    // Ranking again without each label costs 36 rankings, this about two.
+    const rankings = [timed(() => rank(wide)), timed(() => rank(wide))];
+    const one = Math.min(...rankings.map(({ ms }) => ms));
+    const { result, ms } = timed(() => labelSensitivity(wide, rankings[0]!.result, prefs, 'SYNC_FIRST'));
     expect(result!.checked).toBe(36);
-    expect(ms).toBeLessThan(2_000);
-    console.log(`label sensitivity, 8 SYNC clusters and 36 pairs: ${ms.toFixed(0)} ms`);
+    expect(ms / one).toBeLessThan(12);
+    console.log(`label sensitivity, 8 SYNC clusters and 36 pairs: ${ms.toFixed(0)} ms, ${(ms / one).toFixed(1)} rankings`);
   });
 
   it('joins the changes that say the same into one warning: a need on the whole system is a label on every component', () => {
