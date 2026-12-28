@@ -7,7 +7,9 @@ import { list, strings } from './revision-artefacts.js';
 // step 6's characteristic records. Only BA-written text counts as evidence (priority, the requirement text and its
 // acceptance criteria); text step 6's LLM wrote (goal, verification) is not, since it can invent targets.
 //
-// Order, most important first, each key breaking the previous key's ties:
+// A quality that affects structure is ranked on the records that do: what a record without an effect cites (a memory
+// limit that moves no boundary) gives it no priority, source or component, and is named in a flag when nothing else
+// states the quality. Order, most important first, each key breaking the previous key's ties:
 //   1. priority: the highest BA priority among the sources (must > should > could > not given > no source). A source
 //      is an NFR or a constraint, as in key 3: a functional requirement step 6 cites gives no priority, so a
 //      characteristic that only functional requirements mention ranks after every one that has a source
@@ -45,20 +47,29 @@ export function rankCharacteristics(input: SystemInput, records: CharacteristicR
 
   const groups = new Map<string, CharacteristicRecordLike[]>();
   for (const record of records) groups.set(record.quality, [...groups.get(record.quality) ?? [], record]);
+  /** The non-functional requirements and constraints the records cite; a functional requirement is no source of a quality. */
+  const statedBy = (items: readonly CharacteristicRecordLike[]) =>
+    [...new Set(items.flatMap((item) => item.sourceRequirementIds))].filter((id) => sources.has(id) && sources.get(id)!.kind !== 'FR');
   const rows = [...groups].map(([quality, items]) => {
-    const cited = [...new Set(items.flatMap((item) => item.sourceRequirementIds))].filter((id) => sources.has(id));
-    const quality_sources = cited.filter((id) => sources.get(id)!.kind !== 'FR');
+    const structural = items.filter((item) => item.architectural);
+    const evidence = structural.length ? structural : items;
+    const quality_sources = statedBy(evidence);
     const best = Math.max(0, ...quality_sources.map((id) => PRIORITY[sources.get(id)!.priority ?? 'x' as never] ?? 0));
     const flags: string[] = [];
-    if (!quality_sources.length) flags.push('No NFR or constraint states it; only functional requirements.');
+    if (!quality_sources.length) {
+      const others = statedBy(items);
+      flags.push(others.length
+        ? `Only functional requirements state a need that affects structure; what ${others.join(', ')} state${others.length === 1 ? 's' : ''} does not affect it.`
+        : 'No NFR or constraint states it; only functional requirements.');
+    }
     if (quality === 'other' || quality === 'unknown') flags.push('Step 6 could not name the quality.');
     const dropped = items.flatMap((item) => item.sourceRequirementIds).filter((id) => !sources.has(id));
     if (dropped.length) flags.push(`Cites requirements that do not exist: ${[...new Set(dropped)].join(', ')}.`);
     return {
       quality, iso: ISO_OF_QUALITY[quality] ?? null, priority: (Object.keys(PRIORITY) as (keyof typeof PRIORITY)[]).find((key) => PRIORITY[key] === best) ?? null,
-      architectural: items.filter((item) => item.architectural).length, records: items.length, sources: quality_sources,
+      architectural: structural.length, records: items.length, sources: quality_sources,
       measurable: quality_sources.filter((id) => { const s = sources.get(id)!; return HAS_NUMBER.test(s.text) || s.criteria.some((c) => HAS_NUMBER.test(c)); }),
-      components: [...new Set(items.flatMap((item) => item.componentIds))].sort(), characteristicIds: items.map((item) => item.id),
+      components: [...new Set(evidence.flatMap((item) => item.componentIds))].sort(), characteristicIds: items.map((item) => item.id),
       names: items.map((item) => item.name), flags,
     };
   });

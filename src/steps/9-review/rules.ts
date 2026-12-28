@@ -8,11 +8,14 @@ export const RULES = {
   NOT_RENDERED: 'STEP9-NOT-RENDERED',
   /** Reject without a comment: recorded, but nobody can tell what to change. */
   REJECT_NO_COMMENT: 'STEP9-REJECT-NO-COMMENT',
-  /** Accept while the loop left issues open (stopped is not no_issues): recorded; the issues stay open. */
+  /** Accept while the loop left issues open, or was cut off by a blocking finding: recorded; the issues stay open. */
   ACCEPT_WITH_OPEN_ISSUES: 'STEP9-ACCEPT-WITH-OPEN-ISSUES',
   /** The revision already had a decision; the new record supersedes it and the old one is kept. */
   SUPERSEDES: 'STEP9-SUPERSEDES',
 } as const;
+
+/** How the 5-7 loop stops when it leaves no issue open (pipeline/refine.ts StopReason). */
+const CLOSED = new Set(['no_issues', 'settled']);
 
 export function checkRendered(request: ReviewRequest, pkg: ReviewedPackage): Finding[] {
   if (!pkg.rendered) {
@@ -29,7 +32,7 @@ export function checkDecision(record: ReviewRecord, earlier: readonly ReviewReco
   if (record.decision === 'reject' && record.comment === null) {
     findings.push({ ruleId: RULES.REJECT_NO_COMMENT, severity: 'warning', path: '/comment', message: 'comment is empty, so the reject does not say what to change.', recordId: record.id });
   }
-  if (record.decision === 'accept' && record.stopped !== 'no_issues') {
+  if (record.decision === 'accept' && (record.openIssueIds.length > 0 || !CLOSED.has(record.stopped))) {
     findings.push({
       ruleId: RULES.ACCEPT_WITH_OPEN_ISSUES,
       severity: 'warning',

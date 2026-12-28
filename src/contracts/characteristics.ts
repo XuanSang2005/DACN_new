@@ -19,6 +19,8 @@ export const QualityKind = z.enum([
   'data_integrity',
   'auditability',
   'modifiability',
+  'testability',
+  'simplicity',
   'interoperability',
   'deployment',
   'other',

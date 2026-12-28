@@ -1,6 +1,7 @@
 import type { Finding } from '../../contracts/finding.js';
 import { writeArtefact } from '../../core/artefacts.js';
 import { graphvizAvailable, type RenderOptions, runPlantUml } from '../../core/plantuml.js';
+import { drawingWidth, tidyLines } from '../../core/tidy-lines.js';
 import type { ReasoningEffort } from '../../llm/config.js';
 import { callStructured, type Usage } from '../../llm/structured.js';
 import { checkModel } from './check.js';
@@ -111,13 +112,18 @@ export async function buildDeployment(input: DeploymentInput, facts: readonly De
   const { model, findings: editFindings } = derive(input, facts, edits);
   const findings = [...editFindings, ...checkModel(input, facts, model)];
   const smetana = options.draw !== false && !graphvizAvailable();
-  const puml = generateDeployment(model, { ...(options.title ? { title: options.title } : {}), smetana });
-  if (options.draw === false || model.nodes.length === 0) return { model, findings, puml };
+  const sourceWith = (tableWidth?: number) => generateDeployment(model, { ...(options.title ? { title: options.title } : {}), smetana, facts, input, tableWidth });
+  const first = sourceWith();
+  if (options.draw === false || model.nodes.length === 0) return { model, findings, puml: first };
   if (smetana) findings.push(finding(RULES.LAYOUT_FALLBACK, 'info', '/svg', 'Graphviz is not installed; the diagram is drawn with the smetana layout.'));
-  const rendered = await runPlantUml(puml, options.render);
+  let rendered = await runPlantUml(first, options.render);
+  // Once the width of the drawing is known, its table can be as wide. Under a small drawing it stays as it is.
+  const puml = rendered.svg === undefined ? first : sourceWith(drawingWidth(tidyLines(rendered.svg)));
+  if (puml !== first) rendered = await runPlantUml(puml, options.render);
   if (rendered.svg === undefined) {
     findings.push(finding(RULES.RENDER_FAILED, 'blocking', '/svg', rendered.error ?? 'PlantUML failed.'));
     return { model, findings, puml };
   }
-  return { model, findings: [...findings, ...checkRendered(rendered.svg, model)], puml, svg: rendered.svg };
+  const svg = tidyLines(rendered.svg);
+  return { model, findings: [...findings, ...checkRendered(svg, model)], puml, svg };
 }

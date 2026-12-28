@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitScale, MAX_FIT, MIN_START, startOffset, startScale } from './zoom';
+import { fitScale, intoView, MAX_FIT, MIN_START, startOffset, startScale } from './zoom';
 
 describe('fitScale', () => {
   it('shows the whole drawing', () => {
@@ -47,5 +47,20 @@ describe('startOffset', () => {
   });
   it('shows the left of a drawing wider than the room', () => {
     expect(startOffset({ w: 900, h: 440 }, { w: 4011, h: 524 }, 0.5)).toEqual({ x: (2005.5 - 900) / 2, y: 0 });
+  });
+});
+
+describe('intoView', () => {
+  const area = { left: 100, right: 500, top: 50, bottom: 350 };
+  const box = (left: number, top: number, w = 80, h = 40) => ({ left, top, right: left + w, bottom: top + h });
+  it('leaves something in sight where it is', () => {
+    expect(intoView(area, box(100, 310))).toEqual({ x: 0, y: 0 });
+  });
+  it('moves something out of sight just inside, from any side', () => {
+    expect(intoView(area, box(600, 400))).toEqual({ x: -180, y: -90 });
+    expect(intoView(area, box(20, -10))).toEqual({ x: 80, y: 60 });
+  });
+  it('shows the start of something larger than the area', () => {
+    expect(intoView(area, box(200, 100, 900, 700))).toEqual({ x: -100, y: -50 });
   });
 });

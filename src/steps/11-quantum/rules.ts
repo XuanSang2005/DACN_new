@@ -34,6 +34,8 @@ export const RULES = {
   COUNT_CHECK: 'STEP11-COUNT-CHECK',
   /** Characteristics first: the characteristic sets need more quanta than a count gives or SYNC allows, or the LLM's analysis disagrees with the code. */
   COUNT_RAISED: 'STEP11-COUNT-RAISED',
+  /** The leading partition has another number of quanta once one characteristic is taken off one component: the reviewer should check that label. */
+  COUNT_RESTS_ON_LABEL: 'STEP11-COUNT-RESTS-ON-LABEL',
   /** The guard blocks a partition: wrong shape or a broken hard constraint. */
   GUARD_BLOCKED: 'STEP11-GUARD-BLOCKED',
   /** The guard passes a partition with warnings the reviewer must read. */

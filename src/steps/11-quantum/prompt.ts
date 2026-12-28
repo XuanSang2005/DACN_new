@@ -40,7 +40,7 @@ Rules:
 - \`title\`: a short name for the partition.
 - \`rationale\`: why these groups. Explain the groups you actually returned: say two components are together only if they share a quantum, and apart only if they do not.
 - \`tradeoff\`: what this partition gains and what it costs, concretely.
-- \`evidenceIds\`: the ids of the components, dependencies (E…), stores and requirements the rationale rests on.
+- \`evidenceIds\`: the ids of the components, dependencies, stores and requirements the rationale rests on.
 - Do not claim optimality or measured runtime quality.
 - In \`title\`, \`rationale\` and \`tradeoff\`, refer to components by their names; an id in brackets after a name is allowed.
 ${COMMON_RULES}
@@ -51,12 +51,13 @@ const COUNT_SYSTEM = `${CONTEXT} In this step you propose how many quanta the sy
 
 Rules:
 - Propose between 2 and 4 DIFFERENT numbers of quanta, best first, so a reviewer can compare them; fewer only when fewer are possible.
+- You propose NUMBERS of quanta, not groups: for each number the application picks the best partition it finds with that many quanta, which may not be the one you have in mind. Argue for the number; do not say which components share a quantum.
 - Check \`Components by characteristic set\` before claiming components share characteristics, and the number of data stores before claiming a shared or own database.
-- Reason in this order, characteristics BEFORE coupling: (1) Each quantum is the scope of ONE set of architecture characteristics (S69-SCOPE); components with differing sets need separate quanta (S69-DIFFERING). A component without characteristics adds no set and may join any quantum. So first take how many quanta the characteristic sets need (\`Quanta the characteristic sets need\` in the signals). (2) Only then check synchronous coupling: components joined by SYNC dependencies, a local transaction or a KEEP_SHARED store are one quantum (S69-DEFINITION); the signals give the most quanta possible without cutting a SYNC dependency, the most without cutting a dependency of UNKNOWN mode, and how many characteristic sets SYNC lets be kept apart. (3) If SYNC joins components with different sets (\`Conflicts\` in the signals is not empty), the split the characteristics need is blocked: RAISE it in \`characteristicAnalysis\` (\`syncBlocksSplit\` yes; name the dependencies E… or stores that would have to become ASYNC and cite them). Never hide this conflict. (4) Own users and own data per part (S72-OWN-DATA, S73-SHARED-DB, S75-ASYNC-SPLIT). (5) Granularity and simplicity (S40-GRANULARITY, S17-LEAST-WORST, S19-KEEP-SIMPLE).
+- Reason in this order, characteristics BEFORE coupling: (1) Each quantum is the scope of ONE set of architecture characteristics (S69-SCOPE); components with differing sets need separate quanta (S69-DIFFERING). A component without characteristics adds no set and may join any quantum. So first take how many quanta the characteristic sets need (\`Quanta the characteristic sets need\` in the signals). (2) Only then check synchronous coupling: components joined by SYNC dependencies, a local transaction or a KEEP_SHARED store are one quantum (S69-DEFINITION); the signals give the most quanta possible without cutting a SYNC dependency, the most without cutting a dependency of UNKNOWN mode, and how many characteristic sets SYNC lets be kept apart. (3) If SYNC joins components with different sets (\`Conflicts\` in the signals is not empty), the split the characteristics need is blocked: RAISE it in \`characteristicAnalysis\` (\`syncBlocksSplit\` yes; name the dependencies or stores that would have to become ASYNC and cite them). Never hide this conflict. (4) Own users and own data per part (S72-OWN-DATA, S73-SHARED-DB, S75-ASYNC-SPLIT). (5) Granularity and simplicity (S40-GRANULARITY, S17-LEAST-WORST, S19-KEEP-SIMPLE).
 - \`characteristicAnalysis\`: \`characteristicSetsNeeded\` (the number from step 1), \`syncBlocksSplit\` (yes or no), a short \`explanation\`, and \`evidenceIds\`.
 - \`quantumCount\`: the number of quanta.
-- \`criteria\`: 2 to 5 criteria, each citing one rule in \`ruleId\`, with a short \`assessment\` (one sentence) and \`evidenceIds\` from the input ids (components, dependencies E…, stores, requirements).
-- \`rationale\`: one or two sentences saying what this count gains and what it costs, including whether every quantum then satisfies one characteristic set.
+- \`criteria\`: 2 to 5 criteria, each citing one rule in \`ruleId\`, with a short \`assessment\` (one sentence) and \`evidenceIds\` from the input ids (components, dependencies, stores, requirements).
+- \`rationale\`: one or two sentences saying what this count gains and what it costs, including whether it is enough for every characteristic set to have a quantum of its own.
 ${COMMON_RULES}
 
 Answer with JSON only, following the given schema.`;
@@ -85,7 +86,7 @@ function problemSections(ctx: QuantumContext, traits: (id: string) => string[]):
     section('Data stores', problem.stores.map((s) =>
       `[${s.id}] ${s.name}: used by ${s.members.map(name).join(', ')}; ${s.policy}${s.basis ? `\n  basis: ${clip(s.basis)}` : ''}`)),
     section('Keep apart', problem.keepApart.map((p) => `- ${name(p.left)} and ${name(p.right)}${p.basis ? `: ${clip(p.basis)}` : ''}`)),
-    section('Requirements', ctx.requirements.map((r) => `[${r.id}] (${r.kind}) ${clip(r.text)}\n  components: ${r.componentIds.join(', ') || NONE}`)),
+    section('Requirements', ctx.requirements.map((r) => `[${r.id}] (${r.kind}) ${clip(r.text)}\n  components: ${[...(r.systemWide ? ['the whole system'] : []), ...r.componentIds].join(', ') || NONE}`)),
   ];
 }
 
@@ -189,7 +190,7 @@ Rules for \`interfaces\`:
 - \`kind\`: web, mobile, admin, public_api, cli, device or other.
 - \`actors\`: the listed actors who use it.
 - \`purpose\`: one sentence on what it is for.
-- \`manages\`: 3 to 8 short entries, each one task or object the users manage through it (for example "record odometer readings", "upload GPX tracks").
+- \`manages\`: 3 to 8 short entries, each one task or object the users manage through it (for example "lend a copy", "register a member").
 - \`calls\`: the components it calls and how: SYNC when the user waits for the answer (a page or screen that shows the result), ASYNC when it does not (a queued upload, a background sync, a notification).
 - \`evidenceIds\`: the requirements, components and stores the entry rests on.
 

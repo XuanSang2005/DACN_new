@@ -1,8 +1,8 @@
 import type { Answer, Issue } from '../../api/types';
 import type { CarriedAnswer } from '../../run/context';
 
-// Which answer a question has: what the user just picked or typed, else what was sent, else the answer the
-// earlier run gave to the same question (a run started again after a rejection, run/start-again.ts).
+// Which answer a question has: what the user just picked or typed, else what was sent (or came from a file), else the
+// answer the earlier run gave to the same question (a run started from another one, run/start-again.ts).
 
 export interface AnswerSources {
   /** False once the run takes no more answers: then only what was sent counts. */
@@ -14,8 +14,12 @@ export interface AnswerSources {
   carried: CarriedAnswer[];
 }
 
+/** The same question up to case and spacing, as the pipeline matches answers (src/pipeline/answers.ts `questionKey`). */
+export const sameQuestion = (a: string, b: string | null) => b !== null && key(a) === key(b);
+const key = (question: string) => question.trim().toLowerCase().replace(/\s+/g, ' ');
+
 export function answerOf(issue: Pick<Issue, 'id' | 'question'>, { editable, drafts, sent, carried }: AnswerSources): string {
-  const given = sent.find((a) => a.issueId === issue.id) ?? sent.find((a) => !a.issueId && a.question === issue.question);
+  const given = sent.find((a) => a.issueId === issue.id) ?? sent.find((a) => !a.issueId && sameQuestion(a.question, issue.question));
   if (!editable) return given?.answer ?? '';
-  return drafts[issue.id] ?? given?.answer ?? carried.find((a) => a.question === issue.question)?.answer ?? '';
+  return drafts[issue.id] ?? given?.answer ?? carried.find((a) => sameQuestion(a.question, issue.question))?.answer ?? '';
 }

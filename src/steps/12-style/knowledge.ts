@@ -93,9 +93,12 @@ export interface Knowledge {
   guidelines: Record<string, string>[];
   /** C(L1, L2) from the compatibility v3 table. */
   compat: Map<string, number>;
-  /** E10: characteristic → book rows with a strength. */
+  /** E10: characteristic → book rows with a strength. Read by the S2 filter only. */
   charMap: Map<string, { row: string; strength: number }[]>;
-  /** Style → canonical characteristics some source rates for it: book rows, Model A, practice cases or guidelines. */
+  /**
+   * Style → canonical characteristics some source rates for it: book rows, Model A, practice cases or guidelines.
+   * `consistency` is in it by a precondition and a claimed case, which score nothing; no step 6 quality is.
+   */
   rated: Map<Style, Set<string>>;
   /** D5: L1|L2 pairs with a published source. */
   sourceSupport: Set<string>;
@@ -210,9 +213,10 @@ export function canon(name: string): [string, number][] {
 /**
  * False when no source rates the characteristic for any of `styles`, so it scores the neutral 0.5 for each
  * of them. Step 6 qualities such as data_integrity are rated for no style; security only for a few L2 styles.
+ * A row of char_map.csv is not a rating: only the S2 filter reads that file, the L1 and L2 scores do not.
  */
-export const knownCharacteristic = (k: Pick<Knowledge, 'charMap' | 'rated'>, name: string, styles: readonly Style[]): boolean =>
-  k.charMap.has(normName(name)) || canon(name).some(([c]) => styles.some((s) => k.rated.get(s)?.has(c)));
+export const knownCharacteristic = (k: Pick<Knowledge, 'rated'>, name: string, styles: readonly Style[]): boolean =>
+  canon(name).some(([c]) => styles.some((s) => k.rated.get(s)?.has(c)));
 
 const isStyle = (s: string): s is Style => (STYLES as readonly string[]).includes(s);
 

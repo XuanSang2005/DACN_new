@@ -38,7 +38,7 @@ export function StyleStageScreen({ quantum, onChanged }: { quantum: QuantumStatu
   if (!detail.model) {
     return <Scroll>{head}<Empty>{detail.state === 'running' ? <><Spinner /> Waiting for the component model…</> : 'Run the pipeline through the component diagram (stage 4.3) first.'}</Empty></Scroll>;
   }
-  if (style.loadError) return <Scroll>{head}<p role="alert" className="m-0 text-bad">Could not load stage 4.6: {style.loadError}</p></Scroll>;
+  if (style.loadError && !status) return <Scroll>{head}<p role="alert" className="m-0 text-bad">Could not load stage 4.6: {style.loadError}</p></Scroll>;
   if (!status) return <Scroll>{head}<Loading /></Scroll>;
 
   return (

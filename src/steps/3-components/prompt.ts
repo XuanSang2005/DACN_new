@@ -1,7 +1,7 @@
 import type { AnsweredClarification, StepAnswers } from '../../contracts/clarification.js';
 import type { Constraint, Requirement, SystemInput } from '../../contracts/input.js';
 import type { OperationRecord, WorkflowAnalysis } from '../../contracts/workflows.js';
-import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, BOUNDARY_CRITERIA, definitions, PIPELINE_CONTEXT } from '../../contracts/glossary.js';
+import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, BOUNDARY_CRITERIA, definitions, OWN_DATA_RULE, PIPELINE_CONTEXT } from '../../contracts/glossary.js';
 import type { ChatMessage } from '../../llm/structured.js';
 import type { KeptComponent } from './contract.js';
 
@@ -46,7 +46,8 @@ Rules:
 - For a component of kind \`external_system\`, state only what the requirements say it supplies to the system or receives from it.
 - \`requirementIds\`: the ids of the requirements the responsibility rests on, chosen from the given ids.
 - \`basis\`: \`explicit\`, \`inferred\` or \`unknown\`, as defined above. Leave \`requirementIds\` empty only for an \`inferred\` or \`unknown\` responsibility that no requirement supports.
-- A requirement that only states a quality need, or where or how the system runs, gives no responsibility; a later step analyses it.
+- ${OWN_DATA_RULE}
+- A requirement that states nothing but a quality target, or where or how the system runs, gives no responsibility; a later step analyses it. One that also names a business action, or an interface the system must offer to other systems, gives a responsibility that states it without the target, even when no listed operation covers it.
 - Describe only what the input and the answers support; treat the Solution Architect's answers as part of the input. Do not invent business facts, technologies or deployment.
 - ${ASSUMED_ANSWERS_RULE.basis}
 - Do not describe relationships or dependencies between components.

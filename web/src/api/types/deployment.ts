@@ -30,6 +30,8 @@ export interface DeploymentNode {
   basis: DeployBasis;
   origin: 'default' | 'isolation' | 'style' | 'client' | 'external' | 'reviewer';
   reason: string;
+  /** What has such a node of its own each ("campaign instance"); absent when there is one node, and in models computed before 2026-12-27. */
+  repeatedFor?: string;
 }
 
 export interface DeploymentArtifact {
@@ -53,6 +55,8 @@ export interface CommunicationPath {
   storeIds: string[];
   factIds: string[];
   protocol: string;
+  /** Requirements and facts that name the protocol; absent in models computed before it was recorded. */
+  protocolSources?: string[];
   crossesBoundary: boolean;
 }
 
@@ -97,6 +101,8 @@ export interface DeploymentStatus {
   decisions: DeploymentDecision[];
   laterQuestions: { id: string; requirementIds: string[]; question: string; answer: string | null; assumedAnswer: string | null }[];
   components: { id: string; name: string; kind: string }[];
+  /** The data items by name. */
+  stores: { id: string; name: string }[];
   trace: Record<string, TraceRow[]>;
 }
 

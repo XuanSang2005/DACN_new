@@ -13,7 +13,7 @@ export interface AuthLinks { landing: string; login: string; signup: string }
 
 interface AuthScreenProps {
   mode: Mode;
-  /** The `error` query of the address ('github' after a failed GitHub sign-in). */
+  /** The `error` query of the address ('github' or 'github-email' after a GitHub sign-in that failed, messages.ts). */
   error: string | null;
   /** Why the page is shown, e.g. the session expired; null for a plain visit. */
   notice: string | null;

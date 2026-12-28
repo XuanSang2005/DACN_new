@@ -1,6 +1,7 @@
 // Tolerant fixes applied to one raw record before it is validated. Never
 // throws, never mutates; anything it does not understand is passed on for the rules.
 
+import { QualityKind } from '../../contracts/characteristics.js';
 import { NO_ID } from './contract.js';
 
 const isRecord = (raw: unknown): raw is Record<string, unknown> => typeof raw === 'object' && raw !== null && !Array.isArray(raw);
@@ -43,7 +44,8 @@ function nullable(out: Record<string, unknown>, field: string): void {
   if (value === undefined || value === null || value === '' || (typeof value === 'string' && value.toLowerCase() === 'null')) out[field] = null;
 }
 
-const QUALITIES = ['performance', 'scalability', 'availability', 'reliability', 'security', 'privacy', 'data_integrity', 'auditability', 'modifiability', 'interoperability', 'deployment', 'other'];
+/** The qualities the LLM is offered: the contract's, without `unknown`. */
+const QUALITIES: readonly string[] = QualityKind.options.filter((quality) => quality !== 'unknown');
 
 export interface CharacteristicIds {
   requirementIds: readonly string[];

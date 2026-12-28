@@ -5,9 +5,9 @@ import { questionCounts, stillOpen } from './questions';
 const question = (id: string, componentIds: string[]) => ({ id, componentIds }) as OpenQuestion;
 
 describe('questionCounts', () => {
-  it('counts the open questions that touch each component', () => {
-    const counts = questionCounts([question('I1', ['C1', 'C2']), question('I2', ['C1']), question('I3', [])]);
-    expect([...counts]).toEqual([['C1', 2], ['C2', 1]]);
+  it('counts the open questions that touch each component, whichever step asked them', () => {
+    const counts = questionCounts([question('I1', ['C1', 'C2']), question('I2', []), question('RQ1', ['C1']), question('CH4', ['C2', 'C3'])]);
+    expect([...counts]).toEqual([['C1', 2], ['C2', 2], ['C3', 1]]);
     expect(questionCounts(undefined).size).toBe(0);
   });
 });

@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { shownUrl } from '../store/pg-pool.js';
 import { createDatabase, databaseUrl, openRunStore } from '../store/pg-run-store.js';
 import { openUserStore } from '../store/pg-user-store.js';
 
@@ -15,8 +16,11 @@ async function main(): Promise<number> {
   const created = await createDatabase(url);
   await (await openRunStore()).close();
   await (await openUserStore()).close();
-  console.log(`${created ? 'created' : 'found'} ${url.replace(/\/\/[^@/]*@/, '//')}; tables runs, artefacts, users, sessions and case_owners are in place`);
+  console.log(`${created ? 'created' : 'found'} ${shownUrl(url)}; tables runs, artefacts, users, sessions and case_owners are in place`);
   return 0;
 }
 
-process.exitCode = await main();
+process.exitCode = await main().catch((error: Error) => {
+  console.error(error.message);
+  return 1;
+});

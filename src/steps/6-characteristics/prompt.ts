@@ -27,7 +27,7 @@ Rules:
 - Add a record for a functional requirement only when it states a quality need, for example that shared data stays consistent or that an action leaves an audit trail.
 - Several requirements that state the same quality need for the same operations may share one record.
 - Compare needs across operations, not whole components: \`operationIds\` lists the operations whose needs the record describes, chosen from the given ids; leave it empty when the requirement concerns the system as a whole.
-- \`quality\`: the quality involved; \`other\` when none of the offered values fits.
+- \`quality\`: the quality involved; \`other\` when none of the offered values fits. \`simplicity\` is about the design (few parts and few concepts), not about how easy the system is to use.
 - \`name\`: a short label for the need.
 - \`requirementIds\`: the source requirements, chosen from the given ids. Never empty.
 - \`goal\`: the expected response and how it is assessed, using only what the requirements and answers state.
@@ -35,7 +35,7 @@ Rules:
 - \`architectural\`: true only when meeting the need affects which components exist, which operations sit together, the dependencies between components or how they coordinate; false otherwise, including a constraint that only restricts technology, platform or deployment choices.
 - \`effect\`: one or two sentences explaining why the need does or does not affect boundaries, dependencies or coordination. When operations of one component have different needs, say which operations differ and how.
 - \`verification\`: how meeting the goal can be checked later; null when the input gives no basis for it.
-- \`question\`: one question for the Solution Architect when a goal or condition this analysis needs is missing; null otherwise. Do not ask about details that only matter for deployment sizing.
+- \`question\`: one question for the Solution Architect when a goal or condition this analysis needs is missing; null otherwise, also when a question in the user message, answered or not, already asks for it. Do not ask about details that only matter for deployment sizing.
 - The metric priorities rank performance metrics only; they do not rank all characteristics.
 ${COMMON_RULES}
 - Write \`name\`, \`goal\`, \`conditions\`, \`effect\`, \`verification\` and \`question\` in the language the requirement texts are written in. Do not translate and do not switch to another language.
@@ -188,9 +188,11 @@ export function buildCharacteristicsMessages(
   analysis: WorkflowAnalysis,
   components: ComponentsOutput,
   interactions: InteractionsOutput,
+  unanswered: readonly Pick<AnsweredClarification, 'question' | 'requirementIds'>[] = [],
 ): ChatMessage[] {
   return messages(CHARACTERISTICS_SYSTEM, [
     ...inputSections(input, answers),
+    ...(unanswered.length === 0 ? [] : [section('Questions already asked, without an answer', unanswered.map((q) => `- [${q.requirementIds.join(', ')}] ${q.question}`))]),
     operationSection(analysis),
     componentSection(components),
     dependencySection(interactions, components),

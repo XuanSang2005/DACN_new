@@ -11,10 +11,10 @@ Fact kinds:
 - \`runtime\`: a runtime or execution platform the system must use (for example a language runtime and its version).
 - \`operating_system\`: an operating system the system must run on.
 - \`database_product\`: a database product that must be used for stored data.
-- \`isolation\`: something must run separated from the rest, for example in its own virtual machine, container or machine.
-- \`location\`: where the system or a part of it runs or who operates it (for example on premises, locally, by one operator).
-- \`data_residency\`: where data may be stored or processed, or a place or party data must not be sent to (for example: data stays on the local machine; personal data is stored only in one country). Only a restriction on location is residency.
-- \`client\`: a client device or client program people use to work with the system (for example a browser or a desktop plug-in).
+- \`isolation\`: something must run separated from the rest, on a node of its own.
+- \`location\`: where the system or a part of it runs or who operates it (for example in the library's own building, or by the city's IT department).
+- \`data_residency\`: where data may be stored or processed, or a place or party data must not be sent to (for example: personal data is stored only in one country). Only a restriction on location is residency.
+- \`client\`: a client device or client program people use to work with the system (for example a self-service kiosk or a phone app). An external system listed below is not a client.
 - \`scaling\`: growth or scaling the system must support.
 - \`availability\`: uptime, recovery or redundancy the system must meet.
 - \`load\`: a load, volume or response-time target and the conditions it holds under.
@@ -29,6 +29,7 @@ Rules:
 - Do not decide nodes, servers, the number of machines or where a quantum runs; do not propose replicas, load balancers or containers the text does not ask for.
 - \`basis\`: \`explicit\` when the requirement or an answer of the Solution Architect states the fact; \`inferred\` when it is a reading of what they state; \`unknown\` when the text does not say whether it holds.
 - ${ASSUMED_ANSWERS_RULE.basis}
+- An answer that says a value is not known or not set gives no fact about that value.
 - A quality target that cannot be verified before the system runs is still a fact (\`load\`, \`scaling\` or \`availability\`); record it as stated.
 - Write \`statement\` in the language the requirement texts are written in. Do not translate and do not switch to another language.
 
@@ -90,6 +91,7 @@ export function buildFactsMessages(input: DeploymentInput): ChatMessage[] {
     section('Questions about operation and deployment answered by the Solution Architect', answered.map((q) => qa(q, q.answer!))),
     ...(assumed.length ? [section(ASSUMED_ANSWERS_TITLE, assumed.map((q) => qa(q, q.assumedAnswer!)))] : []),
     ...(open.length ? [section('Open questions about operation and deployment (no answer yet)', open.map((q) => `- [${q.requirementIds.join(', ')}] ${q.question}`))] : []),
+    section('External systems (not clients)', input.components.filter((c) => c.kind === 'external_system').map((c) => `- ${c.name}`)),
     section('Quanta (appliesTo ids)', input.quanta.map((q) => `- ${q.id} ${q.name}: ${q.componentIds.map((c) => names.get(c) ?? c).join('; ')}`)),
     section('Data stores (appliesTo ids)', input.stores.map((s) => {
       const quanta = [...new Set(s.componentIds.map((c) => quantumOf.get(c)).filter(Boolean))];

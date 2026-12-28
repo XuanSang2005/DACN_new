@@ -5,9 +5,11 @@ import type { Finding } from '../../contracts/finding.js';
 import type { SystemInput } from '../../contracts/input.js';
 import type { InteractionsOutput } from '../../contracts/interactions.js';
 import type { CoverageSummary, MappingOutput, MappingRecord } from '../../contracts/mapping.js';
+import type { ComponentModel } from '../../contracts/model.js';
 import type { BaQuestion, ChangeRecord, IssueRecord, RestructuredModel, RestructureOutput, SettledIssue } from '../../contracts/restructure.js';
 import type { WorkflowAnalysis } from '../../contracts/workflows.js';
 import { writeArtefact } from '../../core/artefacts.js';
+import { cycles } from '../../core/graph.js';
 import { applyPatch } from '../../core/patch.js';
 import type { ReasoningEffort } from '../../llm/config.js';
 import { callStructured, type StructuredCall, type StructuredResult, type Usage } from '../../llm/structured.js';
@@ -27,6 +29,8 @@ export interface RestructureOptions {
   settled?: readonly SettledIssue[];
   /** What earlier passes changed (`applied` of their results): this pass must not undo it. */
   earlier?: readonly string[];
+  /** The ids of the components, responsibilities and dependencies earlier passes took out of the model: no new record gets one. */
+  retired?: readonly string[];
   /** Where this step's artefacts go; every call gets its own sub-directory. */
   artefactDir: string;
   /** Distinguishes repeated runs of the same prompt in the cache. */
@@ -70,28 +74,88 @@ function addUsage(a: Usage, b: Usage): Usage {
 const OPEN = new Set(['partial', 'not_covered', 'unknown']);
 const NOBODY = 'no responsibility is named for it, so it is not known whether the model states it';
 
+/** A dependency cycle as an issue. `opening` is how its text starts, the same as long as its members (`componentIds`) are. */
+export interface CycleIssue {
+  issue: IssueRecord;
+  opening: string;
+  componentIds: string[];
+  /** The dependencies between them. */
+  relationshipIds: string[];
+}
+
 /**
- * What earlier steps left open, with the ids of the records it comes from. A
- * mapping issue an earlier pass settled is left out while its id, target and
- * status are unchanged: mapping ids are stable across passes, unlike the ids of concerns,
- * scenarios and proposals, which steps 5-6 are told about instead.
+ * The dependency cycles between the internal components of a model, each as one issue: its members by name, then every
+ * dependency between them. The review shows the ids only (pipeline/open-issues.ts).
  */
-export function collectIssues(model: RestructuredModel, mapping: MappingOutput, interactions: InteractionsOutput, characteristics: CharacteristicsOutput, settled: readonly SettledIssue[] = []): IssueRecord[] {
+export function cycleIssues(model: ComponentModel): CycleIssue[] {
+  const names = new Map(model.components.map((c) => [c.id, c.name]));
+  const internal = model.components.filter((c) => c.kind !== 'external_system').map((c) => c.id);
+  return cycles(internal, model.relationships).map((componentIds, i) => {
+    const members = componentIds.map((id) => names.get(id)!);
+    const opening = `${members.slice(0, -1).join(', ')} and ${members.at(-1)} depend on each other in a cycle:`;
+    const between = model.relationships.filter((r) => componentIds.includes(r.from) && componentIds.includes(r.to));
+    const dependencies = between.map((r) => `${r.id} ${names.get(r.from)} → ${names.get(r.to)} (${r.capability})`);
+    return { issue: { id: `CY${i + 1}`, source: 'cycle', text: `${opening} ${dependencies.join('; ')}.` }, opening, componentIds, relationshipIds: between.map((r) => r.id) };
+  });
+}
+
+/**
+ * What earlier steps left open, with the ids of the records it comes from, and
+ * the dependency cycles of the model. An issue an earlier pass settled is left
+ * out while it is the same one: a concern or a scenario with the same id that
+ * step 5 has not judged again since (ADR 0018), a mapping with the same id,
+ * target and status, a cycle with the same members. The ids of proposals are not
+ * stable, but step 6 keeps no settled one (ADR 0012). A proposal says what it
+ * costs, for the pass to weigh, and names the operations that would move by id,
+ * for the pass to move them.
+ */
+export function collectIssues(analysis: WorkflowAnalysis, model: RestructuredModel, mapping: MappingOutput, interactions: InteractionsOutput, characteristics: CharacteristicsOutput, settled: readonly SettledIssue[] = []): IssueRecord[] {
   const name = (id: string) => model.components.find((c) => c.id === id)?.name ?? id;
-  // The remap rewrites the uncovered sentence, so a mapping issue is the same one while its target and status are ("FR-018 is partial").
+  const operationNames = new Map(analysis.operations.map((o) => [o.id, o.name]));
+  const operation = (id: string) => (operationNames.has(id) ? `${id} ${operationNames.get(id)}` : id);
+  // The remap judges every open mapping again and rewrites its uncovered sentence, so a mapping issue is the same one while its target and status are ("FR-018 is partial").
   const head = (text: string) => text.split(':')[0]!.trim();
-  const isSettled = (i: IssueRecord) => i.source === 'mapping' && settled.some((s) => s.source === 'mapping' && s.issueId === i.id && head(s.issueText) === head(i.text));
+  const holds = (s: SettledIssue, i: IssueRecord) =>
+    i.source === 'mapping' ? head(s.issueText) === head(i.text) : (i.source === 'concern' || i.source === 'scenario') && s.judgedAgain !== true;
+  const isSettled = (i: IssueRecord) => settled.some((s) => s.source === i.source && s.issueId === i.id && holds(s, i));
   const all: IssueRecord[] = [
     ...interactions.concerns.map((c): IssueRecord => ({ id: c.id, source: 'concern', text: `${c.kind}: ${c.description}` })),
     ...interactions.scenarios.filter((s) => OPEN.has(s.status)).map((s): IssueRecord => ({ id: s.id, source: 'scenario', text: `${s.name} (${s.status}): ${s.uncovered ?? '(no text)'}` })),
-    ...characteristics.proposals.map(
-      (p): IssueRecord => ({ id: p.id, source: 'proposal', text: `Move operations out of ${name(p.componentId)} to ${p.targetComponentId === null ? 'a new component' : name(p.targetComponentId)}: ${p.reason} Benefit: ${p.benefit}` }),
-    ),
+    ...characteristics.proposals.map((p): IssueRecord => {
+      const costs = p.tradeoffs.length === 0 ? '' : ` Trade-offs: ${p.tradeoffs.join(' ')}`;
+      return { id: p.id, source: 'proposal', text: `Move ${p.operationIds.map(operation).join('; ')} out of ${name(p.componentId)} to ${p.targetComponentId === null ? 'a new component' : name(p.targetComponentId)}: ${p.reason} Benefit: ${p.benefit}${costs}` };
+    }),
     ...mapping.mappings
       .filter((m) => OPEN.has(m.status))
       .map((m): IssueRecord => ({ id: m.id, source: 'mapping', text: `${targetKey(m.target.requirementId, m.target.criterionIndex)} is ${m.status}: ${m.uncovered ?? (m.primaryResponsibilityIds.length === 0 ? NOBODY : '(no text)')}` })),
   ];
-  return all.filter((i) => !isSettled(i));
+  const openCycles = cycleIssues(model).filter(({ opening }) => !settled.some((s) => s.source === 'cycle' && s.issueText.startsWith(opening)));
+  return [...all.filter((i) => !isSettled(i)), ...openCycles.map((c) => c.issue)];
+}
+
+/** What an issue is about, read from its record. A proposal and a cycle cite no requirement. */
+function aboutIssue(issue: IssueRecord, model: RestructuredModel, mapping: MappingOutput, interactions: InteractionsOutput, characteristics: CharacteristicsOutput): { componentIds: string[]; requirementIds: string[] } {
+  const recordIn = <T extends { id: string }>(records: readonly T[]): T => records.find((r) => r.id === issue.id)!;
+  switch (issue.source) {
+    case 'concern': {
+      const { componentIds, sourceRequirementIds } = recordIn(interactions.concerns);
+      return { componentIds, requirementIds: sourceRequirementIds };
+    }
+    case 'scenario': {
+      const { componentIds, sources } = recordIn(interactions.scenarios);
+      return { componentIds, requirementIds: [...new Set(sources.map((s) => s.requirementId))] };
+    }
+    case 'proposal': {
+      const { componentId, targetComponentId } = recordIn(characteristics.proposals);
+      return { componentIds: targetComponentId === null ? [componentId] : [componentId, targetComponentId], requirementIds: [] };
+    }
+    case 'mapping': {
+      const { componentIds, target } = recordIn(mapping.mappings);
+      return { componentIds, requirementIds: [target.requirementId] };
+    }
+    case 'cycle':
+      return { componentIds: cycleIssues(model).find((c) => c.issue.id === issue.id)!.componentIds, requirementIds: [] };
+  }
 }
 
 /**
@@ -166,10 +230,11 @@ export async function restructure(
   const answers = { answered, assumed };
   const requirementIds = [...input.functional_requirements, ...input.non_functional_requirements, ...input.constraints].map((r) => r.id);
   const table = buildTargetTable(input);
-  const issues = collectIssues(model, mapping, interactions, characteristics, options.settled ?? []);
+  const issues = collectIssues(analysis, model, mapping, interactions, characteristics, options.settled ?? []);
   const settled = options.settled ?? [];
   const earlier = options.earlier ?? [];
-  writeArtefact(artefactDir, 'input.json', { input, answered, assumed, settled, earlier, analysis, model, mapping, interactions, characteristics });
+  const retired = options.retired ?? [];
+  writeArtefact(artefactDir, 'input.json', { input, answered, assumed, settled, earlier, retired, analysis, model, mapping, interactions, characteristics });
 
   const call = deps.callStructured ?? callStructured;
   let usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reasoningTokens: null, cachedTokens: null };
@@ -230,7 +295,7 @@ export async function restructure(
         attach([notAList('newComponents')]);
       } else {
         const filled = Object.fromEntries(PATCH_LISTS.map((list) => [list, lists[list] ?? []])) as Record<PatchList, unknown[]>;
-        const numbers = model.components.map((c) => Number(/^C(\d+)$/.exec(c.id)?.[1] ?? 0));
+        const numbers = [...ids.componentIds, ...retired].map((id) => Number(/^C(\d+)$/.exec(id)?.[1] ?? 0));
         const checked = checkPatch(filled, {
           componentIds: new Set(ids.componentIds),
           operationIds: new Set(ids.operationIds),
@@ -238,10 +303,11 @@ export async function restructure(
           requirementIds: new Set(requirementIds),
           relationshipIds: new Set(ids.relationshipIds),
           issueIds: new Set(ids.issueIds),
+          cycleIds: new Set(issues.filter((i) => i.source === 'cycle').map((i) => i.id)),
           nextComponent: Math.max(0, ...numbers) + 1,
         });
         const ops = checked.planned.filter((p) => p.op !== null);
-        const applied = applyPatch(revised, ops.map((p) => p.op!));
+        const applied = applyPatch(revised, ops.map((p) => p.op!), retired);
         const late: StepFinding[] = [];
         let opIndex = 0;
         for (const plan of checked.planned) {
@@ -249,7 +315,10 @@ export async function restructure(
             const id = `CHG${changes.length + 1}`;
             idByRecord.set(plan.at, id);
             changes.push({ id, kind: plan.question === null ? 'decline' : 'ask_ba', subjectIds: [plan.declined!], reason: plan.reason, issueIds: plan.issueIds });
-            if (plan.question !== null) questions.push({ issueId: plan.declined!, issueText: issues.find((i) => i.id === plan.declined)!.text, question: plan.question });
+            if (plan.question !== null) {
+              const issue = issues.find((i) => i.id === plan.declined)!;
+              questions.push({ issueId: issue.id, issueText: issue.text, question: plan.question, ...aboutIssue(issue, model, mapping, interactions, characteristics) });
+            }
             continue;
           }
           const outcome = applied.outcomes[opIndex++]!;

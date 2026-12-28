@@ -83,6 +83,19 @@ describe('model review guard', () => {
     expect(await run.json('10-llm-review/rev-0/output.json')).toMatchObject({ status: 'UNAVAILABLE' });
   });
 
+  it('keeps the review there is when "Run again" gives none, and stores the attempt beside it', async () => {
+    let next = artifact({ callId: 'good', summary: 'the first review' });
+    const run = await start({ runLlmReview: async () => next });
+    expect((await call(`${RUN}/llm-review`, { body: { revision: 0 } })).status).toBe(200);
+    next = artifact({ callId: 'bad', status: 'UNAVAILABLE', provenance: 'NONE', recommendation: null, summary: null });
+    expect((await call(`${RUN}/llm-review`, { body: { revision: 0 } })).status).toBe(502);
+    expect((await (await call(RUN)).json() as any).llmReview).toMatchObject({ callId: 'good', status: 'PROPOSED' });
+    expect(await run.json('10-llm-review/rev-0/calls/bad/output.json')).toMatchObject({ status: 'UNAVAILABLE' });
+    next = artifact({ callId: 'better' });
+    expect((await call(`${RUN}/llm-review`, { body: { revision: 0 } })).status).toBe(200);
+    expect(await run.json('10-llm-review/rev-0/output.json')).toMatchObject({ callId: 'better' });
+  });
+
   it('releases the review lock after a 422 or a 503, and refuses a second run while another is busy', async () => {
     const { LlmReviewBlocked, LlmReviewUnavailable } = await import('../pipeline/llm-review.js');
     let mode: 'block' | 'fail' | 'ok' = 'block';
@@ -170,6 +183,49 @@ describe('model review guard', () => {
     } as RequestInit));
     expect(res.status).toBe(400); // the route read the body and refused maxIterations
     expect(await res.json()).toMatchObject({ field: 'maxIterations' });
+  });
+});
+
+describe('one talk with the provider at a time (docs/adr/0004, 7)', () => {
+  const BUSY = 'Another run is in progress. Try again when it has finished.';
+  /** Every route that calls the model in the server itself: 4.4, 4.5 and 4.8. */
+  const STAGE_CALLS = [['llm-review', { revision: 0 }], ['quantum/partitions', {}], ['quantum/count', {}], ['quantum/surfaces', {}], ['deployment', {}]] as const;
+
+  it('refuses the model calls of the stages while a run is on, the server\'s own or one from the command line', async () => {
+    let asked = 0;
+    const deps = { proposePartitions: async () => { asked += 1; throw new Error('called'); } };
+    await start({ runLlmReview: async () => { asked += 1; return artifact(); }, quantumDeps: deps as never, commandOf: async (pid) => (pid === 4242 ? ['node', 'run-case.ts', 'clinic'] : null) });
+    server.jobs.start({ caseName: 'mama-crm', runId: 'x', phase: 'clarify', useCache: true });
+    const refuse = async (when: string) => {
+      for (const [path, body] of STAGE_CALLS) {
+        const res = await call(`${RUN}/${path}`, { body });
+        expect([res.status, (await res.json() as any).error], `${path} ${when}`).toEqual([409, BUSY]);
+      }
+    };
+    await refuse('beside a job');
+    server.jobs.stop();
+    const cli = runOf(server.store, 'clinic', 'cli');
+    await cli.writeSummary({ status: 'running', pid: 4242 });
+    await refuse('beside a CLI run');
+    await cli.writeSummary({ status: 'done', pid: 4242 });
+    expect(asked).toBe(0);
+    expect((await call(`${RUN}/llm-review`, { body: { revision: 0 } })).status).toBe(200);
+  });
+
+  it('refuses a run while a stage talks to the model, and says that the server is busy', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await start({ runLlmReview: async () => { await gate; return artifact(); } });
+    const review = call(`${RUN}/llm-review`, { body: { revision: 0 } });
+    await expect.poll(async () => (await (await call('/api/cases')).json() as any).busy).toBe(true);
+    const refused = await call('/api/cases/clinic/runs', { body: {} });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: BUSY, job: null }]);
+    expect(server.jobs.started).toEqual([]);
+    expect(await server.store.listRuns('clinic')).toEqual(['r1']);
+    release();
+    expect((await review).status).toBe(200);
+    expect((await (await call('/api/cases')).json() as any).busy).toBe(false);
+    expect((await call('/api/cases/clinic/runs', { body: {} })).status).toBe(201);
   });
 });
 
@@ -352,7 +408,7 @@ describe('integration routes (stage 4.7)', () => {
     expect((await (await call(`${RUN}/integration`)).json() as any).output.connectors).toHaveLength(2);
     const puml = await call(`${RUN}/integration/system.puml`);
     expect(puml.status).toBe(200);
-    expect(await puml.text()).toContain('Q1 --> Q2 : X1 call');
+    expect(await puml.text()).toContain('Q1 ---> Q2 : X1 call');
     await run.writeText('13-integration/rev-0/system.svg', '<svg id="system"/>'); // PlantUML does not run in tests
     const system = await call(`${RUN}/integration/system.svg`);
     expect(system.headers.get('content-type')).toContain('image/svg+xml');

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CountOption, GuardResult } from '../../api/types';
 import { draftFrom, toGroups } from '../../ui';
 import { AXES, axisRows, groupLines } from './axes';
-import { guardPasses, guardVerdict, initialSelection, preferredOption, sameGroups } from './selection';
+import { guardPasses, guardVerdict, initialSelection, labelLines, preferredOption, sameGroups } from './selection';
 
 const vector = { syncCross: 1, dataSplit: 0, asyncShared: 2, characteristicSpread: 3, characteristicMix: 4 };
 const guard = (over: Partial<GuardResult> = {}): GuardResult => ({
@@ -63,6 +63,36 @@ describe('guardVerdict', () => {
     expect(guardVerdict(guard({ status: 'BLOCKED' }))).toMatchObject({ text: 'Check failed', tone: 'bad' });
     // A check stored before it carried the verdict.
     expect(guardVerdict(guard({ status: 'PASSED_WITH_WARNINGS' }))).toMatchObject({ text: 'Check passed with warnings' });
+  });
+});
+
+describe('labelLines', () => {
+  const names = new Map([['C3', 'Activity Gallery'], ['C4', 'Location Tracking']]);
+
+  it('joins labels that change the count in the same way: a need on the whole system is on every component', () => {
+    const on = (characteristic: string, k: number, ...ids: string[]) => ids.map((componentId) => ({ componentId, characteristic, labelIds: ['CH1'], k }));
+    const changes = [...on('Performance efficiency', 1, 'C4'), ...on('Flexibility', 3, 'C3', 'C4'), ...on('Maintainability', 3, 'C3', 'C4'), ...on('Security', 3, 'C3')];
+    expect(labelLines({ checked: 9, changes }, 2, names)).toEqual([
+      'Without Performance efficiency on Location Tracking, the leading partition has 1 quantum instead of 2.',
+      'Without any one of Flexibility and Maintainability on any one of Activity Gallery and Location Tracking, the leading partition has 3 quanta instead of 2.',
+      'Without Security on Activity Gallery, the leading partition has 3 quanta instead of 2.',
+    ]);
+  });
+
+  it('says in one sentence per label what the count of the leader would be without it, with names instead of ids', () => {
+    const changes = [
+      { componentId: 'C4', characteristic: 'Performance efficiency', labelIds: ['CH12'], k: 1 },
+      { componentId: 'C3', characteristic: 'Security', labelIds: ['CH10', 'CH11'], k: 3 },
+    ];
+    expect(labelLines({ checked: 5, changes }, 2, names)).toEqual([
+      'Without Performance efficiency on Location Tracking, the leading partition has 1 quantum instead of 2.',
+      'Without Security on Activity Gallery, the leading partition has 3 quanta instead of 2.',
+    ]);
+  });
+
+  it('says so in one line when no single label changes the count, and nothing when it was not worked out', () => {
+    expect(labelLines({ checked: 13, changes: [] }, 1, names)).toEqual(['No single label changes how many quanta the leading partition has (13 checked).']);
+    expect(labelLines(null, 2, names)).toEqual([]);
   });
 });
 

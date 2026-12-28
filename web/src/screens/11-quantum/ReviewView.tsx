@@ -32,7 +32,7 @@ export function ReviewView({ step, status, round, names, q, onRecorded }: Props)
 
 interface RecordedProps { step: QuantumSubstepKey; round: RoundView; ranking: QuantumStatus['characteristicRanking']; names: Map<string, string> }
 
-/** A recorded round, read-only: the reviewed state, marked where the reviewer changed the prefill. */
+/** A recorded round, read-only: the reviewed state, marked where the reviewer changed the prefill, and the ranking they saw. */
 function RecordedReview({ step, round, ranking, names }: RecordedProps) {
   const recorded = round.review!;
   const draft = useMemo(() => ({ ...draftFrom(recorded.state, false, recorded.review.actor), rationale: recorded.review.rationale }), [recorded]);
@@ -41,7 +41,14 @@ function RecordedReview({ step, round, ranking, names }: RecordedProps) {
     labels: new Set((recorded.review.labels ?? []).map((l) => l.characteristicId)),
   }), [recorded]);
   if (step !== 'review') {
-    return <RoundSection step={step} proposal={recorded.state} ranking={ranking} draft={draft} changed={changed} names={names} readOnly setDraft={() => undefined} />;
+    return (
+      <>
+        {step === 'ranking' && !recorded.ranking && (
+          <p className="m-0 text-meta text-ink-2">This round was recorded before its ranking was kept: this is how the characteristics rank now.</p>
+        )}
+        <RoundSection step={step} proposal={recorded.state} ranking={recorded.ranking ?? ranking} draft={draft} changed={changed} names={names} readOnly setDraft={() => undefined} />
+      </>
+    );
   }
   return (
     <Sheet strip={[`Round ${round.round} recorded`, fmtTime(recorded.recordedAt) ?? '']}>

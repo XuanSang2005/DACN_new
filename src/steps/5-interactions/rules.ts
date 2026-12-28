@@ -1,14 +1,15 @@
 import type { ComponentKind } from '../../contracts/model.js';
 import type { Finding, Severity } from '../../contracts/finding.js';
 import { cycles } from '../../core/graph.js';
-import { LlmConcern, LlmRelationship, LlmScenario } from './contract.js';
+import { LlmConcern, LlmMode, LlmRecheckedConcern, LlmRecheckedScenario, LlmRelationship, LlmScenario } from './contract.js';
 
 // Rules of step 5. Per-record rules never block: a bad record is dropped or
 // fixed and the rest goes on. Blocking cases: a response without its list, and
-// an input with no component or no operation.
+// an input with no component or no operation. Nothing of the modes call blocks:
+// without a mode a relationship is 'unknown'.
 
 export const RULES = {
-  /** The record does not fit the contract: the record is dropped. Or the list is not an array: blocking. */
+  /** The record does not fit the contract: the record is dropped. Or the list is not an array: blocking, a warning for `modes`. */
   SCHEMA: 'STEP5-SCHEMA',
   /** basis, mode, kind or status held a value outside the offered ones; normalize replaced it by 'unknown'. The record stays. */
   UNKNOWN_VALUE: 'STEP5-UNKNOWN-VALUE',
@@ -16,8 +17,16 @@ export const RULES = {
   UNKNOWN_COMPONENT: 'STEP5-UNKNOWN-COMPONENT',
   /** A relationship from a component to itself. Dropped. */
   SELF_DEPENDENCY: 'STEP5-SELF-DEPENDENCY',
-  /** A second relationship with the same from and to. The later one is dropped. */
+  /** A second relationship with the same from and to, or a second record for one relationship, scenario or concern. The later one is dropped. */
   DUPLICATE_PAIR: 'STEP5-DUPLICATE-PAIR',
+  /** A mode for a relationship the modes call was not asked about. The record is dropped. */
+  UNKNOWN_RELATIONSHIP: 'STEP5-UNKNOWN-RELATIONSHIP',
+  /** A record for a scenario or a concern that a recheck was not asked about. Dropped. */
+  NOT_ASKED: 'STEP5-NOT-ASKED',
+  /** A scenario a recheck was to walk again and got no usable record for. Its earlier record is kept. */
+  NOT_REWALKED: 'STEP5-NOT-REWALKED',
+  /** The modes call was made but gave no usable mode for this relationship, which stays 'unknown'. */
+  MODE_MISSING: 'STEP5-MODE-MISSING',
   /** An operation id that is not in the step 2 output. The id is removed. */
   UNKNOWN_OPERATION: 'STEP5-UNKNOWN-OPERATION',
   /** A requirement id that is not in the input. The id is removed. */
@@ -44,6 +53,8 @@ export const RULES = {
   DEPENDENCY_CYCLE: 'STEP5-DEPENDENCY-CYCLE',
   /** A component that depends on, or is depended on by, many of the others. Computed by code; often intended for a shared rule. */
   HUB: 'STEP5-HUB',
+  /** An internal component that holds many more responsibilities than the others. Computed by code, for the reviewer: size alone is no reason to split (ADR 0001). */
+  LARGE_COMPONENT: 'STEP5-LARGE-COMPONENT',
   /** The step 3 output has no component or the step 2 output no operation, so no call is made. Blocking. */
   EMPTY_INPUT: 'STEP5-EMPTY-INPUT',
 } as const;
@@ -56,6 +67,10 @@ const SEVERITY: Record<RuleId, Severity> = {
   [RULES.UNKNOWN_COMPONENT]: 'warning',
   [RULES.SELF_DEPENDENCY]: 'warning',
   [RULES.DUPLICATE_PAIR]: 'info',
+  [RULES.UNKNOWN_RELATIONSHIP]: 'warning',
+  [RULES.NOT_ASKED]: 'warning',
+  [RULES.NOT_REWALKED]: 'info',
+  [RULES.MODE_MISSING]: 'warning',
   [RULES.UNKNOWN_OPERATION]: 'warning',
   [RULES.UNKNOWN_REQUIREMENT]: 'warning',
   [RULES.NO_SOURCE]: 'warning',
@@ -69,6 +84,7 @@ const SEVERITY: Record<RuleId, Severity> = {
   [RULES.UNUSED_RELATIONSHIP]: 'info',
   [RULES.DEPENDENCY_CYCLE]: 'warning',
   [RULES.HUB]: 'info',
+  [RULES.LARGE_COMPONENT]: 'warning',
   [RULES.EMPTY_INPUT]: 'blocking',
 };
 
@@ -89,10 +105,11 @@ function finding(ruleId: RuleId, path: string, record: string | null, message: s
 
 const reasons = (issues: { path: PropertyKey[]; message: string }[]) => issues.map((i) => `'${['', ...i.path.map(String)].join('/') || '/'}' ${i.message}`).join('; ');
 
-export type ListName = 'relationships' | 'scenarios' | 'concerns';
+export type ListName = 'relationships' | 'modes' | 'scenarios' | 'concerns';
 
 export function notAList(list: ListName): StepFinding {
-  return { ...finding(RULES.SCHEMA, `/${list}`, null, `Field '/${list}' must be an array of records, so no record of it was read.`), severity: 'blocking' };
+  const found = finding(RULES.SCHEMA, `/${list}`, null, `Field '/${list}' must be an array of records, so no record of it was read.`);
+  return list === 'modes' ? found : { ...found, severity: 'blocking' };
 }
 
 export function emptyInput(what: 'component' | 'operation'): StepFinding {
@@ -135,6 +152,35 @@ export function checkGraph(components: readonly { id: string; kind: ComponentKin
     if (isHub(fanOut)) hub(`Component ${id} depends on ${fanOut} other components.`);
   }
   return findings;
+}
+
+/**
+ * A large component holds at least this many responsibilities, and at least this many times the
+ * median of the internal components. From the final models of the 27 runs of 27/12/2026 (3 cases,
+ * 170 internal components): median 6, 95th percentile 10. Four stood out with 14 to 21, 3.0 to 4.2
+ * times the median of their own model; the largest of the others held 12, in a model of three.
+ */
+const LARGE_MIN_RESPONSIBILITIES = 13;
+const LARGE_MIN_RATIO = 2;
+
+/** The middle value, or the mean of the two middle ones; 0 for an empty list. */
+function median(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const half = sorted.length / 2;
+  return (sorted[Math.ceil(half) - 1]! + sorted[Math.floor(half)]!) / 2;
+}
+
+/**
+ * Set-level check on size, one finding per large internal component; an external system is neither
+ * reported nor counted. For the reviewer only: it is no concern, so step 7 does not see it.
+ */
+export function checkSize(components: readonly { id: string; kind: ComponentKind; responsibilities: readonly unknown[] }[]): StepFinding[] {
+  const internal = components.filter((c) => c.kind !== 'external_system').map((c) => ({ id: c.id, size: c.responsibilities.length }));
+  const middle = median(internal.map((c) => c.size));
+  return internal
+    .filter((c) => c.size >= LARGE_MIN_RESPONSIBILITIES && c.size >= middle * LARGE_MIN_RATIO)
+    .map((c) => ({ ...finding(RULES.LARGE_COMPONENT, '/components', null, `Component ${c.id} holds ${c.size} responsibilities, while the median of the internal components is ${middle}.`), recordId: c.id }));
 }
 
 /** Splits the `replaced` mark off a plain object so the strict contract never sees it. */
@@ -226,6 +272,58 @@ export function checkRelationships(records: readonly unknown[], context: Relatio
   return { kept, findings };
 }
 
+/**
+ * The answer of the modes call for the relationships `ids`; the first record of a relationship wins. The findings
+ * carry the id of their relationship, also the ones on what no record judged.
+ */
+export function checkModes(records: readonly unknown[], ids: readonly string[]): { kept: Checked<LlmMode>[]; findings: StepFinding[] } {
+  const kept: Checked<LlmMode>[] = [];
+  const findings: StepFinding[] = [];
+  const judged = new Set<string>();
+
+  records.forEach((raw, index) => {
+    const at = `/modes/${index}`;
+    const parsed = parse(LlmMode, raw, at, findings);
+    if (parsed === null) return;
+    const { record, replaced } = parsed;
+    const id = record.relationshipId;
+    if (!ids.includes(id)) {
+      findings.push(finding(RULES.UNKNOWN_RELATIONSHIP, `${at}/relationshipId`, null, `Field 'relationshipId' holds ${id}, which is not a relationship this call was asked about, so the record was dropped.`));
+      return;
+    }
+    const own: Own = (ruleId, path, message) => findings.push({ ...finding(ruleId, path, null, message), recordId: id });
+    if (judged.has(id)) {
+      own(RULES.DUPLICATE_PAIR, `${at}/relationshipId`, `Field 'relationshipId' repeats ${id}, which an earlier record already judged, so the record was dropped.`);
+      return;
+    }
+    judged.add(id);
+    replacedValues(replaced, at, own);
+    kept.push({ index, record });
+  });
+
+  for (const id of ids) {
+    if (!judged.has(id)) findings.push({ ...finding(RULES.MODE_MISSING, '/modes', null, `Field '/modes' holds no usable mode for relationship ${id}, so its mode stays unknown.`), recordId: id });
+  }
+  return { kept, findings };
+}
+
+type Walk = Pick<LlmScenario, 'componentIds' | 'status' | 'uncovered'>;
+
+/** What both scenario calls are checked for: known components, at least one, and a gap text that fits the status. */
+function checkWalk(record: Walk, replaced: Record<string, string>, known: ReadonlySet<string>, at: string, own: Own): Pick<Walk, 'componentIds' | 'uncovered'> {
+  const componentIds = keepKnown(record.componentIds, known, at, 'componentIds', 'a component of the step 3 output', RULES.UNKNOWN_COMPONENT, own);
+  replacedValues(replaced, at, own);
+  if (componentIds.length === 0) own(RULES.NO_COMPONENT, `${at}/componentIds`, "Field 'componentIds' is empty, so no component takes part in the scenario.");
+  if ((record.status === 'partial' || record.status === 'not_covered') && record.uncovered === null) {
+    own(RULES.NO_GAP_TEXT, `${at}/uncovered`, `Field 'uncovered' is null although status is ${record.status}.`);
+  }
+  if (record.status === 'covered' && record.uncovered !== null) {
+    own(RULES.GAP_ON_COVERED, `${at}/uncovered`, "Field 'uncovered' holds a text although status is covered, so it was cleared.");
+    return { componentIds, uncovered: null };
+  }
+  return { componentIds, uncovered: record.uncovered };
+}
+
 export interface ScenarioContext {
   workflowIds: ReadonlySet<string>;
   sourceKeys: ReadonlySet<string>;
@@ -248,20 +346,53 @@ export function checkScenarios(records: readonly unknown[], context: ScenarioCon
       workflowId = null;
     }
     const sources = keepKnown(record.sources, context.sourceKeys, at, 'sources', 'a requirement or acceptance criterion of the input', RULES.UNKNOWN_SOURCE, own);
-    const componentIds = keepKnown(record.componentIds, context.componentIds, at, 'componentIds', 'a component of the step 3 output', RULES.UNKNOWN_COMPONENT, own);
-    replacedValues(replaced, at, own);
-    if (componentIds.length === 0) own(RULES.NO_COMPONENT, `${at}/componentIds`, "Field 'componentIds' is empty, so no component takes part in the scenario.");
-    let uncovered = record.uncovered;
-    if ((record.status === 'partial' || record.status === 'not_covered') && uncovered === null) {
-      own(RULES.NO_GAP_TEXT, `${at}/uncovered`, `Field 'uncovered' is null although status is ${record.status}.`);
-    }
-    if (record.status === 'covered' && uncovered !== null) {
-      own(RULES.GAP_ON_COVERED, `${at}/uncovered`, "Field 'uncovered' holds a text although status is covered, so it was cleared.");
-      uncovered = null;
-    }
-    kept.push({ index, record: { ...record, workflowId, sources, componentIds, uncovered } });
+    kept.push({ index, record: { ...record, workflowId, sources, ...checkWalk(record, replaced, context.componentIds, at, own) } });
   });
 
+  return { kept, findings };
+}
+
+/**
+ * Whether a record of a recheck counts: it is about something the call was asked, and the first about it. Otherwise it
+ * is dropped, with a finding. `seen` collects the ids that have their record.
+ */
+function accepted(field: 'scenarioId' | 'concernId', id: string, asked: readonly string[], seen: Set<string>, at: string, findings: StepFinding[]): boolean {
+  const drop = (ruleId: RuleId, why: string) => finding(ruleId, `${at}/${field}`, null, `Field '${field}' ${why}, so the record was dropped.`);
+  if (!asked.includes(id)) {
+    findings.push(drop(RULES.NOT_ASKED, `holds ${id}, which this call was not asked about`));
+    return false;
+  }
+  if (seen.has(id)) {
+    findings.push({ ...drop(RULES.DUPLICATE_PAIR, `repeats ${id}, which an earlier record already judged`), recordId: id });
+    return false;
+  }
+  seen.add(id);
+  return true;
+}
+
+export interface RecheckedScenarioContext {
+  /** The scenarios to walk again. */
+  scenarioIds: readonly string[];
+  componentIds: ReadonlySet<string>;
+}
+
+export function checkRecheckedScenarios(records: readonly unknown[], context: RecheckedScenarioContext): { kept: Checked<LlmRecheckedScenario>[]; findings: StepFinding[] } {
+  const kept: Checked<LlmRecheckedScenario>[] = [];
+  const findings: StepFinding[] = [];
+  const seen = new Set<string>();
+
+  records.forEach((raw, index) => {
+    const at = `/scenarios/${index}`;
+    const parsed = parse(LlmRecheckedScenario, raw, at, findings);
+    if (parsed === null || !accepted('scenarioId', parsed.record.scenarioId, context.scenarioIds, seen, at, findings)) return;
+    const { record, replaced } = parsed;
+    const own: Own = (ruleId, path, message) => findings.push(finding(ruleId, path, at, message));
+    kept.push({ index, record: { ...record, ...checkWalk(record, replaced, context.componentIds, at, own) } });
+  });
+
+  for (const id of context.scenarioIds) {
+    if (!seen.has(id)) findings.push({ ...finding(RULES.NOT_REWALKED, '/scenarios', null, `Field 'scenarioId' of no kept record is ${id}, so its earlier record was kept.`), recordId: id });
+  }
   return { kept, findings };
 }
 
@@ -269,6 +400,15 @@ export interface ConcernContext {
   componentIds: ReadonlySet<string>;
   responsibilityIds: ReadonlySet<string>;
   requirementIds: ReadonlySet<string>;
+}
+
+/** What both concern calls are checked for: every id is one of the model or the input. */
+function knownIds(record: LlmConcern, replaced: Record<string, string>, context: ConcernContext, at: string, own: Own): Pick<LlmConcern, 'componentIds' | 'responsibilityIds' | 'requirementIds'> {
+  const componentIds = keepKnown(record.componentIds, context.componentIds, at, 'componentIds', 'a component of the step 3 output', RULES.UNKNOWN_COMPONENT, own);
+  const responsibilityIds = keepKnown(record.responsibilityIds, context.responsibilityIds, at, 'responsibilityIds', 'a responsibility of the step 3 output', RULES.UNKNOWN_RESPONSIBILITY, own);
+  const requirementIds = keepKnown(record.requirementIds, context.requirementIds, at, 'requirementIds', 'a requirement of the input', RULES.UNKNOWN_REQUIREMENT, own);
+  replacedValues(replaced, at, own);
+  return { componentIds, responsibilityIds, requirementIds };
 }
 
 export function checkConcerns(records: readonly unknown[], context: ConcernContext): { kept: Checked<LlmConcern>[]; findings: StepFinding[] } {
@@ -281,11 +421,26 @@ export function checkConcerns(records: readonly unknown[], context: ConcernConte
     if (parsed === null) return;
     const { record, replaced } = parsed;
     const own: Own = (ruleId, path, message) => findings.push(finding(ruleId, path, at, message));
-    const componentIds = keepKnown(record.componentIds, context.componentIds, at, 'componentIds', 'a component of the step 3 output', RULES.UNKNOWN_COMPONENT, own);
-    const responsibilityIds = keepKnown(record.responsibilityIds, context.responsibilityIds, at, 'responsibilityIds', 'a responsibility of the step 3 output', RULES.UNKNOWN_RESPONSIBILITY, own);
-    const requirementIds = keepKnown(record.requirementIds, context.requirementIds, at, 'requirementIds', 'a requirement of the input', RULES.UNKNOWN_REQUIREMENT, own);
-    replacedValues(replaced, at, own);
-    kept.push({ index, record: { ...record, componentIds, responsibilityIds, requirementIds } });
+    kept.push({ index, record: { ...record, ...knownIds(record, replaced, context, at, own) } });
+  });
+
+  return { kept, findings };
+}
+
+/** `concernIds`: the concerns to check again. One that no kept record names is resolved, which is an answer and no finding. */
+export function checkRecheckedConcerns(records: readonly unknown[], context: ConcernContext & { concernIds: readonly string[] }): { kept: Checked<LlmRecheckedConcern>[]; findings: StepFinding[] } {
+  const kept: Checked<LlmRecheckedConcern>[] = [];
+  const findings: StepFinding[] = [];
+  const seen = new Set<string>();
+
+  records.forEach((raw, index) => {
+    const at = `/concerns/${index}`;
+    const parsed = parse(LlmRecheckedConcern, raw, at, findings);
+    if (parsed === null) return;
+    const { record, replaced } = parsed;
+    if (record.concernId !== null && !accepted('concernId', record.concernId, context.concernIds, seen, at, findings)) return;
+    const own: Own = (ruleId, path, message) => findings.push(finding(ruleId, path, at, message));
+    kept.push({ index, record: { ...record, ...knownIds(record, replaced, context, at, own) } });
   });
 
   return { kept, findings };

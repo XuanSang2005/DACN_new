@@ -42,3 +42,13 @@ export function startOffset(room: Size, drawing: Size, scale: number): Offset {
   const along = (space: number, shown: number) => (shown > space ? (shown - space) / 2 : 0);
   return { x: along(room.w, drawing.w * scale), y: along(room.h, drawing.h * scale) };
 }
+
+/** The edges of something on screen, in CSS pixels. */
+export interface Edges { left: number; right: number; top: number; bottom: number }
+
+/** How far to move `child` so that it lies inside `area`: not at all when it does, and its start (top, left) wins when it is larger. */
+export function intoView(area: Edges, child: Edges): Offset {
+  const along = (from: number, to: number, start: number, end: number) =>
+    (start < from ? from - start : end > to ? Math.max(from - start, to - end) : 0);
+  return { x: along(area.left, area.right, child.left, child.right), y: along(area.top, area.bottom, child.top, child.bottom) };
+}

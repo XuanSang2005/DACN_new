@@ -19,10 +19,11 @@ export const RestructuredModel = z.strictObject({
 });
 export type RestructuredModel = z.infer<typeof RestructuredModel>;
 
-export const IssueSource = z.enum(['concern', 'scenario', 'proposal', 'mapping']);
+/** `cycle`: components of the model that depend on each other in a circle (ADR 0015). */
+export const IssueSource = z.enum(['concern', 'scenario', 'proposal', 'mapping', 'cycle']);
 export type IssueSource = z.infer<typeof IssueSource>;
 
-/** Something an earlier step left open; its id is the id of the record it comes from (CN1, S3, P1, M4). */
+/** Something an earlier step left open; its id is the id of the record it comes from (CN1, S3, P1, M4). A cycle has no record: code numbers it (CY1). */
 export const IssueRecord = z.strictObject({
   id: Text,
   source: IssueSource,
@@ -59,21 +60,26 @@ export type ChangeRecord = z.infer<typeof ChangeRecord>;
 /** A question for the Solution Architect that a pass raised instead of changing the model (report 4.3.5: missing business facts return to step 1). */
 export const BaQuestion = z.strictObject({
   issueId: Text,
-  /** The issue as the pass saw it; ids of issues repeat across revisions, so the text travels with the question. */
+  /** The issue as the pass saw it; its record may be judged again on a later revision, so the text travels with the question. */
   issueText: Text,
   question: Text,
+  /** What the issue was about, for the same reason: its components, and the requirements when its record cites some. Runs stored before 2026-12-27 have neither. */
+  componentIds: z.array(z.string()).optional(),
+  requirementIds: z.array(z.string()).optional(),
 });
 export type BaQuestion = z.infer<typeof BaQuestion>;
 
 /** An issue an earlier pass declined or turned into a Solution Architect question; later passes must decide it the same way. */
 export const SettledIssue = z.strictObject({
-  /** Id and source as the deciding pass saw them; only mapping ids stay the same across passes. */
+  /** Id and source as the deciding pass saw them; the ids of proposals and cycles do not stay the same across passes. */
   issueId: Text,
   source: IssueSource,
   issueText: Text,
   decision: z.enum(['decline', 'ask_ba']),
   reason: Text,
   question: Text.nullable(),
+  /** Step 5 judged the concern or scenario again after this decision (ADR 0018): the decision still guides later passes, but no longer keeps the issue out. */
+  judgedAgain: z.boolean().optional(),
 });
 export type SettledIssue = z.infer<typeof SettledIssue>;
 

@@ -29,6 +29,8 @@ export const RULES = {
   S2_ADVISORY: 'STEP12-S2-ADVISORY',
   /** No L1 style is left after S1–S2. Blocking. */
   NO_CANDIDATE: 'STEP12-NO-CANDIDATE',
+  /** The first bundle leads the next by less than NO_WINNER (rank.ts): the order of the bundles that close to it is not a recommendation. */
+  NO_CLEAR_WINNER: 'STEP12-NO-CLEAR-WINNER',
   /** No admissible L2 style for a quantum under one L1 style. */
   NO_L2: 'STEP12-NO-L2',
   /** ADR 0011: no admissible style combination for one scope at one level of a plan. */

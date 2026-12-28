@@ -1,3 +1,4 @@
+import type { EventEmitter } from 'node:events';
 import pg from 'pg';
 
 // A connection pool whose tables exist: `sql` (only `create ... if not exists` and
@@ -41,14 +42,57 @@ export async function createSchema(pool: { connect(): Promise<SchemaClient> }, s
   }
 }
 
+/** PostgreSQL cannot be used; the message says what to do about it, so a command prints it alone, without a stack. */
+export class StoreUnavailable extends Error {}
+
+/** The address of a database without the user, the password and the options in it. */
+export function shownUrl(url: string): string {
+  try {
+    const { protocol, host, pathname } = new URL(url);
+    return `${protocol}//${host}${pathname}`;
+  } catch {
+    return 'the address given';
+  }
+}
+
+const START = 'Start it (macOS with Homebrew: `brew services start postgresql@16`; Linux: `sudo systemctl start postgresql`) and try again.';
+
+/** Why the database at `url` cannot be used, from the error of a first connection. */
+export function unusable(url: string, error: unknown): StoreUnavailable {
+  const at = `at ${shownUrl(url)} (DATABASE_URL)`;
+  const { code, message, errors } = error as { code?: string; message?: string; errors?: Error[] };
+  // Nothing listens at the address, or the socket file of a local server is not there.
+  if (code === 'ECONNREFUSED' || code === 'ENOENT') return new StoreUnavailable(`PostgreSQL is not running ${at}. ${START}`);
+  if (code === '3D000') return new StoreUnavailable(`PostgreSQL has no database ${at}. Create it with \`pnpm db init\`.`);
+  // A name with several addresses fails with one error per address and no message of its own.
+  const reason = message || errors?.map((e) => e.message).join('; ') || code || 'no reason was given';
+  return new StoreUnavailable(`PostgreSQL cannot be used ${at}: ${reason}.`);
+}
+
+/**
+ * PostgreSQL closes connections when it restarts, or when a link drops. Each one is an `error` event, and one without a
+ * listener ends the process. An idle connection is lost for nothing: the next query opens a new one. One in use (a
+ * transaction) fails its query with the same error, which the caller sees. One line per restart, not one per connection.
+ */
+export function surviveLostConnections(pool: Pick<EventEmitter, 'on'>, log: (line: string) => void = console.error): void {
+  let logged = -Infinity;
+  pool.on('error', (error: Error) => {
+    if (Date.now() - logged < 1000) return;
+    logged = Date.now();
+    log(`PostgreSQL closed a connection (${error.message}); the next query opens a new one.`);
+  });
+  // The pool listens to its idle clients only.
+  pool.on('connect', (client: EventEmitter) => client.on('error', () => undefined));
+}
+
 export async function openPool(url: string, sql: string, schema?: string): Promise<pg.Pool> {
   const pool = new pg.Pool({ connectionString: url, max: 4, ...(schema ? { options: `-c search_path=${schema}` } : {}) });
+  surviveLostConnections(pool);
   try {
     await createSchema(pool, sql);
   } catch (error) {
     await pool.end();
-    const where = url.replace(/\/\/[^@/]*@/, '//');
-    throw new Error(`PostgreSQL is not usable at ${where} (DATABASE_URL): ${(error as Error).message}. Create the database with \`pnpm db init\`.`);
+    throw unusable(url, error);
   }
   return pool;
 }

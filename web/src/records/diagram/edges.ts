@@ -1,35 +1,57 @@
-// Which dependency of the model a link of the drawn SVG is. src/steps/8-render/generate.ts names
-// the i-th component `n<i+1>` (the link's path id is `n<from>-n<to>`, or `n<from>-to-n<to>` for the arrow to an
-// external system) and, when the diagram is
-// compact, labels a link with the dependency's position in the model ("17", "17 (?)", "9 «sync»").
+// Which dependency of the model each line of the drawn SVG is, and which have no line.
+// src/steps/8-render/generate.ts labels a line of a compact diagram with the digits of the dependency's id ("17", "17 (?)",
+// "30 async"), and draws no line for most dependencies on a component that nearly all others need. Runs from before
+// 28 December 2026 have the mode on every line ("17 (?) s", "9 «sync»").
 
-/** A link as the SVG has it: the component numbers at its ends and the text of its label. */
-export interface DrawnLink { from: number; to: number; label: string }
+/** A line as the SVG has it: the ids of the components it joins (undefined when not found) and the text of its label. */
+export interface DrawnLine { from: string | undefined; to: string | undefined; label: string }
+
+/** The dependencies on one component that have no line. */
+export interface Folded { to: string; ids: string[] }
 
 interface Ends { id: string; from: string; to: string }
 
-/** Component numbers from a link's path id, e.g. "n5-n3" or "n5-to-n3" → 5 and 3. Null when it is not one. */
-export function linkEnds(pathId: string): { from: number; to: number } | null {
-  const m = /^n(\d+)-(?:to-)?n(\d+)/.exec(pathId);
-  return m ? { from: Number(m[1]), to: Number(m[2]) } : null;
-}
+/** The number of a dependency on the drawing and in the tables: the digits of its id (REL17 is 17). */
+export const lineNumber = (id: string) => id.replace(/^REL/, '');
+
+/** The whole label of a numbered line; a written-out capability does not match. */
+const NUMBERED = /^(\d+)(?: \(\?\))?(?: (?:([sa])|async|«a?sync»))?$/;
+const numberOn = (label: string) => NUMBERED.exec(label.trim())?.[1] ?? null;
+
+/** Whether the lines carry their mode as one letter, which a large diagram of an older run does. */
+export const hasModeLetters = (labels: string[]) => labels.some((l) => NUMBERED.exec(l.trim())?.[2] !== undefined);
 
 /**
- * The dependency id of each link, or null. A numbered label is taken when that dependency joins
- * the same two components; otherwise the first dependency between them not yet taken (links are
- * drawn in model order). A dependency is matched at most once.
+ * The dependency id of each line, or null. A number names the dependency when that one joins the same two components;
+ * otherwise (the capability is written out, or the diagram is from before 27 December 2026, when the number was the
+ * place in the list) it is the first dependency between them not yet taken: lines are drawn in model order.
  */
-export function matchLinks(links: DrawnLink[], componentIds: string[], relationships: Ends[]): (string | null)[] {
+export function matchLinks(lines: DrawnLine[], relationships: Ends[]): (string | null)[] {
   const taken = new Set<string>();
-  return links.map((link) => {
-    const from = componentIds[link.from - 1];
-    const to = componentIds[link.to - 1];
-    const joins = (r: Ends | undefined): r is Ends => !!r && r.from === from && r.to === to && !taken.has(r.id);
-    const n = /^\s*(\d+)\b/.exec(link.label);
-    const numbered = n ? relationships[Number(n[1]) - 1] : undefined;
-    const found = joins(numbered) ? numbered : relationships.find(joins);
+  return lines.map(({ from, to, label }) => {
+    const between = relationships.filter((r) => r.from === from && r.to === to && !taken.has(r.id));
+    const number = numberOn(label);
+    const found = between.find((r) => lineNumber(r.id) === number) ?? between[0];
     if (!found) return null;
     taken.add(found.id);
     return found.id;
+  });
+}
+
+/** The number on the line of a dependency when it is not the one of its id (a diagram that numbers by place), else null. */
+export function drawnAs(label: string, id: string): string | null {
+  const number = numberOn(label);
+  return number === lineNumber(id) ? null : number;
+}
+
+/**
+ * The dependencies the drawing has no line for, by the component they lead to, in the order of the components. `matched`
+ * is the result of matchLinks. Empty when a line could not be matched: which dependency has none is then not known.
+ */
+export function foldedInto(matched: (string | null)[], componentIds: string[], relationships: Ends[]): Folded[] {
+  if (matched.includes(null)) return [];
+  return componentIds.flatMap((to) => {
+    const ids = relationships.filter((r) => r.to === to && !matched.includes(r.id)).map((r) => r.id);
+    return ids.length > 0 ? [{ to, ids }] : [];
   });
 }

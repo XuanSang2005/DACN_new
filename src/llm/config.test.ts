@@ -46,4 +46,11 @@ describe('llm loadConfig', () => {
     expect(() => loadConfig({ ...base, LLM_REASONING_EFFORT: 'medium' })).toThrow(/LLM_REASONING_EFFORT/);
     expect(() => loadConfig({ ...base, LLM_MAX_OUTPUT_TOKENS: '0' })).toThrow(/LLM_MAX_OUTPUT_TOKENS/);
   });
+
+  it('refuses a context window that is not a number, instead of taking the default for it', () => {
+    for (const value of ['8k', '32k', '1024', '16384.5']) {
+      expect(() => loadConfig({ ...base, LLM_CONTEXT_TOKENS: value }), value).toThrow('Environment variable LLM_CONTEXT_TOKENS must be an integer >= 2048.');
+    }
+    for (const value of [undefined, '', ' 32768 ']) expect(() => loadConfig({ ...base, LLM_CONTEXT_TOKENS: value }), String(value)).not.toThrow();
+  });
 });

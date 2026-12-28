@@ -26,9 +26,19 @@ async function clinicRun(): Promise<RunHandle> {
   return run;
 }
 
-/** Stage 4.5 on the run: one round with `review`, then `groups` checked by the guard and confirmed. */
 const EQUAL_WEIGHTS = 'Stage 4.5 has no reviewed weights w_q,c yet (report 4.5 step 7), so each quantum\'s characteristics get equal weights.';
 
+/** Changes step 6's records before anything reads them: `change` gets each record and returns it. */
+async function withNeeds(run: RunHandle, change: (c: Record<string, unknown>) => Record<string, unknown>, extra: Record<string, unknown>[] = []) {
+  const output = gold('6-characteristics').output;
+  output.characteristics = [...output.characteristics.map(change), ...extra.map((e) => ({ ...output.characteristics[0], ...e }))];
+  await run.writeJson('6-characteristics/rev-0/output.json', output);
+}
+
+/** The qualities of each quantum, in order. */
+const qualities = (profile: { input: Record<string, unknown> }) => (profile.input as StyleInput).quanta.map((q) => q.characteristics.map((c) => c.name));
+
+/** Stage 4.5 on the run: one round with `review`, then `groups` checked by the guard and confirmed. */
 async function withSelection(run: RunHandle, groups: string[][], review: Partial<RoundReview> = {}) {
   await recordRound(run, { ...WHO, ...review });
   await checkPartition(run, { groups });
@@ -95,6 +105,80 @@ describe('style profile from a run (4.5 → 4.6)', () => {
       { id: 'D3', policy: 'SPLITTABLE', quanta: ['Q1'] }, { id: 'D4', policy: 'SPLITTABLE', quanta: ['Q2'] }, { id: 'D5', policy: 'SPLITTABLE', quanta: ['Q2'] },
     ]);
     expect(recommendStyles(p, loadKnowledge()).ok).toBe(true);
+  });
+
+  it('takes the qualities of a quantum from the labels the reviewed round applies, and names the ones left out', async () => {
+    // Step 6: CH1 data_integrity on C1, CH3 security on C1 and C3. The reviewer defers CH1, puts CH3 on C2 and C3 only
+    // (widened to C2, narrowed from C1), and gives CH5, which step 6 could not name, an ISO characteristic.
+    const run = await clinicRun();
+    await withNeeds(run, (c) => c, [{ id: 'CH5', quality: 'other', name: 'Chạy nền', operationIds: ['OP1'], componentIds: ['C1'] }]);
+    await withSelection(run, [['C1'], ['C2'], ['C3']], { labels: [
+      { characteristicId: 'CH1', iso: 'Security', componentIds: ['C1'], apply: false },
+      { characteristicId: 'CH3', iso: 'Security', componentIds: ['C2', 'C3'], apply: true },
+      { characteristicId: 'CH5', iso: 'Flexibility', componentIds: ['C1'], apply: true },
+    ] });
+    const profile = await styleProfile(run);
+    expect(qualities(profile)).toEqual([[], ['security'], ['security']]);
+    expect(profile.notes).toEqual([
+      'CH1 Slot và lịch hẹn nhất quán (data_integrity) is deferred in stage 4.5; left out.',
+      'CH5 Chạy nền (other) has no quality a source could rate; left out.',
+      EQUAL_WEIGHTS,
+    ]);
+  });
+
+  it('gives a quantum each quality once, with equal weights, whatever the number of labels', async () => {
+    const run = await clinicRun();
+    await withNeeds(run, (c) => c, [
+      { id: 'CH5', quality: 'testability', name: 'Test without the clinic', componentIds: ['C1'] },
+      { id: 'CH6', quality: 'security', name: 'Audit of access', componentIds: ['C1'] },
+    ]);
+    await withSelection(run, [['C1', 'C2'], ['C3']], { labels: [{ characteristicId: 'CH5', iso: 'Maintainability', componentIds: ['C1'], apply: true }] });
+    const p = (await styleProfile(run)).input as StyleInput;
+    expect(p.quanta.map((q) => q.characteristics)).toEqual([
+      [{ name: 'data_integrity', weight: 1 / 3 }, { name: 'security', weight: 1 / 3 }, { name: 'testability', weight: 1 / 3 }],
+      [{ name: 'security', weight: 1 }],
+    ]);
+  });
+
+  it('says that a label is on no component, and carries the digest of the confirmed round', async () => {
+    const run = await clinicRun();
+    await withSelection(run, [['C1', 'C2'], ['C3']], { labels: [{ characteristicId: 'CH1', iso: 'Security', componentIds: [], apply: true }] });
+    const profile = await styleProfile(run);
+    expect(profile.notes).toEqual(['CH1 Slot và lịch hẹn nhất quán (data_integrity) is on no component of a quantum; left out.', EQUAL_WEIGHTS]);
+    const selection = await run.json<{ inputDigest: string }>('11-quantum/rev-0/selection.json');
+    expect(profile.inputDigest).toBe(selection!.inputDigest);
+    expect((await styleProfile(run, [['C1', 'C2', 'C3']])).inputDigest).toBeUndefined();
+  });
+
+  it('counts a need on the whole system for every quantum of hand-made groups, and leaves out one without a quality', async () => {
+    const run = await clinicRun();
+    // CH4 (local deployment) has no component in step 6: it concerns the system as a whole.
+    await withNeeds(run, (c) => (c.id === 'CH4' ? { ...c, architectural: true } : c), [{ id: 'CH5', quality: 'other', name: 'Chạy nền', componentIds: ['C1'] }]);
+    const profile = await styleProfile(run, [['C1'], ['C2'], ['C3']]);
+    expect(qualities(profile)).toEqual([['data_integrity', 'security', 'deployment'], ['deployment'], ['security', 'deployment']]);
+    expect(profile.notes).toEqual([
+      'CH4 Triển khai local, dữ liệu không ra ngoài (deployment) concerns the whole system, so it counts for every quantum.',
+      'CH5 Chạy nền (other) has no quality a source could rate; left out.',
+      EQUAL_WEIGHTS,
+    ]);
+  });
+
+  it('leaves external systems out of hand-made groups, as stage 4.5 does, with a note', async () => {
+    const run = await clinicRun();
+    const model = gold('model');
+    model.components.push({ id: 'X1', name: 'Email', kind: 'external_system' }, { id: 'X2', name: 'SMS', kind: 'external_system' });
+    model.relationships.push({ id: 'REL4', from: 'C1', to: 'X1', capability: 'send', sourceRequirementIds: ['R1'], basis: 'explicit', mode: 'async' });
+    await run.writeJson('model.json', { revision: 0, ...model });
+    const NOTE = 'X1 Email, X2 SMS are external systems, never part of a quantum; left out with their relationships.';
+    const profile = await styleProfile(run, [['C1', 'X1'], ['X2'], ['C2', 'C3']]);
+    // The group that held only an external system is no quantum: with it there would be three.
+    expect(profile.groups).toEqual([['C1'], ['C2', 'C3']]);
+    expect((profile.input as StyleInput).quanta.map((q) => q.id)).toEqual(['Q1', 'Q2']);
+    expect((profile.input as StyleInput).edges).not.toContainEqual(expect.objectContaining({ mode: 'ASYNC' }));
+    expect(profile.notes).toEqual([NOTE, EQUAL_WEIGHTS]);
+    // The same groups without them say the same.
+    expect(await styleProfile(run, [['C1'], ['C2', 'C3']])).toEqual(profile);
+    await expect(styleProfile(run, [['X1', 'X2']])).rejects.toThrow(StyleProfileRefused);
   });
 
   it('refuses without a confirmed selection, or when a later round made it STALE', async () => {

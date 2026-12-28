@@ -124,6 +124,11 @@ export class InFlight {
   private readonly lastStart = new Map<string, number>();
   constructor(private readonly minGapMs: number, private readonly maxConcurrent: number, private readonly now: () => number = Date.now) {}
 
+  /** True while any call is in flight. */
+  get busy(): boolean {
+    return this.running.size > 0;
+  }
+
   /** null when the job may start (and is now counted); otherwise why not. */
   begin(key: string, user: string, what = 'model review'): { status: 409 | 429; error: string } | null {
     if (this.running.has(key)) return { status: 409, error: `A ${what} of this run is already in progress.` };

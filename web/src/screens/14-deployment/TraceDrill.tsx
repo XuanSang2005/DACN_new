@@ -7,14 +7,13 @@ import { BasisMark, Req, Sheet } from '../../ui';
  * acceptance criteria mapped to those components, each link with its explicit / inferred / unknown label. Facts the
  * node or artifact reflects are listed with their source requirement.
  */
-export function TraceDrill({ status, selected }: { status: DeploymentStatus; selected: string }) {
+export function TraceDrill({ status, names, selected }: { status: DeploymentStatus; names: Map<string, string>; selected: string }) {
   const { requirement } = useRun();
   const model = status.model!;
   const node = model.nodes.find((n) => n.id === selected);
   const artifacts = node
     ? model.deployments.filter((d) => d.nodeId === node.id).map((d) => ({ d, a: model.artifacts.find((a) => a.id === d.artifactId)! })).filter((x) => x.a)
     : model.artifacts.filter((a) => a.id === selected).map((a) => ({ a, d: model.deployments.find((d) => d.artifactId === a.id) }));
-  const names = new Map(status.components.map((c) => [c.id, c.name]));
   const facts = new Map(status.facts.map((f) => [f.id, f]));
   const factIds = [...new Set([...(node?.factIds ?? []), ...artifacts.flatMap(({ a }) => a.factIds)])];
 
@@ -29,7 +28,7 @@ export function TraceDrill({ status, selected }: { status: DeploymentStatus; sel
               <span className="font-mono text-tag font-normal text-muted">{a.kind}{a.quantumId ? ` · ${a.quantumId}` : ''}{d ? ` · on ${d.nodeId}` : ' · not deployed'}</span>
             </span>
             {d && <span className="text-ink-2">{d.reason}</span>}
-            {a.dataIds.length > 0 && <span className="text-ink-2">Data: {a.dataIds.join(', ')}</span>}
+            {a.dataIds.length > 0 && <span className="text-ink-2">Data: {a.dataIds.map((id) => names.get(id) ?? id).join(', ')}</span>}
             {a.manifests.map((c) => (
               <div key={c} className="grid gap-0.5 pl-2.5">
                 <span><span className="font-mono">{c}</span> {names.get(c) ?? ''} <span className="font-mono text-tag text-muted">packaged in {a.id}</span></span>

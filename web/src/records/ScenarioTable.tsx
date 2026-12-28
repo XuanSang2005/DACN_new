@@ -9,8 +9,16 @@ const COLS = 'grid-cols-[48px_minmax(0,3fr)_112px_minmax(0,7fr)]';
 
 const NO_NAMES = new Map<string, string>();
 
+interface ScenarioTableProps {
+  scenarios: Scenario[];
+  names?: Map<string, string>;
+  limit?: number;
+  /** What became of the gap of a scenario, and the text colour of the two; without it a gap waits. */
+  outcomeOf?: (id: string) => { text: string; tone: string };
+}
+
 /** Scenario walkthroughs of step 5: does the model carry each one end to end. */
-export function ScenarioTable({ scenarios, names = NO_NAMES, limit = 8 }: { scenarios: Scenario[]; names?: Map<string, string>; limit?: number }) {
+export function ScenarioTable({ scenarios, names = NO_NAMES, limit = 8, outcomeOf }: ScenarioTableProps) {
   const [query, setQuery] = useState('');
   const rows = filterScenarios(scenarios, names, query);
   const { shown, more } = useMore(rows, limit);
@@ -36,7 +44,7 @@ export function ScenarioTable({ scenarios, names = NO_NAMES, limit = 8 }: { scen
               <span role="cell"><StatusMark status={s.status} /></span>
               <span role="cell" className="min-w-0 text-ink-2">
                 <span className="clamp-2" title={s.walkthrough}>{s.walkthrough}</span>
-                {s.uncovered && <span className="mt-1 block text-wait">Not covered: {s.uncovered}</span>}
+                <Gap scenario={s} outcome={s.status === 'covered' ? undefined : outcomeOf?.(s.id)} />
               </span>
             </div>
           ))}
@@ -45,5 +53,16 @@ export function ScenarioTable({ scenarios, names = NO_NAMES, limit = 8 }: { scen
       {rows.length === 0 && <p className={NONE}>No scenario matches the filter.</p>}
       {more}
     </div>
+  );
+}
+
+/** What the model does not carry of a scenario, and below it what became of that. */
+function Gap({ scenario, outcome }: { scenario: Scenario; outcome: { text: string; tone: string } | undefined }) {
+  const tone = outcome?.tone ?? 'text-wait';
+  return (
+    <>
+      {scenario.uncovered && <span className={cx('mt-1 block', tone)}>Not covered: {scenario.uncovered}</span>}
+      {outcome && <span className={cx('mt-1 block', tone)}>{outcome.text}</span>}
+    </>
   );
 }

@@ -201,7 +201,8 @@ export interface Change {
   reason: string;
   issueIds: string[];
 }
-export interface BaQuestion { issueId: string; issueText: string; question: string }
+/** componentIds and requirementIds say what the issue was about; absent in runs stored before 2026-12-27. */
+export interface BaQuestion { issueId: string; issueText: string; question: string; componentIds?: string[]; requirementIds?: string[] }
 export interface RestructureOutput {
   model: { revision: number; components: Component[]; relationships: Relationship[] };
   mapping: MappingOutput;

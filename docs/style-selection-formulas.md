@@ -72,6 +72,12 @@ by a weighted score. In the worked example (4 quanta): simplicity (0.20 + 0.40)/
 (0.25 + 0.35)/4 = 0.15, overall_cost (0.25 + 0.35)/4 = 0.15, performance 0.1125, reliability 0.1125, elasticity 0.10,
 scalability 0.0875, testability 0.075, evolutionary 0.0625.
 
+**Which characteristics a quantum has.** From a run, S_q is the set of qualities of the labels the confirmed 4.5 round
+applies on the quantum's components, each quality once: what the reviewer deferred, widened or narrowed there counts
+that way here. A deferred label, and one whose quality step 6 could not name (`other`), count for no quantum; the notes
+of the profile name them. Quanta grouped by hand have no reviewed labels, so they take the architectural needs of
+step 6, and one on the whole system (no component) counts for every quantum.
+
 **Placeholder until stage 4.5 has step 7.** The 4.5 stage in this repo does not derive reviewed weights yet. Until it
 does, the hand-off builder (`src/pipeline/style-profile.ts`) gives each quantum's characteristics equal weights
 1/|S_q| and says so in its notes. No weight is derived from priorities.
@@ -127,6 +133,10 @@ F(style) = Σ weight × v
 
 The architect's characteristic names are mapped to the book's rows through `char_map.csv`. For example availability =
 half fault_tolerance + half reliability; maintainability is split over modularity, testability and evolutionary.
+Only this filter reads the file: a row in it is not a rating. S3 and L2 score a characteristic by what the sources say
+under its own name (section 4; cost, evolvability, modifiability and maintainability also under the book's names), so
+one that no source rates keeps its weight, scores 0.5 for every style and raises `STEP12-UNKNOWN-CHARACTERISTIC`.
+`deployment` is such a name and has no row: step 6 uses it for where the system runs, not for how easily it is deployed.
 
 In the worked example only 4 candidates remain after S1, and the "keep at least 5" rule means S2 removes nothing.
 
@@ -343,8 +353,11 @@ Every other "gap" threshold is multiplied by λ in the same way. For example the
 | `L2_TOSS_UP` | the best style beats the runner-up by less than 0.01 | practically a tie; the architect should choose |
 | `WEAK_COMPAT` | C < 0.7 | usable, but fitting it into the system will be hard |
 | `LOW_FIT` | Fit < 0.5 | no style really suits this quantum |
-| `L2_STYLE_UNSUPPORTED_BY_STRUCTURE` | event_driven chosen inside a quantum that has no internal async edge or shared store | the style needs structure the quantum does not have |
+| `L2_STYLE_UNSUPPORTED_BY_STRUCTURE` | event_driven chosen for a quantum without an internal async edge and a KEEP_SHARED store (it needs both) | the style needs structure the quantum does not have |
 | `EVENTUAL_ON_ATOMIC` | an eventual-consistency style (event_driven, space_based) chosen for a quantum with mandatory transactions | data may briefly disagree, which the business does not allow |
+
+With one quantum its style is the system style, and the last three flags are raised in the same way. The first two do
+not apply: there is no other L2 style to tie with, and C = 1.
 
 ---
 
@@ -374,6 +387,8 @@ service_based is second by U_L1 but third by B: under it two quanta take a style
 - **Distinct L2 styles:** the more there are, the more kinds of style the operations team must know, i.e. higher
   operating cost.
 - **`SYNC_UNDER_EDA`:** L1 is event-driven but synchronous edges between quanta remain.
+- **No clear winner:** the first bundle leads the next by less than 0.01 in B. The stage reports it
+  (`STEP12-NO-CLEAR-WINNER`): read the order of those bundles as a tie, not as a recommendation.
 
 ### Reading the numbers correctly
 

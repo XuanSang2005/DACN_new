@@ -14,6 +14,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A failed request as a sentence: what the server said, or that it cannot be reached. Then the browser has words of its own
+ * ("Failed to fetch"), or a proxy in front of the server answers 502-504 without a message of ours.
+ */
+export function problemOf(cause: unknown): string {
+  if (!(cause instanceof ApiError) || /^HTTP 50[234]$/.test(cause.message)) return 'The server cannot be reached.';
+  return /[.!?…]$/.test(cause.message) ? cause.message : `${cause.message}.`;
+}
+
 /** Called when a request outside /api/auth/ answers 401: the session is gone. */
 let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (handler: (() => void) | null) => {
@@ -39,6 +48,7 @@ async function request<T>(path: string, init?: { body?: unknown; refusalAsData?:
 
 const enc = encodeURIComponent;
 const runBase = (caseName: string, run: string) => `/api/cases/${enc(caseName)}/runs/${enc(run)}`;
+const fileUrl = (caseName: string, run: string, path: string) => `${runBase(caseName, run)}/files/${path.split('/').map(enc).join('/')}`;
 
 export const api = {
   auth: {
@@ -67,13 +77,15 @@ export const api = {
   run: (caseName: string, run: string) => request<RunDetail>(runBase(caseName, run)),
   /** A JSON artefact of the run, e.g. '5-interactions/rev-1/output.json'; null when the step did not write it. */
   file: async <T,>(caseName: string, run: string, path: string): Promise<T | null> => {
-    const url = `${runBase(caseName, run)}/files/${path.split('/').map(enc).join('/')}`;
+    const url = fileUrl(caseName, run, path);
     const res = await fetch(url);
     checkSession(url, res.status);
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`HTTP ${res.status} for ${path}`);
+    if (!res.ok) throw new ApiError(`HTTP ${res.status} for ${path}.`, res.status);
     return (await res.json()) as T;
   },
+  /** The address of an artefact, to open it in the browser: JSON, or plain text (console.log, attempts.jsonl). */
+  fileUrl,
   answer: (caseName: string, run: string, answers: { issueId: string; answer: string }[]) => request<{ answers: number }>(`${runBase(caseName, run)}/answers`, { body: { answers } }),
   /** A blocked decision (422) comes back with ok false and its findings, not as an error. */
   review: (caseName: string, run: string, body: { revision: number; decision: 'accept' | 'reject'; comment: string }) =>

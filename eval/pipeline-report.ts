@@ -3,18 +3,18 @@ import { fileURLToPath } from 'node:url';
 import { currentRevision, revisionMapping } from '../src/pipeline/revision-artefacts.js';
 import { openRunStore } from '../src/store/pg-run-store.js';
 import { runOf, type RunHandle } from '../src/store/run-store.js';
-import { type ClarifyGold, type PipelineArtefacts, type PipelineMetrics, pipelineMetrics } from './pipeline-metrics.js';
+import { type ClarifyGold, clarifyGold, type PipelineArtefacts, type PipelineMetrics, pipelineMetrics } from './pipeline-metrics.js';
 
-// pnpm tsx eval/pipeline-report.ts [<case>/<run id> ...]
+// pnpm tsx eval/pipeline-report.ts <case>/<run id> [<case>/<run id> ...]
 // Reads runs carried through stages 4.2–4.8 (pnpm run-case, then eval/pipeline-carry.ts) from the run store,
 // prints a Markdown table with one column per run, and writes it with the metrics as JSON to
 // out/eval/pipeline/<timestamp>/{report.md,metrics.json}. No LLM call.
-// Default runs: eval-<case>-2026-12-05 of clinic, mama-crm and biking2.
+// The runs have to be named: runs of different versions of the code do not compare, so none are taken for granted.
 
 const ROOT = new URL('../', import.meta.url);
-const DEFAULT_RUNS = ['clinic', 'mama-crm', 'biking2'].map((c) => `${c}/eval-${c}-2026-12-05`);
+const USAGE = 'Usage: pnpm tsx eval/pipeline-report.ts <case>/<run id> [<case>/<run id> ...]';
 
-async function load(run: RunHandle): Promise<PipelineArtefacts> {
+export async function load(run: RunHandle): Promise<PipelineArtefacts> {
   const revision = await currentRevision(run);
   const rev = revision ?? 0;
   const q = `11-quantum/rev-${rev}`;
@@ -32,6 +32,7 @@ async function load(run: RunHandle): Promise<PipelineArtefacts> {
     mapping: await run.json('4-mapping/output.json'),
     finalMapping: revision === null ? null : await revisionMapping(run, revision),
     model: await run.json('model.json'),
+    passes: await Promise.all(Array.from({ length: rev + 1 }, (_, n) => run.json(`7-restructure/rev-${n}/output.json`))),
     reviews: await run.json('9-review/reviews.json'),
     quantum: {
       rounds,
@@ -54,14 +55,13 @@ async function load(run: RunHandle): Promise<PipelineArtefacts> {
     },
     carry: await run.json('eval/carry.json'),
     cachedRaw: cached,
+    attempts: (await run.ending('attempts.jsonl')).flatMap((a) => (a.kind === 'text' ? [a.value] : [])),
   };
 }
 
-function goldOf(caseName: string): ClarifyGold | null {
+export function goldOf(caseName: string): ClarifyGold | null {
   const file = fileURLToPath(new URL(`cases/${caseName}/gold/1-clarify.json`, ROOT));
-  if (!existsSync(file)) return null;
-  const g = JSON.parse(readFileSync(file, 'utf8'));
-  return Array.isArray(g.mustRaise) ? { mustRaise: g.mustRaise, alreadyInInput: g.alreadyInInput ?? [] } : null;
+  return existsSync(file) ? clarifyGold(JSON.parse(readFileSync(file, 'utf8'))) : null;
 }
 
 // ------------------------------------------------------------------ formatting
@@ -69,14 +69,28 @@ function goldOf(caseName: string): ClarifyGold | null {
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)} %`);
 const dist = (c: Record<string, number> | null | undefined) =>
   !c || Object.keys(c).length === 0 ? '–' : Object.entries(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${k} ${n}`).join(' · ');
-const num = (v: number | null | undefined) => (v === null || v === undefined ? '–' : String(v));
+export const num = (v: number | null | undefined) => (v === null || v === undefined ? '–' : String(v));
+const thousands = (tokens: number) => `${Math.round(tokens / 1000)}k`;
 type Coverage = NonNullable<PipelineMetrics['coverageFinal']>['criteria'];
 const coverage = (c: Coverage | undefined, systemWide = false) =>
   !c || c.targets === 0 ? 'none in input' : `${pct(c.coveredShare)} · ${c.partial}${systemWide ? ` · ${c.systemWide}` : ''} · ${pct(c.mappedShare)}`;
 const cost = (m: PipelineMetrics, stage: string) => {
   const c = m.cost[stage];
   if (!c || c.calls === 0) return '–';
-  return `${c.calls}${c.cached ? ` (${c.cached} replayed)` : ''} · ${Math.round(c.tokens / 1000)}k · ${Math.round(c.seconds)} s`;
+  return `${c.calls}${c.cached ? ` (${c.cached} replayed)` : ''} · ${thousands(c.tokens)} · ${Math.round(c.seconds)} s`;
+};
+
+// Cells that eval/compare.ts shows too.
+/** Goes after every figure that rests on expectations nobody has confirmed. */
+export const draftMark = (gold: { draft: boolean }) => (gold.draft ? ' (draft gold)' : '');
+/** `7`, `4, 4`, `7 (open)`: how many components each dependency cycle has, and whether the loop left one unanswered. */
+export const cycleSizes = (m: PipelineMetrics) => `${m.model?.cycles.join(', ') || '–'}${m.loop?.openCycles ? ' (open)' : ''}`;
+/** `20 → 11 → 2`: the issues step 7 was given in each pass, then those left open. */
+export const issuesPerPass = (m: PipelineMetrics) => (m.loop ? [...m.loop.issuesPerPass, m.loop.open].join(' → ') : '–');
+export const topStyle = (m: PipelineMetrics) => (m.style?.top ? `${m.style.top}${m.style.lead === null ? '' : ` (Δ${m.style.lead.toFixed(3)})`}` : '–');
+export const oneLabelDecides = (m: PipelineMetrics) => {
+  const s = m.quantum?.labelSensitivity;
+  return s ? `${s.changes.length > 0 ? 'yes' : 'no'} (${s.changes.length} of ${s.checked})` : '–';
 };
 
 export const ROWS: [string, (m: PipelineMetrics) => string][] = [
@@ -85,15 +99,18 @@ export const ROWS: [string, (m: PipelineMetrics) => string][] = [
   ['Acceptance criteria', (m) => num(m.requirements?.acceptanceCriteria)],
   ['4.2 issues / questions to the Solution Architect', (m) => (m.questions ? `${m.questions.issues} / ${m.questions.questions}` : '–')],
   ['4.2 questions by need', (m) => dist(m.questions?.neededBy)],
-  ['4.2 gold: must-raise hit · questions on what the input says', (m) => (m.questions?.gold ? `${m.questions.gold.mustRaiseHit}/${m.questions.gold.mustRaise} · ${m.questions.gold.alreadyInInputAsked}` : 'no gold')],
+  ['4.2 gold: must-raise hit · questions on what the input says', (m) => (m.questions?.gold ? `${m.questions.gold.mustRaiseHit}/${m.questions.gold.mustRaise} · ${m.questions.gold.alreadyInInputAsked}${draftMark(m.questions.gold)}` : 'no gold')],
   ['Acceptance criteria after step 4: covered · partial · mapped', (m) => coverage(m.coverageStep4?.criteria)],
   ['Acceptance criteria, final revision: covered · partial · mapped', (m) => coverage(m.coverageFinal?.criteria)],
   ['Requirements, final revision: covered · partial · system-wide · mapped', (m) => coverage(m.coverageFinal?.requirements, true)],
   ['Components (+ external systems) · responsibilities', (m) => (m.model ? `${m.model.components} (+${m.model.externalSystems}) · ${m.model.responsibilities}` : '–')],
+  ['Largest component, responsibilities', (m) => (m.model?.largestComponent ? `${m.model.largestComponent.responsibilities} (${m.model.largestComponent.name})` : '–')],
   ['Relationships · without source requirement', (m) => (m.model ? `${m.model.relationships} · ${m.model.unsupportedRelationships} (${pct(m.model.unsupportedShare)})` : '–')],
+  ['Dependency cycles, components in each', cycleSizes],
   ['Relationship basis', (m) => dist(m.model?.relationshipBasis)],
   ['`unknown` share (responsibilities + relationships)', (m) => pct(m.model?.unknownShare)],
   ['Final revision · loop stop · open issues · open questions', (m) => (m.model ? `${m.model.revision} · ${m.model.stopped} · ${m.model.openIssues} · ${m.model.openQuestions}` : '–')],
+  ['Issues given to step 7 in each pass → left open, cycles apart', issuesPerPass],
   ['Relationship modes', (m) => dist(m.model?.modes)],
   ['Data policies (step 2)', (m) => dist(m.dataPolicy)],
   ['4.4 Human Review (scripted)', (m) => (m.review ? `${m.review.decision} rev ${m.review.revision}` : '–')],
@@ -105,7 +122,8 @@ export const ROWS: [string, (m: PipelineMetrics) => string][] = [
   }],
   ['4.5 LLM count proposals · capped by guard', (m) => (m.quantum ? `${m.quantum.countProposals.join(', ') || '–'} · ${m.quantum.guardCapped}` : '–')],
   ['4.5 confirmed quanta (option, guard)', (m) => (m.quantum?.confirmed ? `${m.quantum.confirmed.k} (${m.quantum.confirmed.option ?? 'leader'}, ${m.quantum.confirmed.guard})` : '–')],
-  ['4.6 state · top L1 · required cards', (m) => (m.style ? `${m.style.state} · ${m.style.top ?? '–'} · ${m.style.requiredCards}` : '–')],
+  ['4.5 one label decides the number of quanta (labels that do, of those checked)', oneLabelDecides],
+  ['4.6 state · top L1 (Δ of B to the second) · required cards', (m) => (m.style ? `${m.style.state} · ${topStyle(m)} · ${m.style.requiredCards}` : '–')],
   ['4.6 decision (scripted)', (m) => (m.style?.decision ? `${m.style.decision.decision}${m.style.decision.l1 ? ` ${m.style.decision.l1}` : ''}` : '–')],
   ['4.7 connectors', (m) => (m.integration ? `${m.integration.connectors} (${dist(m.integration.connectorKinds)})` : '–')],
   ['4.7 findings by family', (m) => dist(m.integration?.findingsByFamily)],
@@ -126,6 +144,7 @@ export const ROWS: [string, (m: PipelineMetrics) => string][] = [
   ['LLM 4.5 (partitions, count)', (m) => cost(m, '4.5')],
   ['LLM 4.8 (facts)', (m) => cost(m, '4.8')],
   ['LLM total', (m) => cost(m, 'total')],
+  ['LLM tokens in · out, every HTTP call', (m) => (m.calls.calls ? `${thousands(m.calls.promptTokens)} · ${thousands(m.calls.completionTokens)}` : '–')],
 ];
 
 export function toTable(metrics: PipelineMetrics[]): string {
@@ -136,8 +155,11 @@ export function toTable(metrics: PipelineMetrics[]): string {
 }
 
 async function main(): Promise<number> {
-  const given = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-  const ids = (given.length ? given : DEFAULT_RUNS).map((s) => s.split('/') as [string, string]);
+  const ids = process.argv.slice(2).map((s) => s.split('/') as [string, string]);
+  if (ids.length === 0 || ids.some((parts) => parts.length !== 2 || parts.includes(''))) {
+    console.error(USAGE);
+    return 2;
+  }
   process.chdir(fileURLToPath(ROOT));
   const store = await openRunStore();
   const metrics: PipelineMetrics[] = [];

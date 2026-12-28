@@ -1,6 +1,8 @@
 import { useCallback, useMemo } from 'react';
+import { NotWritten } from '../layout/NotWritten';
 import { RunBanner } from '../layout/RunBanner';
 import { Track } from '../layout/Track';
+import { rowOf } from '../pipeline/status';
 import { buildTrack } from '../pipeline/track';
 import { resolveView } from '../pipeline/views';
 import { countRequirements } from '../records/input';
@@ -42,7 +44,7 @@ interface RunScreenProps {
 }
 
 export function RunScreen({ view: asked, rev }: RunScreenProps) {
-  const { detail, input, go, run } = useRun();
+  const { detail, input, inputRead, go, run } = useRun();
   const view = resolveView(asked, detail);
   const total = input ? countRequirements(input) : null;
   // Stage 4.5 is not in the run detail; the track and the 4.5 and 4.6 screens share one GET .../quantum.
@@ -67,7 +69,7 @@ export function RunScreen({ view: asked, rev }: RunScreenProps) {
     <>
       <Track model={track} onPick={(v) => go(v)} />
       <RunBanner />
-      {view === '0-input' && <RunInputScreen />}
+      {view === '0-input' && (input || !inputRead ? <RunInputScreen /> : <NoInput read={rowOf(detail, '0-input') !== undefined} />)}
       {view === '1-clarify' && <ClarifyScreen />}
       {view === '2-workflows' && <WorkflowsScreen />}
       {view === '3-components' && <ComponentsScreen />}
@@ -87,3 +89,10 @@ export function RunScreen({ view: asked, rev }: RunScreenProps) {
     </>
   );
 }
+
+/** Step 0 of a run that has none of its output: it did not get that far, or the input did not pass (its findings are listed). */
+const NoInput = ({ read }: { read: boolean }) => (
+  <NotWritten step="0-input" title={read ? 'The input did not pass step 0' : 'Step 0 did not run'}>
+    {read ? 'Nothing was handed on to the next step.' : 'The run ended before it read its input.'}
+  </NotWritten>
+);

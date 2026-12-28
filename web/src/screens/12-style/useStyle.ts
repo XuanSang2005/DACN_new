@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, api } from '../../api/client';
+import { ApiError, api, problemOf } from '../../api/client';
 import type { Finding, ReviewAnswer, StyleDecisionRequest, StyleStatus } from '../../api/types';
 import { useRun } from '../../run/context';
+import { RETRY } from '../../run/quantum';
 import { useLatest } from '../../ui/latest';
+import { usePolling } from '../../ui/usePolling';
 
 // Stage 4.6 data: GET .../style when the screen opens and whenever the run's revision or reviews change,
 // and the three actions. Each action answers with the new status (and calls `onChanged`: 4.7 and 4.8 read the
-// 4.6 decision, so the track fetches them again); no polling, the server computes at once. Answers that come back
-// out of order are dropped (ui/latest.ts): a slow GET never overwrites an action's answer.
+// 4.6 decision, so the track fetches them again); no polling, the server computes at once, except that a GET that
+// failed is sent again until it is answered. Answers that come back out of order are dropped (ui/latest.ts): a slow
+// GET never overwrites an action's answer.
 
 export type StyleAction = 'compute' | 'answers' | 'decision';
 
@@ -26,13 +29,21 @@ export function useStyle(onChanged: () => void = () => undefined) {
   const reviews = detail.reviews.length;
   const latest = useLatest();
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     const apply = latest.begin();
-    setLoadError(null);
-    api.style(caseName, run)
-      .then((next) => apply(() => setStatus(next)))
-      .catch((cause: unknown) => apply(() => setLoadError(cause instanceof Error ? cause.message : String(cause))));
-  }, [caseName, run, revision, reviews, latest]);
+    try {
+      const next = await api.style(caseName, run);
+      apply(() => {
+        setStatus(next);
+        setLoadError(null);
+      });
+    } catch (cause) {
+      apply(() => setLoadError(problemOf(cause)));
+    }
+  }, [caseName, run, latest]);
+
+  useEffect(() => void load(), [load, revision, reviews]);
+  usePolling(load, loadError !== null, RETRY);
 
   const act = useCallback(async <T,>(action: StyleAction, call: () => Promise<T>, done: (result: T) => void): Promise<boolean> => {
     setBusy(action);

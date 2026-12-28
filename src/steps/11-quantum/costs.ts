@@ -39,12 +39,19 @@ export function groupIndex(groups: readonly (readonly string[])[]): Map<string, 
   return where;
 }
 
-/** Distinct labels per component, in component order (the profile). */
-export function profileOf(problem: QuantumProblem): Map<string, string[]> {
-  return new Map(problem.components.map((c) => [c.id, [...new Set(problem.labels[c.id] ?? [])]]));
+/** The characteristic a label names: `"<characteristic> · <id>"` without its id; a label without one is its own characteristic. */
+export const characteristicOf = (label: string): string => label.split(' · ')[0]!;
+
+/** Component → characteristic names: distinct labels with the `" · <id>"` suffix dropped, sorted (Studio `characteristics_of`). */
+export function characteristicsOf(problem: QuantumProblem): Map<string, string[]> {
+  return new Map(problem.components.map((c) => [c.id, [...new Set((problem.labels[c.id] ?? []).map(characteristicOf))].sort(cmp)]));
 }
 
-/** Studio `_cost_drivers`, in its order: edges, stores, spread labels (sorted), mixed groups (by number). */
+/**
+ * Studio `_cost_drivers`, in its order: edges, stores, spread characteristics (sorted), mixed groups (by number). Spread
+ * and mix count characteristics, where Studio counts whole labels: two needs of Security are one characteristic
+ * (ADR 0019). The subject of those drivers names the labels behind them.
+ */
 export function costDrivers(problem: QuantumProblem, groups: readonly (readonly string[])[]): CostDriver[] {
   const where = groupIndex(groups);
   const at = (c: string) => where.get(c)!;
@@ -61,27 +68,29 @@ export function costDrivers(problem: QuantumProblem, groups: readonly (readonly 
     const quanta = [...new Set(s.members.map(at))].sort((a, b) => a - b);
     if (quanta.length > 1 && s.weight) out.push({ axis: 1, subject: s.name, components: [...s.members], quanta, units: s.weight * (quanta.length - 1) });
   }
-  const profile = profileOf(problem);
+  const traits = characteristicsOf(problem);
   const locations = new Map<string, Set<number>>();
   const byGroup = new Map<number, Set<string>>();
-  for (const [c, labels] of profile) {
-    for (const label of labels) {
-      if (!locations.has(label)) locations.set(label, new Set());
-      locations.get(label)!.add(at(c));
+  for (const [c, names] of traits) {
+    for (const name of names) {
+      if (!locations.has(name)) locations.set(name, new Set());
+      locations.get(name)!.add(at(c));
       if (!byGroup.has(at(c))) byGroup.set(at(c), new Set());
-      byGroup.get(at(c))!.add(label);
+      byGroup.get(at(c))!.add(name);
     }
   }
-  for (const label of [...locations.keys()].sort(cmp)) {
-    const quanta = [...locations.get(label)!].sort((a, b) => a - b);
+  const labelsOf = (members: readonly string[], names: ReadonlySet<string>) =>
+    [...new Set(members.flatMap((c) => (problem.labels[c] ?? []).filter((l) => names.has(characteristicOf(l)))))].sort(cmp).join(', ');
+  for (const name of [...locations.keys()].sort(cmp)) {
+    const quanta = [...locations.get(name)!].sort((a, b) => a - b);
     if (quanta.length > 1) {
-      const members = [...profile].filter(([, labels]) => labels.includes(label)).map(([c]) => c);
-      out.push({ axis: 3, subject: label, components: members, quanta, units: quanta.length - 1 });
+      const members = [...traits].filter(([, names]) => names.includes(name)).map(([c]) => c);
+      out.push({ axis: 3, subject: labelsOf(members, new Set([name])), components: members, quanta, units: quanta.length - 1 });
     }
   }
   for (const g of [...byGroup.keys()].sort((a, b) => a - b)) {
-    const labels = [...byGroup.get(g)!].sort(cmp);
-    if (labels.length > 1) out.push({ axis: 4, subject: labels.join(', '), components: [...groups[g - 1]!], quanta: [g], units: labels.length - 1 });
+    const names = byGroup.get(g)!;
+    if (names.size > 1) out.push({ axis: 4, subject: labelsOf(groups[g - 1]!, names), components: [...groups[g - 1]!], quanta: [g], units: names.size - 1 });
   }
   return out;
 }
@@ -230,11 +239,6 @@ export function candidateId(groups: readonly (readonly string[])[]): string {
 
 /** Tax per unit of an UNACCEPTABLE violation: larger than any weighted score of a realistic problem, so it sorts last. */
 export const UNACCEPTABLE_TAX = 1000;
-
-/** Component → characteristic names: distinct labels with the `" · <id>"` suffix dropped, sorted (Studio `characteristics_of`). */
-export function characteristicsOf(problem: QuantumProblem): Map<string, string[]> {
-  return new Map(problem.components.map((c) => [c.id, [...new Set((problem.labels[c.id] ?? []).map((l) => l.split(' · ')[0]!))].sort(cmp)]));
-}
 
 /** Components joined by dependencies of the given modes, local transactions or KEEP_SHARED stores; members and groups in input order. */
 function coupled(problem: QuantumProblem, modes: readonly string[]): string[][] {

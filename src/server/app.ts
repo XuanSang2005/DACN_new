@@ -21,7 +21,7 @@ import type { PublicUser, UserStore } from '../store/user-store.js';
 import { authRoutes } from './auth-routes.js';
 import { githubRoutes, type GithubConfig } from './github.js';
 import { csrfGuard, requireUser } from './guard.js';
-import { BusyError, type JobRunner, type JobSpec, type ActiveJob } from './jobs.js';
+import type { JobRunner, JobSpec, ActiveJob } from './jobs.js';
 import { LoginLimiter } from './rate-limit.js';
 import {
   AnswersLimits, bodySizeGuard, InFlight, IntegrationComputeRequest, IntegrationDecisionRequest, IntegrationResolutionRequest,
@@ -30,6 +30,7 @@ import {
   QuantumRoundRequest, QuantumSelectionRequest, ReviewLimits, StyleAnswersLimits, StyleDecisionLimits, StyleRequest,
 } from './input-guard.js';
 import { RunLocks } from './run-lock.js';
+import type { CommandOf } from './run-process.js';
 import { createRunView } from './run-view.js';
 import { startSession, type AppEnv } from './session.js';
 
@@ -46,8 +47,9 @@ const NAME = /^[\w-]+$/;
 /** One path segment of an artefact: a plain name, never '..'. */
 const SEGMENT = /^[\w-]+(\.[\w-]+)*$/;
 const REQUIREMENT_LISTS = ['functional_requirements', 'non_functional_requirements', 'constraints'];
-/** One job at a time on the whole server; the message never names another user's case or run. */
+/** One talk with the provider at a time on the whole server; the message never names another user's case or run. */
 const BUSY = 'Another run is in progress. Try again when it has finished.';
+const HAS_MODEL = 'This run already has a model, and it stays as it is. Start a new run with its answers to build another one.';
 /** Failed sign-ins per address before it is blocked for 15 minutes (per email it is 5). */
 const IP_MAX_FAILURES = 50;
 const readJson = (path: string): any => JSON.parse(readFileSync(path, 'utf8'));
@@ -74,6 +76,12 @@ export function isLocalAppUrl(appUrl: string | undefined): boolean {
 }
 /** A case or run name that is not a plain name; answered with 400 before anything is read. */
 class BadName extends Error {}
+/** The answer when a stage's model call broke off (no key, no network, a fault of ours). */
+const callFailed = (c: Context, error: unknown) => {
+  console.error(error);
+  const message = error instanceof Error && error.message ? error.message : 'unknown error';
+  return c.json({ error: `The model call could not be completed: ${message}`, status: 'UNAVAILABLE' }, 503);
+};
 
 export interface AuthOptions {
   /** Sign-in with GitHub; null or absent: only email and password. */
@@ -101,12 +109,14 @@ export interface AppOptions extends AuthOptions {
   deploymentDeps?: Partial<DeploymentDeps>;
   /** Minimum gap between two model calls (4.4 review, 4.5 partitions or count) started by one user; default 5 s. */
   reviewGapMs?: number;
+  /** Test seam: what process has this number (default: run-process.ts, which asks the system). */
+  commandOf?: CommandOf;
 }
 
 export function createApp(root: string, jobs: JobRunner, store: RunStore, users: UserStore, auth: AppOptions = {}): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const now = auth.now ?? (() => new Date());
-  const view = createRunView(store, jobs);
+  const view = createRunView(store, jobs, auth.commandOf);
   const checked = (name: string) => {
     if (!NAME.test(name)) throw new BadName(`bad name: ${name}`);
     return name;
@@ -119,23 +129,44 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     const job = jobs.active();
     return job && (await store.runOwner(job.caseName, job.runId)) === user.id ? job : null;
   };
-  const busy = async () => jobs.active() !== null || (await view.external()) !== null;
-  // One model: one call (4.4 review, 4.5 partitions or count) at a time over the whole server, and not twice in a row by one user.
-  const reviews = new InFlight(auth.reviewGapMs ?? 5000, 1);
+  // The provider takes one request at a time (docs/adr/0004, 7): the job of a run, or one of the calls the stages 4.4, 4.5 and 4.8
+  // make in this process, never both. Those calls are also not made twice in a row by one user.
+  const calls = new InFlight(auth.reviewGapMs ?? 5000, 1);
+  /** A start was accepted and its job is not active yet. */
+  let starting = false;
+  const jobIsOn = () => starting || jobs.active() !== null;
+  const busy = async () => jobIsOn() || calls.busy || (await view.external()) !== null;
   // One change at a time per run: the POST routes below read a log of the run, append and write it back (run-lock.ts).
   const locks = new RunLocks();
   const locked = <T,>(run: ReturnType<typeof runOf>, work: () => Promise<T>) => locks.run(`${run.caseName}/${run.runId}`, work);
 
-  const startJob = async (c: Context<AppEnv>, spec: JobSpec, ok: (job: ActiveJob) => Response) => {
+  /** Starts a job; `before` runs once the start is accepted, so one that is refused leaves nothing behind. */
+  const startJob = async (c: Context<AppEnv>, spec: JobSpec, ok: (job: ActiveJob) => Response, before?: () => Promise<void>) => {
     const user = c.get('user');
-    if (await busy()) return c.json({ error: BUSY, job: await visibleJob(user) }, 409);
-    // The run exists from here on, with its owner, so it is visible before run-case has stored anything.
-    await store.ensureRun(spec.caseName, spec.runId, user.id);
+    const outside = await view.external();
+    // Nothing is awaited between this check and `starting`: of two starts at one moment, one gets through.
+    if (outside !== null || jobIsOn() || calls.busy) return c.json({ error: BUSY, job: await visibleJob(user) }, 409);
+    starting = true;
     try {
+      // The run exists from here on, with its owner, so it is visible before run-case has stored anything.
+      await store.ensureRun(spec.caseName, spec.runId, user.id);
+      await before?.();
       return ok(jobs.start(spec));
-    } catch (error) {
-      if (error instanceof BusyError) return c.json({ error: BUSY, job: await visibleJob(user) }, 409);
-      throw error;
+    } finally {
+      starting = false;
+    }
+  };
+
+  /** Runs one of the stages' own model calls, and frees the provider when it is over. */
+  const modelCall = async (c: Context<AppEnv>, key: string, what: string, work: () => Promise<Response>): Promise<Response> => {
+    const outside = await view.external();
+    if (outside !== null || jobIsOn()) return c.json({ error: BUSY }, 409);
+    const refused = calls.begin(key, c.get('user').id, what);
+    if (refused) return c.json({ error: refused.error }, refused.status);
+    try {
+      return await work();
+    } finally {
+      calls.end(key);
     }
   };
 
@@ -146,7 +177,7 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   app.use('/api/*', requireUser(users, now));
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.get('/api/auth/demo', async (c) => {
-    if (!auth.localDemoAuth || !isLocalAppUrl(auth.appUrl)) return c.notFound();
+    if (!auth.localDemoAuth || !isLocalAppUrl(auth.appUrl)) return c.json({ error: 'not found' }, 404);
     const email = 'demo@local.test';
     const existing = await users.userByEmail(email);
     const demoUser = existing ?? await users.createUser({
@@ -245,7 +276,8 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   // The history screen: every run of the case with its cost and what it produced.
   app.get('/api/cases/:case/history', async (c) => {
     const caseName = c.req.param('case');
-    return c.json({ runs: await Promise.all((await ownRuns(c)).map((id) => view.history(view.of(caseName, id)))) });
+    const [ids, replies] = await Promise.all([ownRuns(c), store.countReplies(caseName)]);
+    return c.json({ runs: await Promise.all(ids.map((id) => view.history(view.of(caseName, id), replies.get(id)))) });
   });
 
   app.get('/api/cases/:case/runs/:run', async (c) => {
@@ -254,12 +286,14 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     return c.json(await view.detail(run, await visibleJob(c.get('user'))));
   });
 
-  // One JSON artefact of the run, by the path it was stored under, e.g. files/5-interactions/rev-1/output.json.
-  app.get('/api/cases/:case/runs/:run/files/:path{.+\\.json}', async (c) => {
+  // One artefact of the run, by the path it was stored under, e.g. files/5-interactions/rev-1/output.json or files/console.log.
+  // Text is served as plain text whatever it holds: a drawing or a reply of the LLM is read here, not run.
+  app.get('/api/cases/:case/runs/:run/files/:path{.+}', async (c) => {
     const segments = c.req.param('path').split('/');
     if (segments.some((s) => !SEGMENT.test(s))) return c.json({ error: 'bad path' }, 400);
     const artefact = await store.read(checked(c.req.param('case')), checked(c.req.param('run')), segments.join('/'));
-    if (artefact?.kind !== 'json') return c.json({ error: 'not found' }, 404);
+    if (artefact === null) return c.json({ error: 'not found' }, 404);
+    if (artefact.kind === 'text') return c.body(artefact.value, 200, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
     return c.body(JSON.stringify(artefact.value, null, 2) + '\n', 200, { 'Content-Type': 'application/json; charset=utf-8' });
   });
 
@@ -298,10 +332,11 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   const answer = async (c: Context<AppEnv>, run: ReturnType<typeof runOf>) => {
     const limits = await parseBody(c, AnswersLimits);
     if (!limits.ok) return limits.response;
+    if (await run.has('model.json')) return c.json({ error: HAS_MODEL }, 409);
     const state = await view.state(run);
     const summary = await run.summary();
     const canBuild = state === 'awaiting_answers' || (summary?.phase === 'build' && (state === 'failed' || state === 'interrupted'));
-    if (!canBuild) return c.json({ error: `run is ${state}; answers are taken after step 1 only` }, 409);
+    if (!canBuild) return c.json({ error: state === 'running' ? 'This run is already running with the answers it was sent; these were not taken.' : 'This run does not take answers: they are taken once step 1 has asked its questions.' }, 409);
 
     const body = await c.req.json().catch(() => null);
     const given: any[] = Array.isArray(body?.answers) ? body.answers : [];
@@ -315,9 +350,9 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     const answers = picked.map((p) => p.answer);
     // run-case reads the run's answers.json in the build phase, which replays or calls fresh as the clarify phase did.
     // `issueIds[i]` is the issue `answers[i]` answers: two issues may ask the same question (the UI shows each its own answer).
-    await run.writeJson('answers.json', { note: `Answered in the UI at ${new Date().toISOString()}.`, answers, issueIds: picked.map((p) => p.issueId) });
+    const file = { note: `Answered in the UI at ${new Date().toISOString()}.`, answers, issueIds: picked.map((p) => p.issueId) };
     const spec: JobSpec = { caseName: run.caseName, runId: run.runId, phase: 'build', useCache: summary?.useCache !== false };
-    return startJob(c, spec, (job) => c.json({ answers: answers.length, job }, 202));
+    return startJob(c, spec, (job) => c.json({ answers: answers.length, job }, 202), () => run.writeJson('answers.json', file));
   };
 
   app.post('/api/cases/:case/runs/:run/reviews', async (c) => {
@@ -343,28 +378,27 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     const { revision, maxIterations } = body.data;
     const model = await run.json('model.json');
     if (!model || model.revision !== revision) return c.json({ error: 'revision is not the current component model' }, 409);
-    const key = `${run.caseName}/${run.runId}`;
-    const refused = reviews.begin(key, c.get('user').id);
-    if (refused) return c.json({ error: refused.error }, refused.status);
-    try {
-      const artifact = await (auth.runLlmReview ?? runLlmReview)({ root, run, revision, ...(maxIterations ? { maxIterations } : {}) });
-      await run.writeJson(`10-llm-review/rev-${revision}/calls/${artifact.callId}/output.json`, artifact);
-      await run.writeJson(`10-llm-review/rev-${revision}/output.json`, artifact);
-      if (artifact.status !== 'PROPOSED') {
-        // Stored as evidence, but the review did not happen: say so with an error status.
-        const cause = artifact.providerFindings.at(-1)?.message ?? artifact.loop.iterations.at(-1)?.issues[0]?.message;
-        const error = `The model gave no usable review (${artifact.status}, ${artifact.loop.stopReason})${cause ? `: ${cause}` : '.'}`;
-        return c.json({ error, status: artifact.status, artifact }, 502);
+    return modelCall(c, `${run.caseName}/${run.runId}`, 'model review', async () => {
+      try {
+        const artifact = await (auth.runLlmReview ?? runLlmReview)({ root, run, revision, ...(maxIterations ? { maxIterations } : {}) });
+        const shown = `10-llm-review/rev-${revision}/output.json`;
+        await run.writeJson(`10-llm-review/rev-${revision}/calls/${artifact.callId}/output.json`, artifact);
+        // A try that gave no review does not take the place of one that did.
+        if (artifact.status === 'PROPOSED' || (await run.json(shown))?.status !== 'PROPOSED') await run.writeJson(shown, artifact);
+        if (artifact.status !== 'PROPOSED') {
+          // Stored as evidence, but the review did not happen: say so with an error status.
+          const cause = artifact.providerFindings.at(-1)?.message ?? artifact.loop.iterations.at(-1)?.issues[0]?.message;
+          const error = `The model gave no usable review (${artifact.status}, ${artifact.loop.stopReason})${cause ? `: ${cause}` : '.'}`;
+          return c.json({ error, status: artifact.status, artifact }, 502);
+        }
+        return c.json({ artifact });
+      } catch (error) {
+        if (error instanceof LlmReviewBlocked) return c.json({ error: error.message, status: 'BLOCKED_BY_INPUT_GUARD', inputGuard: error.inputGuard }, 422);
+        const message = error instanceof LlmReviewUnavailable ? error.message : 'The LLM review could not be completed.';
+        if (!(error instanceof LlmReviewUnavailable)) console.error(error);
+        return c.json({ error: message, status: 'UNAVAILABLE', provenance: 'NONE' }, 503);
       }
-      return c.json({ artifact });
-    } catch (error) {
-      if (error instanceof LlmReviewBlocked) return c.json({ error: error.message, status: 'BLOCKED_BY_INPUT_GUARD', inputGuard: error.inputGuard }, 422);
-      const message = error instanceof LlmReviewUnavailable ? error.message : 'The LLM review could not be completed.';
-      if (!(error instanceof LlmReviewUnavailable)) console.error(error);
-      return c.json({ error: message, status: 'UNAVAILABLE', provenance: 'NONE' }, 503);
-    } finally {
-      reviews.end(key);
-    }
+    });
   });
 
   // Stage 4.5: quantum identification on the accepted revision (pipeline/quantum-run.ts). A refusal (no accepted
@@ -385,24 +419,19 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
       }
     };
 
-  /** One of the two LLM calls, in-process like the 4.4 review: one model call at a time, provider errors as JSON. */
+  /** One of the LLM calls, in-process like the 4.4 review: one model call at a time, provider errors as JSON. */
   const quantumCall = (call: typeof runPartitions) => quantumRoute(async (run, c) => {
     const body = await parseBody(c, QuantumCallRequest);
     if (!body.ok) return body.response;
-    const key = `${run.caseName}/${run.runId}/quantum`;
-    const refused = reviews.begin(key, c.get('user').id, 'quantum model call');
-    if (refused) return c.json({ error: refused.error }, refused.status);
-    try {
-      const useCache = (await run.summary())?.useCache !== false;
-      return c.json(await locked(run, () => call(run, { useCache, deps: auth.quantumDeps })));
-    } catch (error) {
-      if (error instanceof QuantumRefused || error instanceof QuantumBadRequest || error instanceof QuantumLlmFailed) throw error;
-      console.error(error);
-      const message = error instanceof Error && error.message ? error.message : 'unknown error';
-      return c.json({ error: `The model call could not be completed: ${message}`, status: 'UNAVAILABLE' }, 503);
-    } finally {
-      reviews.end(key);
-    }
+    return modelCall(c, `${run.caseName}/${run.runId}/quantum`, 'quantum model call', async () => {
+      try {
+        const useCache = (await run.summary())?.useCache !== false;
+        return c.json(await locked(run, () => call(run, { useCache, deps: auth.quantumDeps })));
+      } catch (error) {
+        if (error instanceof QuantumRefused || error instanceof QuantumBadRequest || error instanceof QuantumLlmFailed) throw error;
+        return callFailed(c, error);
+      }
+    });
   }, false);
 
   app.get('/api/cases/:case/runs/:run/quantum', async (c) => {
@@ -570,20 +599,15 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   app.post('/api/cases/:case/runs/:run/deployment', deploymentRoute(async (run, c) => {
     const body = await parseBody(c, DeploymentComputeRequest);
     if (!body.ok) return body.response;
-    const key = `${run.caseName}/${run.runId}/deployment`;
-    const refused = reviews.begin(key, c.get('user').id, 'deployment model call');
-    if (refused) return c.json({ error: refused.error }, refused.status);
-    try {
-      const useCache = (await run.summary())?.useCache !== false;
-      return c.json(await locked(run, () => computeDeployment(run, { useCache, deps: auth.deploymentDeps })), 201);
-    } catch (error) {
-      if (error instanceof DeploymentRefused || error instanceof DeploymentBadRequest || error instanceof DeploymentLlmFailed) throw error;
-      console.error(error);
-      const message = error instanceof Error && error.message ? error.message : 'unknown error';
-      return c.json({ error: `The model call could not be completed: ${message}`, status: 'UNAVAILABLE' }, 503);
-    } finally {
-      reviews.end(key);
-    }
+    return modelCall(c, `${run.caseName}/${run.runId}/deployment`, 'deployment model call', async () => {
+      try {
+        const useCache = (await run.summary())?.useCache !== false;
+        return c.json(await locked(run, () => computeDeployment(run, { useCache, deps: auth.deploymentDeps })), 201);
+      } catch (error) {
+        if (error instanceof DeploymentRefused || error instanceof DeploymentBadRequest || error instanceof DeploymentLlmFailed) throw error;
+        return callFailed(c, error);
+      }
+    });
   }, false));
 
   app.post('/api/cases/:case/runs/:run/deployment/placement', deploymentRoute(async (run, c) => {
@@ -603,6 +627,9 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     if (!body.ok) return body.response;
     return c.json(await decideDeployment(run, body.data), 201);
   }));
+
+  // Before the pages of the UI (main.ts), which answer any other address with index.html.
+  app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 
   app.onError((error, c) => {
     if (error instanceof BadName) return c.json({ error: error.message }, 400);

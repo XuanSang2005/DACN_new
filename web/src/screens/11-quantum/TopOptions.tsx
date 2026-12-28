@@ -27,8 +27,8 @@ export function TopOptions({ round, names }: { round: RoundView; names: Map<stri
         )}
         {tied > 1 && (
           <p role="status" className="m-0 border-l-2 border-wait pl-2 text-meta text-ink-2">
-            {tied} candidates tie with the leader on every axis and the tax, so the leader is only the tie-break (fewer quanta). Apply
-            characteristics or set ASYNC edges in a new round so the search can tell them apart.
+            {tied} candidates tie with the leader on every axis and the tax, so the leader is only the tie-break: fewer quanta, then the
+            partition id, which means nothing. Apply characteristics or set ASYNC edges in a new round so the search can tell them apart.
           </p>
         )}
         {options.top.length === 0 && <p className="m-0 text-meta text-muted">No candidate: no partition satisfies the hard rules.</p>}

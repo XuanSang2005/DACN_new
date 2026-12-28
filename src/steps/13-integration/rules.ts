@@ -13,9 +13,9 @@ export const RULES = {
 
   // Reflexion (Murphy, Notkin & Sullivan, FSE 1995): convergence "expected and found", divergence "found
   // but not expected", absence "expected but not found". Run at model level between two independent sources.
-  /** A 4.3 relationship's mode differs from its reviewed 4.5 edge, or a 4.5 edge has no relationship. */
+  /** A 4.3 relationship's mode differs from its reviewed 4.5 edge (a mode the model left unknown does not), or a 4.5 edge has no relationship. */
   DIVERGENCE: 'STEP13-DIVERGENCE',
-  /** A 4.3 relationship has no reviewed 4.5 edge, or a step 5 scenario crosses two quanta with no connector. */
+  /** A 4.3 relationship has no reviewed 4.5 edge. */
   ABSENCE: 'STEP13-ABSENCE',
 
   // Mismatch and coupling.
@@ -43,11 +43,11 @@ export const RULES = {
   // Quality scenarios and obligations, in ATAM vocabulary (Kazman, Klein & Clements, CMU/SEI-2000-TR-004).
   /** A step 5 scenario crosses two or more sync connectors under a response-time NFR: a sensitivity point. */
   SYNC_CHAIN: 'STEP13-SYNC-CHAIN',
-  /** A connector touched by characteristics of two or more different qualities: a trade-off point (one parameter, several quality attributes). */
+  /** A connector under characteristics of two or more different qualities, each on both its ends or from one of its requirements: a trade-off point (one parameter, several quality attributes). */
   TRADEOFF_POINT: 'STEP13-TRADEOFF-POINT',
   /** An NFR or constraint that no quantum carries and that is not a deployment concern (PFR-07 shared constraints). */
   UNASSIGNED_OBLIGATION: 'STEP13-UNASSIGNED-OBLIGATION',
-  /** An open Solution Architect question that touches a connector, spans quanta or names no component. */
+  /** An open Solution Architect question that touches a connector, spans quanta, or has no component on record (system-wide, or needed only later). */
   OPEN_QUESTION: 'STEP13-OPEN-QUESTION',
   /** A connector whose edges are all UNKNOWN: neither sync nor async is known. */
   UNKNOWN_MODE: 'STEP13-UNKNOWN-MODE',

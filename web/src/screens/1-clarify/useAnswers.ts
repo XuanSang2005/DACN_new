@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import type { Issue } from '../../api/types';
 import { useRun } from '../../run/context';
 import { answerOf } from './answer-of';
@@ -14,7 +14,7 @@ export interface Answers {
   asked: Issue[];
   /** Design alternatives: noted by step 1, never asked. */
   recorded: Issue[];
-  /** True while the run takes answers: after step 1, or after a build that failed. */
+  /** True while the run takes answers: after step 1, or after a build that ended without a model (a model is never built over). */
   editable: boolean;
   /** The answer of an issue (answer-of.ts); '' when it has none. */
   valueOf: (issue: Issue) => string;
@@ -24,6 +24,11 @@ export interface Answers {
    * build it is the recommended option; once the run has a model it is what the pipeline did.
    */
   assumedFor: (issue: Issue) => string | null;
+  /**
+   * Answers the run was given to a question worded differently from every one of step 1, about a requirement of this question:
+   * they may settle it already. The pipeline does not decide that (src/pipeline/answers.ts), so the question stays open.
+   */
+  maybeFor: (issue: Issue) => string[];
   type: (issue: Issue, text: string) => void;
   submit: () => Promise<void>;
   sending: boolean;
@@ -42,7 +47,7 @@ export function useAnswers(): Answers {
   const asked = detail.issues.filter((i) => i.question !== null);
   const recorded = detail.issues.filter((i) => i.question === null);
   const stoppedInBuild = detail.phase === 'build' && (detail.state === 'failed' || detail.state === 'interrupted');
-  const editable = detail.state === 'awaiting_answers' || stoppedInBuild;
+  const editable = detail.state === 'awaiting_answers' || (stoppedInBuild && detail.model === null);
   const valueOf = (issue: Issue) => answerOf(issue, { editable, drafts: drafts.answers, sent: detail.answers ?? [], carried: drafts.carried?.answers ?? [] });
   /** The open questions of the built model: which unanswered questions went on with an assumption. */
   const decided = detail.model?.openQuestions;
@@ -57,6 +62,11 @@ export function useAnswers(): Answers {
       go('overview'); // follow the build phase instead of staying on the questions
     } catch (e) {
       setError((e as Error).message);
+      // Refused because the run has moved on, e.g. it was answered in another tab: stay on the questions and show how it stands now.
+      if (e instanceof ApiError && e.status === 409) {
+        go('1-clarify');
+        await reload();
+      }
     } finally {
       setSending(false);
     }
@@ -74,6 +84,7 @@ export function useAnswers(): Answers {
       if (!editable && decided) return decided.find((q) => q.id === issue.id)?.assumedAnswer ?? null;
       return recommendedOf(issue);
     },
+    maybeFor: (issue) => (valueOf(issue).trim() !== '' ? [] : decided?.find((q) => q.id === issue.id)?.possiblyAnswered ?? []),
     type: (issue, text) => setDrafts((d) => ({ ...d, answers: { ...d.answers, [issue.id]: text } })),
     submit,
     sending,

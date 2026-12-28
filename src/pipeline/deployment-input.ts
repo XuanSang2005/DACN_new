@@ -1,6 +1,8 @@
 import type { ClarificationRecord } from '../contracts/clarification.js';
+import { digestOf } from '../core/digest.js';
 import { SystemInput } from '../contracts/input.js';
 import type { Connector, DeploymentInput, IntegratedQuantum, LaterQuestion } from '../steps/14-deployment/contract.js';
+import { basisOf } from '../steps/14-deployment/derive.js';
 import { integrationStatus } from './integration-run.js';
 import type { RunHandle } from '../store/run-store.js';
 import { questionKey, resolveAnswers } from './answers.js';
@@ -9,7 +11,7 @@ import { list, object, operationHolders, revisionCharacteristics, revisionCompon
 // Stage 4.8 (ADR 0007 point 2): what the deployment step reads, gathered from the run — the accepted revision's
 // model, step 6, step 1's `later` questions with the Solution Architect's or the assumed answers, step 2's data
 // held by internal components, and stage 4.7's quanta and connectors. Plus the traceability rows of the
-// drill-down (component → requirement / acceptance criterion).
+// drill-down (component → requirement / acceptance criterion). `deploymentInputDigest` says which input a model came from.
 
 /** The request cannot be carried out in the run's present state (HTTP 409). */
 export class DeploymentRefused extends Error {}
@@ -68,7 +70,15 @@ export async function deploymentInput(run: RunHandle, revision: number): Promise
     run.json('1-clarify/output.json'), run.json('answers.json'), run.json('2-workflows/output.json'), revisionComponents(run, revision), revisionCharacteristics(run, revision),
   ]);
 
-  const all = list(model.components).map((c) => ({ id: String(c.id), name: String(c.name ?? c.id), kind: String(c.kind ?? 'component') }));
+  const relationships = list(model.relationships);
+  const all = list(model.components).map((c) => {
+    const duties = list(c.responsibilities);
+    const about = [...duties, ...relationships.filter((r) => r.from === c.id || r.to === c.id)];
+    return {
+      id: String(c.id), name: String(c.name ?? c.id), kind: String(c.kind ?? 'component'), basis: basisOf(about.map((r) => ({ basis: r.basis }))),
+      requirementIds: [...new Set(duties.flatMap((r) => strings(r.sourceRequirementIds)))].sort(),
+    };
+  });
   const internal = new Set(all.filter((c) => c.kind !== 'external_system').map((c) => c.id));
   const holder = operationHolders(components);
   const stores = list(object(workflows).data).flatMap((d) => {
@@ -91,7 +101,7 @@ export async function deploymentInput(run: RunHandle, revision: number): Promise
   return {
     input: parsed.data,
     components: all,
-    relationships: list(model.relationships).map((r) => ({ id: String(r.id), from: String(r.from), to: String(r.to) })),
+    relationships: relationships.map((r) => ({ id: String(r.id), from: String(r.from), to: String(r.to), capability: String(r.capability ?? ''), requirementIds: strings(r.sourceRequirementIds), basis: basisOf([{ basis: r.basis }]) })),
     characteristics: list(characteristics.characteristics).map((c) => ({
       id: String(c.id), quality: String(c.quality), name: String(c.name ?? c.id), sourceRequirementIds: strings(c.sourceRequirementIds),
       componentIds: strings(c.componentIds), goal: String(c.goal ?? ''), conditions: typeof c.conditions === 'string' ? c.conditions : null,
@@ -102,6 +112,14 @@ export async function deploymentInput(run: RunHandle, revision: number): Promise
     stores,
   };
 }
+
+/**
+ * What a model was computed from. What a component rests on and cites, and what a dependency is for and cites, come with the
+ * revision, which never changes, so they are left out: a model computed before the input carried them is still current.
+ */
+export const deploymentInputDigest = (input: DeploymentInput): string => digestOf({
+  ...input, components: input.components.map(({ id, name, kind }) => ({ id, name, kind })), relationships: input.relationships.map(({ id, from, to }) => ({ id, from, to })),
+});
 
 /** One row of the drill-down: a requirement or acceptance criterion a component carries, with its label. */
 export interface TraceRow {

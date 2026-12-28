@@ -1,17 +1,18 @@
 import { digestOf } from '../core/digest.js';
 import { graphvizAvailable, runPlantUml } from '../core/plantuml.js';
+import { tidyLines } from '../core/tidy-lines.js';
 import {
   DecisionRequest, type IntegrationDecision, type IntegrationFinding, type IntegrationInputRaw, type IntegrationOutput, type Resolution, ResolutionRequest,
 } from '../steps/13-integration/contract.js';
 import { type IntegrationKnowledge, loadIntegrationKnowledge } from '../steps/13-integration/knowledge.js';
-import { currentResolutions, decide, type Refusal, resolve } from '../steps/13-integration/review.js';
+import { applies, currentResolutions, decide, type Refusal, resolve } from '../steps/13-integration/review.js';
 import { RULES } from '../steps/13-integration/rules.js';
 import { systemPuml } from '../steps/13-integration/diagram.js';
 import { integrate } from '../steps/13-integration/step.js';
 import { recommendationHash } from '../steps/12-style/step.js';
 import type { StyleRecommendation } from '../steps/12-style/contract.js';
 import type { RunHandle } from '../store/run-store.js';
-import { confirmedQuantum, QuantumRefused } from './quantum-run.js';
+import { confirmedQuantum, QuantumRefused, type StoredSelection } from './quantum-run.js';
 import { currentRevision, isAccepted, list, object, revisionCharacteristics, revisionMapping, strings } from './revision-artefacts.js';
 
 // Stage 4.7 on a run (ADR 0007): assemble the input from the accepted revision, its CURRENT confirmed 4.5
@@ -20,7 +21,8 @@ import { currentRevision, isAccepted, list, object, revisionCharacteristics, rev
 // 13-integration/rev-<n>/: input.json, output.json (with inputDigest and computedAt), findings.json,
 // resolutions.json and decisions.json (append-only), proposals/<hash>.json (what each decision was made on),
 // system.puml and system.svg (the system architecture drawing).
-// Resolutions and decisions are locked to the input digest: any change upstream makes them STALE.
+// Resolutions and decisions are locked to the input digest: any change upstream makes them STALE. They also count only for
+// the finding and the result they were made on, should newer checks give others on the same input.
 
 /** Shapes of the two review requests, for the server's body check. */
 export { DecisionRequest as IntegrationDecisionBody, ResolutionRequest as IntegrationResolutionBody };
@@ -33,6 +35,9 @@ export class IntegrationBadRequest extends Error {}
 const dirOf = (revision: number) => `13-integration/rev-${revision}`;
 
 export type StoredOutput = IntegrationOutput & { inputDigest: string; computedAt: string };
+
+/** What a decision is made on: the result without when and from what it was computed. */
+const proposalHashOf = ({ inputDigest: _d, computedAt: _c, ...output }: StoredOutput): string => digestOf(output);
 
 async function acceptedRevision(run: RunHandle): Promise<number> {
   const revision = await currentRevision(run);
@@ -51,8 +56,11 @@ const NO_DECISION = 'stage 4.6 has no decision';
  */
 const inputDigestOf = (input: IntegrationInputRaw): string => digestOf(input.style.status === 'none' ? { ...input, style: noStyle(NO_DECISION) } : input);
 
-/** The 4.6 bundle the architect approved, when it is the latest decision, on the current recommendation and on these quanta. */
-async function approvedStyle(run: RunHandle, revision: number, groups: string[][]): Promise<StyleInfo> {
+/**
+ * The 4.6 bundle the architect approved, when it is the latest decision, on the current recommendation, on these quanta and
+ * on the reviewed 4.5 problem behind them (as stage 4.6 itself judges it, style-run.ts).
+ */
+async function approvedStyle(run: RunHandle, revision: number, selection: Pick<StoredSelection, 'groups' | 'inputDigest'>): Promise<StyleInfo> {
   const dir = `12-style/rev-${revision}`;
   const decisions = list(await run.json(`${dir}/decisions.json`));
   const last = decisions.at(-1);
@@ -61,10 +69,13 @@ async function approvedStyle(run: RunHandle, revision: number, groups: string[][
   if (last.decision !== 'HUMAN_APPROVED') return noStyle(`the latest 4.6 decision ${last.id} is a rejection`);
   const [recommendation, profile] = await Promise.all([run.json<StyleRecommendation>(`${dir}/output.json`), run.json(`${dir}/profile.json`)]);
   if (!recommendation || recommendationHash(recommendation) !== last.recommendationHash) return noStyle(`the 4.6 recommendation changed after decision ${last.id}`);
-  const profileGroups = (Array.isArray(object(profile).groups) ? object(profile).groups : []) as string[][];
-  if (object(profile).groupsFrom !== 'stage_4_5' || JSON.stringify(profileGroups) !== JSON.stringify(groups)) {
+  const { groupsFrom, groups, inputDigest } = object(profile);
+  const profileGroups = (Array.isArray(groups) ? groups : []) as string[][];
+  if (groupsFrom !== 'stage_4_5' || JSON.stringify(profileGroups) !== JSON.stringify(selection.groups)) {
     return noStyle(`decision ${last.id} was made on other quanta than the confirmed 4.5 selection`);
   }
+  // A profile stored without the digest has only its quanta to compare.
+  if (inputDigest !== undefined && inputDigest !== selection.inputDigest) return noStyle(`decision ${last.id} was made before stage 4.5 changed the problem behind these quanta`);
   const bundle = recommendation.bundles.find((b) => b.l1 === last.l1);
   if (!bundle) return noStyle(`decision ${last.id} names no bundle of the recommendation`);
   const quanta = bundle.quanta.flatMap((q) => {
@@ -141,7 +152,7 @@ export async function assembleInput(run: RunHandle, revision: number): Promise<I
       id: String(q.id), question: String(q.question ?? ''), requirementIds: strings(q.requirementIds), componentIds: strings(q.componentIds),
       relationshipIds: strings(q.relationshipIds), assumedAnswer: typeof q.assumedAnswer === 'string' ? q.assumedAnswer : null, neededBy: String(q.neededBy ?? 'unknown'),
     })),
-    style: await approvedStyle(run, revision, confirmed.selection.groups),
+    style: await approvedStyle(run, revision, confirmed.selection),
   };
 }
 
@@ -192,13 +203,14 @@ export async function integrationStatus(run: RunHandle): Promise<IntegrationStat
     id: 'F0', ruleId: RULES.STALE_QUANTA, severity: 'blocking', path: '', family: 'readiness', atamKind: 'risk', bridge: null, relatedIds: [],
     message: reason ?? 'Something the integration read (the 4.5 selection, the 4.6 decision, the model, step 4–6 or the input) changed after it was computed; compute it again.',
   } : null;
-  const inputDigest = output?.inputDigest ?? null;
+  const inputDigest = output?.inputDigest ?? '';
+  const proposalHash = output ? proposalHashOf(output) : null;
   return {
     revision, accepted: true, reason,
     readiness: { selectionId: now?.selection.id ?? null, groups: now?.selection.groups ?? [], style: now?.style ?? null },
     input: input ?? null, output: output ?? null, findings: findings ?? [], stale, staleFinding,
-    resolutions: (resolutions ?? []).map((r) => ({ ...r, current: !stale && r.inputDigest === inputDigest })),
-    decisions: (decisions ?? []).map((d) => ({ ...d, current: !stale && d.inputDigest === inputDigest })),
+    resolutions: (resolutions ?? []).map((r) => ({ ...r, current: !stale && applies(r, inputDigest, findings ?? []) })),
+    decisions: (decisions ?? []).map((d) => ({ ...d, current: !stale && d.inputDigest === inputDigest && d.proposalHash === proposalHash })),
   };
 }
 
@@ -227,7 +239,7 @@ export async function computeIntegration(run: RunHandle, now = new Date(), optio
     { path: `${dir}/output.json`, kind: 'json', value: output },
     { path: `${dir}/findings.json`, kind: 'json', value: findings },
     { path: `${dir}/system.puml`, kind: 'text', value: puml },
-    ...(drawn.svg ? [{ path: `${dir}/system.svg`, kind: 'text' as const, value: drawn.svg }] : []),
+    ...(drawn.svg ? [{ path: `${dir}/system.svg`, kind: 'text' as const, value: tidyLines(drawn.svg) }] : []),
   ]);
   return integrationStatus(run);
 }
@@ -262,15 +274,14 @@ export async function resolveFinding(run: RunHandle, request: unknown, now = new
 /** Records the architect's decision on the whole result; refused while blocking findings or unresolved warnings remain. */
 export async function decideIntegration(run: RunHandle, request: unknown, now = new Date()): Promise<IntegrationStatus> {
   const s = await current(run);
-  const { inputDigest: _d, computedAt: _c, ...output } = s.output;
-  const proposalHash = digestOf(output);
+  const proposalHash = proposalHashOf(s.output);
   const result = decide({
     findings: s.findings, resolutions: s.resolutions.map(({ current: _, ...r }) => r), earlier: s.decisions.map(({ current: _, ...d }) => d),
     inputDigest: s.output.inputDigest, proposalHash, stale: s.stale, provisionalStyle: s.output.provisional,
   }, request, now);
   if (!result.ok) throw thrown(result);
   const dir = dirOf(s.revision);
-  const resolved = [...currentResolutions(s.resolutions, s.output.inputDigest).values()];
+  const resolved = [...currentResolutions(s.resolutions, s.output.inputDigest, s.findings).values()];
   await run.write([
     { path: `${dir}/proposals/${proposalHash}.json`, kind: 'json', value: { input: s.input, output: s.output, findings: s.findings, resolutions: resolved } },
     { path: `${dir}/decisions.json`, kind: 'json', value: result.decisions },

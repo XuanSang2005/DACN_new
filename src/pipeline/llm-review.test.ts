@@ -258,6 +258,53 @@ describe('review of a later revision', () => {
   });
 });
 
+describe('gaps the restructure loop settled (ADR 0018)', () => {
+  /** Revision 1 after a pass that declined CN1, P1 and M2 and asked about S2; CN2 is what the loop left open, and S1 is covered since. */
+  async function loopRun() {
+    const run = await setup(undefined, 1);
+    const change = (kind: string, id: string, reason: string) => ({ id: 'CHG1', kind, subjectIds: [id], reason, issueIds: [id] });
+    const target = (requirementId: string) => ({ requirementId, criterionIndex: null });
+    await run.writeJson('model.json', { ...(await run.json('model.json')), openIssueIds: ['CN2'] });
+    await run.writeJson('7-restructure/rev-0/output.json', {
+      changes: [change('decline', 'CN1', 'No requirement asks for reminders.'), change('decline', 'S1', 'Old.'), change('decline', 'P1', 'It costs more than it gives.'), change('decline', 'M2', 'It is a target for the whole system.'), change('ask_ba', 'S2', 'The input does not say.')],
+      questions: [{ issueId: 'S2', issueText: 'gap', question: 'Who may cancel late?' }],
+      mapping: { mappings: [{ id: 'M1', target: target('R1'), status: 'covered', componentIds: ['C1'] }, { id: 'M2', target: target('R3'), status: 'partial', componentIds: ['C1'] }], unmapped: [] },
+    });
+    await run.writeJson('5-interactions/rev-1/output.json', {
+      relationships: [],
+      scenarios: [{ id: 'S1', name: 'Book', status: 'covered' }, { id: 'S2', name: 'Cancel late', status: 'partial', uncovered: 'No limit.' }],
+      concerns: [{ id: 'CN1', kind: 'missing_responsibility', description: 'Nobody reminds.' }, { id: 'CN2', kind: 'too_broad', description: 'It does everything.' }],
+    });
+    await run.writeJson('6-characteristics/rev-1/output.json', { characteristics: [], proposals: [{ id: 'P1', componentId: 'C1', reason: 'r' }] });
+    return run;
+  }
+
+  it('go to the review with what was decided on them; the ones still open and those handled since go without', async () => {
+    const model = scripted(reply(fixed));
+    await runLlmReview({ root, run: await loopRun(), revision: 1, config, callStructured: model.fn });
+    const pkg = JSON.parse(model.calls[0]!.messages[1]!.content);
+    const settled = (records: any[]) => Object.fromEntries(records.map((r) => [r.id, r.settled]));
+    expect(settled(pkg.interaction_scenarios.concerns)).toEqual({ CN1: { decision: 'declined', reason: 'No requirement asks for reminders.', question: null }, CN2: undefined });
+    expect(settled(pkg.interaction_scenarios.scenarios)).toEqual({ S1: undefined, S2: { decision: 'asked', reason: 'The input does not say.', question: 'Who may cancel late?' } });
+    expect(settled(pkg.requirement_mapping.mappings)).toEqual({ M1: undefined, M2: { decision: 'declined', reason: 'It is a target for the whole system.', question: null } });
+    expect(settled(pkg.quality_characteristics.proposals)).toMatchObject({ P1: { decision: 'declined' } });
+    // The records themselves are whole, and the prompt says how to read what was added.
+    expect(pkg.interaction_scenarios.concerns[0]).toMatchObject({ kind: 'missing_responsibility', description: 'Nobody reminds.' });
+    expect(model.calls[0]!.messages[0]!.content).toMatch(/A record with settled .*do not report it again/);
+  });
+
+  it('keep their decision when the scenarios have to go for the size of the window', async () => {
+    const run = await loopRun();
+    const interactions = (await run.json('5-interactions/rev-1/output.json'))!;
+    await run.writeJson('5-interactions/rev-1/output.json', { ...interactions, scenarios: Array.from({ length: 40 }, (_, i) => ({ id: `S${i + 3}`, walkthrough: 'x'.repeat(1400) })) });
+    const model = scripted(reply(fixed));
+    await runLlmReview({ root, run, revision: 1, config, callStructured: model.fn });
+    const { scenarios, concerns } = JSON.parse(model.calls[0]!.messages[1]!.content).interaction_scenarios;
+    expect(scenarios).toBe(40);
+    expect(concerns[0].settled).toMatchObject({ decision: 'declined' });
+  });
+});
+
 describe('clarification context', () => {
   it('sends the Solution Architect answers and the assumed answers of open questions, and says how to read them', async () => {
     const run = await setup(undefined, 1);
@@ -325,6 +372,12 @@ describe('deterministic prechecks', () => {
 
   it('counts a system_wide mapping as traced although it names no component', () => {
     expect(unmapped(deterministicPrechecks(['R1', 'R5'], model, mapping('system_wide', []), null))).toEqual([]);
+  });
+
+  it('flags a characteristic whose operations lead to no component, not one on the whole system, which names no operation', () => {
+    const characteristics = { characteristics: [{ id: 'CH1', operationIds: [], componentIds: [] }, { id: 'CH2', operationIds: ['OP1'], componentIds: [] }, { id: 'CH3', operationIds: ['OP1'], componentIds: ['C1'] }] };
+    const checks = deterministicPrechecks(['R1'], model, null, characteristics);
+    expect(checks.filter((c) => c.code === 'GAP-CHARACTERISTIC-UNASSIGNED').flatMap((c) => c.recordIds)).toEqual(['CH2']);
   });
 
   it('still flags a requirement whose mapping is not_covered', () => {

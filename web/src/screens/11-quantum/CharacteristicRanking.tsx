@@ -1,4 +1,4 @@
-import type { RankedCharacteristic } from '../../api/types';
+import type { QuantumComponent, RankedCharacteristic } from '../../api/types';
 import { cx, Sheet } from '../../ui';
 
 const ROLE: Record<RankedCharacteristic['role'], string> = {
@@ -10,15 +10,17 @@ const ROLE: Record<RankedCharacteristic['role'], string> = {
  * so a quantum decision can cite them. Order: BA priority, step 6 records that affect structure, NFR/constraint sources,
  * sources with a number, components. The first three structural kinds drive, the next two are secondary (S19).
  */
-export function CharacteristicRanking({ ranking, names }: { ranking: RankedCharacteristic[]; names: Map<string, string> }) {
+export function CharacteristicRanking({ ranking, components, names }: { ranking: RankedCharacteristic[]; components: QuantumComponent[]; names: Map<string, string> }) {
   if (!ranking.length) return null;
   const driving = ranking.filter((r) => r.role === 'driving').length;
+  const on = (ids: string[]) => (ids.length && ids.length === components.length ? 'every component' : ids.map((id) => names.get(id) ?? id).join(', ') || 'no component');
   return (
     <Sheet strip={['Characteristics ranked from the requirements', `${ranking.length} kinds · ${driving} driving`]}>
       <p className="m-0 border-b border-line-2 px-3.5 py-2 text-meta text-ink-2">
         Ranked by: (1) the highest BA priority of its sources, the NFRs and constraints that state it (a functional requirement is not a source;
         a kind with no source comes after those that have one), (2) step 6 records that affect boundaries, dependencies or coordination,
         (3) the number of sources, (4) of those, the ones with a number, (5) components it applies to. Only BA text counts as evidence.
+        When some records of a kind affect structure, (1), (3), (4) and (5) read only those.
       </p>
       <ol className="m-0 grid list-none gap-px bg-line-2 p-0">
         {ranking.map((r) => (
@@ -35,7 +37,7 @@ export function CharacteristicRanking({ ranking, names }: { ranking: RankedChara
               {' '}· measurable {r.measurable.join(', ') || 'none'}
             </span>
             <span className="text-tag text-muted">
-              {r.characteristicIds.map((id, i) => `${id} ${r.names[i]}`).join('; ')} — on {r.components.map((id) => names.get(id) ?? id).join(', ') || 'no component'}
+              {r.characteristicIds.map((id, i) => `${id} ${r.names[i]}`).join('; ')} — on {on(r.components)}
             </span>
             {r.flags.map((f) => <span key={f} className="text-tag text-wait">⚠ {f}</span>)}
           </li>

@@ -4,6 +4,7 @@ import { plural } from '../../pipeline/format';
 import { useRun } from '../../run/context';
 import { Button, Sheet, Spinner } from '../../ui';
 import { GroupEditor } from './GroupEditor';
+import { splitExternal } from './grouping';
 import { styleName } from './names';
 import type { useStyle } from './useStyle';
 
@@ -27,7 +28,7 @@ export function QuantaPanel({ status, names, style, quantum }: Props) {
   const stale = selection !== null && quantum?.recheck?.status === 'STALE';
   const error = style.error?.action === 'compute' ? style.error : null;
   const busy = style.busy === 'compute' || style.running;
-  const components = (detail.model?.components ?? []).map((c) => ({ id: c.id, name: c.name }));
+  const { own, external } = splitExternal(detail.model?.components ?? []);
 
   const run = async (groups?: string[][]) => {
     setPending(null);
@@ -91,7 +92,7 @@ export function QuantaPanel({ status, names, style, quantum }: Props) {
         {profile && !pending && !editing && status.answers.length > 0 && <p className="m-0 text-tag text-muted">Computing again clears the saved answers.</p>}
       </div>
       {editing && (
-        <GroupEditor components={components} initial={profile?.groups ?? selection?.groups ?? null} busy={busy}
+        <GroupEditor components={own} external={external} initial={profile?.groups ?? selection?.groups ?? null} busy={busy}
           onCompute={(groups) => ask(groups)} onCancel={() => setEditing(false)} />
       )}
     </Sheet>

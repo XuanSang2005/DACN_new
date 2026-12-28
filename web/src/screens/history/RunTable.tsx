@@ -4,7 +4,7 @@ import { fmtMs, fmtNum, label, plural } from '../../pipeline/format';
 import { HEAD, ROW } from '../../records/table';
 import { cx, StateDot, stateText, TAG } from '../../ui';
 import { useScrollFade } from '../../ui/useScrollFade';
-import { shortModel, started, took } from './history';
+import { replies, shortModel, started, took } from './history';
 
 // One line per run: when it started, its state, what it produced, what is still open for the Solution Architect,
 // the review decision and what the LLM cost. A line is a link that opens the run.
@@ -76,7 +76,7 @@ function Line({ run: r, href, current }: { run: RunHistory; href: string; curren
       </span>
       <span role="cell" className="min-w-0">
         <span className="font-mono text-meta">{shortModel(r.llmModel) ?? '–'}</span>
-        {r.useCache !== null && <span className={SUB}>{r.useCache ? 'LLM replies reused' : 'new LLM calls'}</span>}
+        {replies(r) && <span className={SUB}>{replies(r)}</span>}
       </span>
       <span role="cell" className="min-w-0 whitespace-nowrap font-mono text-meta">
         {r.cost.calls > 0 ? (

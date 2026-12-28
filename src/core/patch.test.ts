@@ -177,6 +177,36 @@ describe('core/patch.ts', () => {
     expect(out.relationships.map((r) => r.id)).toEqual(['REL1', 'REL2', 'REL4']);
   });
 
+  describe('no id is given out twice', () => {
+    it('a responsibility merged away keeps its number, also as the highest one of its component', () => {
+      // Run mama-crm/cmp-sonnet56-mama-crm-r2, pass 0: C9.R2 was merged into C9.R1 and the same pass gave C9.R2 to another obligation.
+      const { model: out, outcomes } = applyPatch(model, [
+        { op: 'merge_responsibility', responsibilityId: 'C2.R3', into: 'C2.R1', text: 't' },
+        { op: 'add_responsibility', componentId: 'C2', text: 'Mới.', sourceRequirementIds: ['R4'], basis: 'explicit' },
+      ]);
+      expect(outcomes[1]).toMatchObject({ subjectIds: ['C2.R4', 'C2'] });
+      expect(comp(out, 'C2').responsibilities.map((r) => r.id)).toEqual(['C2.R1', 'C2.R2', 'C2.R4']);
+    });
+
+    it('what the patch itself adds and takes out again does not come back either', () => {
+      const added: PatchOp = { op: 'add_component', id: 'C4', name: 'n', kind: 'component', purpose: 'p', boundaryRationale: null };
+      const { model: out, outcomes } = applyPatch(model, [rel(), { op: 'drop_relationship', relationshipId: 'REL4' }, rel(), added, { op: 'remove_component', componentId: 'C4' }, added]);
+      expect(out.relationships.map((r) => r.id)).toEqual(['REL1', 'REL2', 'REL3', 'REL5']);
+      expect(outcomes[5]).toEqual({ status: 'rejected', reason: 'duplicate_id' });
+    });
+
+    it('nor does one an earlier patch took out, when the caller names it', () => {
+      const retired = Object.freeze(['C4', 'C1.R5', 'REL6']);
+      const { outcomes } = applyPatch(model, [
+        { op: 'add_component', id: 'C4', name: 'n', kind: 'component', purpose: 'p', boundaryRationale: null },
+        { op: 'add_component', id: 'C5', name: 'n', kind: 'component', purpose: 'p', boundaryRationale: null },
+        { op: 'add_responsibility', componentId: 'C1', text: 'Mới.', sourceRequirementIds: [], basis: 'inferred' },
+        rel(),
+      ], retired);
+      expect(outcomes.map((o) => (o.status === 'applied' ? o.subjectIds[0] : o.reason))).toEqual(['duplicate_id', 'C5', 'C1.R6', 'REL7']);
+    });
+  });
+
   it('every op and outcome parses', () => {
     const ops: PatchOp[] = [{ op: 'add_component', id: 'C4', name: 'n', kind: 'component', purpose: 'p', boundaryRationale: null }, rel(), { op: 'merge_responsibility', responsibilityId: 'C2.R2', into: 'C2.R1', text: 't' }];
     for (const op of ops) expect(PatchOp.safeParse(op).success).toBe(true);

@@ -24,7 +24,10 @@ export interface LlmConfig {
   model: string;
   timeoutMs: number;
   maxRetries: number;
-  /** null: not sent, the provider default applies (Kimi K3: max). */
+  /**
+   * null: LLM_REASONING_EFFORT is not set. A call that names no effort of its own then sends none, and the provider's default
+   * applies (Kimi K3: max): those of stages 4.4, 4.5 and 4.8. Steps 1-7 name `low` (pipeline/run.ts).
+   */
   reasoningEffort: ReasoningEffort | null;
   /** Sent as max_completion_tokens. */
   maxOutputTokens: number;
@@ -33,6 +36,9 @@ export interface LlmConfig {
 }
 
 type Env = Record<string, string | undefined>;
+
+/** The smallest context window that leaves room for the stage 4.4 review (pipeline/llm-review.ts). */
+const MIN_CONTEXT_TOKENS = 2048;
 
 function integer(env: Env, name: string, fallback: number, min: number): number {
   const raw = env[name]?.trim();
@@ -55,6 +61,8 @@ export function loadConfig(env: Env): LlmConfig {
   if (effort !== null && !(REASONING_EFFORTS as readonly string[]).includes(effort)) {
     throw new Error(`Environment variable LLM_REASONING_EFFORT must be one of ${REASONING_EFFORTS.join(', ')}.`);
   }
+  // Only stage 4.4 reads this one, and takes its default for a value it cannot use: `8k` is refused here, like the other numbers.
+  integer(env, 'LLM_CONTEXT_TOKENS', MIN_CONTEXT_TOKENS, MIN_CONTEXT_TOKENS);
   return {
     baseUrl: env.LLM_BASE_URL!.trim().replace(/\/+$/, ''),
     apiKey: env.LLM_API_KEY!.trim(),
@@ -63,7 +71,9 @@ export function loadConfig(env: Env): LlmConfig {
     maxRetries: integer(env, 'LLM_MAX_RETRIES', 2, 0),
     reasoningEffort: effort as ReasoningEffort | null,
     maxOutputTokens: integer(env, 'LLM_MAX_OUTPUT_TOKENS', 32_768, 1),
-    // run-case with two restructure passes makes about 25 calls (measured 18/11/2026); 40 leaves room for retries.
+    // On the largest case run-case makes 15 calls up to the first restructure pass (27/12/2026). A pass makes 3 to 6: patch,
+    // remap and concerns, then the scenarios it touched (ADR 0018), the modes of the dependencies it added and the proposals
+    // when it moved an operation. So three passes end at 33 at most. 40 leaves room for retries.
     maxCalls: integer(env, 'LLM_MAX_CALLS', 40, 1),
   };
 }

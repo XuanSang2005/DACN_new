@@ -79,14 +79,36 @@ describe('GitHub sign-in', () => {
     expect(await server.users.listUsers()).toHaveLength(1);
   });
 
-  it('links an existing account whose email is the primary verified GitHub email', async () => {
-    const github = fakeGithub({ id: 7, login: 'dev', name: null, avatar_url: null }, [{ email: 'dev@example.org', primary: true, verified: true }]);
+  it('does not link an account that has a password: whoever registered the address first would keep access to it', async () => {
+    const github = fakeGithub({ id: 7, login: 'dev', name: null, avatar_url: null }, [{ email: 'Dev@example.org', primary: true, verified: true }]);
     server = testServer(['clinic'], { github: GITHUB, fetch: github.fetch });
-    const cookie = await server.signUp('dev@example.org', 'correct horse', 'Dev');
+    const cookie = await server.signUp('dev@example.org', 'correct horse', 'Dev'); // nobody checked that the address is theirs
     const { user } = await (await server.call('/api/auth/me', {}, cookie)).json();
     const res = await signInWithGithub();
-    expect((await (await server.call('/api/auth/me', {}, cookieOf(res))).json()).user).toEqual(user);
-    expect((await server.users.userById(user.id))?.githubId).toBe('7');
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/#/login?error=github-email');
+    expect(cookieOf(res)).toBeNull();
+    expect(await server.users.userById(user.id)).toMatchObject({ githubId: null, avatarUrl: null });
+    expect(await server.users.listUsers()).toHaveLength(1);
+    // The password still signs in, and to that account only.
+    expect((await server.call('/api/auth/login', { body: { email: 'dev@example.org', password: 'correct horse' } })).status).toBe(200);
+  });
+
+  it('links an account without a password whose email is the primary verified GitHub email', async () => {
+    const github = fakeGithub({ id: 7, login: 'dev', name: null, avatar_url: null }, [{ email: 'dev@example.org', primary: true, verified: true }]);
+    server = testServer(['clinic'], { github: GITHUB, fetch: github.fetch });
+    await server.users.createUser({ id: 'u1', email: 'dev@example.org', name: 'Dev', passwordHash: null, githubId: null, avatarUrl: null });
+    const res = await signInWithGithub();
+    expect(res.headers.get('location')).toBe('/#/');
+    expect((await (await server.call('/api/auth/me', {}, cookieOf(res))).json()).user).toMatchObject({ id: 'u1', name: 'Dev' });
+    expect((await server.users.userById('u1'))?.githubId).toBe('7');
+  });
+
+  it('signs in to an account that was linked before, also when it has a password', async () => {
+    const github = fakeGithub({ id: 7, login: 'dev' }, [{ email: 'dev@example.org', primary: true, verified: true }]);
+    server = testServer(['clinic'], { github: GITHUB, fetch: github.fetch });
+    await server.users.createUser({ id: 'u1', email: 'dev@example.org', name: 'Dev', passwordHash: 'scrypt$x', githubId: '7', avatarUrl: null });
+    expect((await (await server.call('/api/auth/me', {}, cookieOf(await signInWithGithub()))).json()).user).toMatchObject({ id: 'u1' });
   });
 
   it('does not link by an unverified email: a new account without email', async () => {

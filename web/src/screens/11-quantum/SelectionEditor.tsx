@@ -4,6 +4,7 @@ import { useRun } from '../../run/context';
 import { Button, cx, INPUT, QuantaAssign, Segments, Sheet, TAG, toGroups } from '../../ui';
 import { ActionNote } from './ActionNote';
 import { GuardCheck } from './GuardCheck';
+import { RestsOnLabels } from './RestsOnLabels';
 import { useSelectionDraft } from './review-drafts';
 import { guardPasses, guardVerdict, sameGroups } from './selection';
 import { pickBase, startSelection } from './selection-draft';
@@ -14,6 +15,7 @@ interface Props {
   draftKey: string;
   round: RoundView;
   components: QuantumComponent[];
+  names: Map<string, string>;
   /** Who recorded the round, to start the actor field with. */
   actor: string;
   q: QuantumActions;
@@ -23,7 +25,7 @@ interface Props {
  * Pick option A/B/C (or the leader) as a base, edit it, check it with the guard, then confirm it. The base, the
  * quanta, the actor and the rationale are one draft, kept while the reviewer is on another step (review-drafts.ts).
  */
-export function SelectionEditor({ draftKey, round, components, actor, q }: Props) {
+export function SelectionEditor({ draftKey, round, components, names, actor, q }: Props) {
   const { caseName, run } = useRun();
   const ids = components.map((c) => c.id);
   const options = round.count?.options ?? [];
@@ -45,6 +47,7 @@ export function SelectionEditor({ draftKey, round, components, actor, q }: Props
             options={[...options.map((o) => ({ id: o.option as OptionLabel | 'leader', text: `${o.option} · k=${o.k}` })), { id: 'leader', text: 'Leader' }]} />
         </div>
         {options.length === 0 && <p className="m-0 text-muted">Ask the LLM for quantum counts to get options A/B/C, or edit the leader’s partition.</p>}
+        <RestsOnLabels round={round} names={names} />
         <QuantaAssign components={components} draft={draft.quanta} onChange={(quanta) => setDraft((d) => ({ ...d, quanta }))} idPrefix={`sel-${round.round}`} />
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" disabled={q.locked || groups.length === 0} onClick={() => void q.guard(groups, draft.base)} title="The guard: hard rules and the quantum-count limits">Check the partition</Button>

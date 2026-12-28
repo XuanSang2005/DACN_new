@@ -164,7 +164,6 @@ export function scoreL2(p: Prepared, S: Style, q: PreparedQuantum, piRaw: number
 
 export function chooseL2(p: Prepared, S: Style, q: PreparedQuantum, piRaw: number, overrides: Overrides): QuantumChoice {
   const P = p.k.params;
-  const lam = lambda(P);
   const o = overrides.get(`${S}|${q.id}`);
   const { candidates, excluded } = scoreL2(p, S, q, piRaw, overrideFor(overrides, S, q.id));
   let best = candidates[0] ?? null;
@@ -177,23 +176,28 @@ export function chooseL2(p: Prepared, S: Style, q: PreparedQuantum, piRaw: numbe
     }
   }
   const runnerUp = candidates.find((c) => c !== best) ?? null;
-  const flags: string[] = [];
-  if (best) {
-    if (runnerUp && !forced && best.final - runnerUp.final < lam * P.l2TossUpRaw) flags.push('L2_TOSS_UP');
-    if (best.c < P.weakCompat) flags.push('WEAK_COMPAT');
-    if (best.fit < 0.5 + lam * (P.lowFitRaw - 0.5) - EPS) flags.push('LOW_FIT');
-    if (best.style === 'event_driven' && !q.edaStructure) flags.push('L2_STYLE_UNSUPPORTED_BY_STRUCTURE');
-    if (p.k.eventualStyles.has(best.style) && q.atomic) flags.push('EVENTUAL_ON_ATOMIC');
-  }
+  const tied = best !== null && runnerUp !== null && !forced && best.final - runnerUp.final < lambda(P) * P.l2TossUpRaw;
+  const flags = best ? [...(tied ? ['L2_TOSS_UP'] : []), ...choiceFlags(p, q, best)] : [];
   return { quantumId: q.id, best, runnerUp, candidates, excluded, forced, flags };
 }
 
-/** N_q = 1: the quantum takes the system style; Fit is that style's fit for the quantum, C = 1. */
+/** The flags of a quantum's style on its own, whatever it was chosen from: the same with one quantum as with several. */
+function choiceFlags(p: Prepared, q: PreparedQuantum, best: L2Candidate): string[] {
+  const P = p.k.params;
+  const flags: string[] = [];
+  if (best.c < P.weakCompat) flags.push('WEAK_COMPAT');
+  if (best.fit < 0.5 + lambda(P) * (P.lowFitRaw - 0.5) - EPS) flags.push('LOW_FIT');
+  if (best.style === 'event_driven' && !q.edaStructure) flags.push('L2_STYLE_UNSUPPORTED_BY_STRUCTURE');
+  if (p.k.eventualStyles.has(best.style) && q.atomic) flags.push('EVENTUAL_ON_ATOMIC');
+  return flags;
+}
+
+/** N_q = 1: the quantum takes the system style; Fit is that style's fit for the quantum, C = 1. No other L2 style to tie with. */
 function singleChoice(p: Prepared, S: Style, q: PreparedQuantum): QuantumChoice {
   let fit = 0;
   for (const [char, w] of Object.entries(q.pool.weights)) fit += w * cellScore(q.pool.pooled, S, char);
   const best: L2Candidate = { style: S, fit, c: 1, final: fit, cOverridden: false };
-  return { quantumId: q.id, best, runnerUp: null, candidates: [best], excluded: [], forced: false, flags: [] };
+  return { quantumId: q.id, best, runnerUp: null, candidates: [best], excluded: [], forced: false, flags: choiceFlags(p, q, best) };
 }
 
 // Bundles ----------------------------------------------------------------------------------------
@@ -223,6 +227,16 @@ export function buildBundles(p: Prepared, settings: Settings, overrides: Overrid
   });
   return { l1, bundles };
 }
+
+/**
+ * Below this gap in B the first bundle has no lead to recommend it by (STEP12-NO-CLEAR-WINNER). The 4.6 screen words
+ * its headline by the same number, NO_WINNER in web/src/screens/12-style/lead.ts, which cannot import this one:
+ * change both together.
+ */
+export const NO_WINNER = 0.01;
+
+/** The bundles less than NO_WINNER below the first, the first included. `bundles` is ranked, as buildBundles returns it. */
+export const closeToFirst = (bundles: readonly Bundle[]): Bundle[] => bundles.filter((b) => bundles[0]!.b - b.b < NO_WINNER - EPS);
 
 /** Share of the (π, μ) sweep (report 3.6) that keeps the bundle order. */
 export function bundleOrderStability(p: Prepared, overrides: Overrides, order: Style[]): number | null {

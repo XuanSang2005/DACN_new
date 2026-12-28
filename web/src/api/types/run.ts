@@ -60,11 +60,14 @@ export interface Finding {
 }
 
 export interface OpenQuestion {
+  /** I1, ... from step 1, RQ1, ... from step 7 (Q1, ... in runs stored before 2026-12-27), CH1, ... from the step 6 characteristic that asks it. */
   id: string;
   requirementIds: string[];
   question: string;
   /** The recommended option the pipeline went on with, not confirmed by the Solution Architect; null or absent when nothing was assumed. */
   assumedAnswer?: string | null;
+  /** Answers worded for another question that may answer this one too (src/pipeline/answers.ts). */
+  possiblyAnswered?: string[];
   neededBy: string;
   componentIds: string[];
   responsibilityIds: string[];
@@ -96,6 +99,8 @@ export interface RunSummary {
   phase?: string;
   status?: string;
   useCache?: boolean;
+  /** Why the run ended without a result, in one line (src/store/run-end.ts); absent when it finished. */
+  error?: string;
   rows: Row[];
   loop: { stopped: string; revision: number; openIssueIds: string[] } | null;
 }

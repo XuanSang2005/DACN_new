@@ -1,6 +1,7 @@
+import { EventEmitter } from 'node:events';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createSchema } from './pg-pool.js';
+import { createSchema, openPool, shownUrl, StoreUnavailable, surviveLostConnections, unusable } from './pg-pool.js';
 import { databaseUrl, PgRunStore } from './pg-run-store.js';
 import { PgUserStore } from './pg-user-store.js';
 
@@ -55,6 +56,52 @@ describe('createSchema', () => {
   });
 });
 
+describe('surviveLostConnections', () => {
+  it('logs one line when PostgreSQL drops its connections, idle ones and one in use, and goes on', () => {
+    const pool = new EventEmitter();
+    const client = new EventEmitter();
+    const log: string[] = [];
+    surviveLostConnections(pool, (line) => log.push(line));
+    pool.emit('connect', client);
+    // An `error` event nobody listens to is thrown, and ends the process.
+    expect(() => client.emit('error', new Error('terminated'))).not.toThrow();
+    for (let i = 0; i < 4; i++) expect(() => pool.emit('error', new Error('terminating connection due to administrator command'))).not.toThrow();
+    expect(log).toEqual(['PostgreSQL closed a connection (terminating connection due to administrator command); the next query opens a new one.']);
+  });
+});
+
+describe('unusable', () => {
+  const URL_WITH_PASSWORD = 'postgres://ba:s3cret%40x@db.example.org:5433/dacn?sslmode=require';
+
+  it('says that PostgreSQL is not running and how to start it', () => {
+    // What Node gives for a name with two addresses: no message at all.
+    const refused = Object.assign(new AggregateError([new Error('connect ECONNREFUSED ::1:5432'), new Error('connect ECONNREFUSED 127.0.0.1:5432')]), { code: 'ECONNREFUSED' });
+    const { message } = unusable('postgres://localhost:5432/dacn', refused);
+    expect(message).toMatch(/^PostgreSQL is not running at postgres:\/\/localhost:5432\/dacn \(DATABASE_URL\)\. Start it/);
+    expect(message).toContain('brew services start');
+    expect(message).toContain('systemctl start postgresql');
+    expect(message).not.toContain('pnpm db init');
+  });
+
+  it('tells a missing database from other trouble, and never shows the password', () => {
+    const missing = unusable(URL_WITH_PASSWORD, Object.assign(new Error('database "dacn" does not exist'), { code: '3D000' }));
+    expect(missing.message).toBe('PostgreSQL has no database at postgres://db.example.org:5433/dacn (DATABASE_URL). Create it with `pnpm db init`.');
+    const other = unusable(URL_WITH_PASSWORD, Object.assign(new Error('password authentication failed for user "ba"'), { code: '28P01' }));
+    expect(other.message).toBe('PostgreSQL cannot be used at postgres://db.example.org:5433/dacn (DATABASE_URL): password authentication failed for user "ba".');
+    expect(unusable(URL_WITH_PASSWORD, new AggregateError([new Error('one'), new Error('two')])).message).toContain(': one; two.');
+    for (const e of [missing, other]) expect(e).toBeInstanceOf(StoreUnavailable);
+  });
+
+  it('shows an address without its user, password and options', () => {
+    expect(shownUrl(URL_WITH_PASSWORD)).toBe('postgres://db.example.org:5433/dacn');
+    expect(shownUrl('not an address')).toBe('the address given');
+  });
+
+  it('is what opening a pool on a closed port throws', async () => {
+    await expect(openPool('postgres://localhost:1/dacn', 'select 1')).rejects.toThrow(/^PostgreSQL is not running at postgres:\/\/localhost:1\/dacn/);
+  });
+});
+
 // Against the database of DATABASE_URL, in a schema of its own; skipped when it cannot be reached.
 const url = databaseUrl();
 const schema = `test_pool_${process.pid}_${Date.now()}`;
@@ -86,6 +133,30 @@ describe.skipIf(!reachable)('openPool on PostgreSQL', () => {
       expect(await second.hasRun('clinic', 'r1')).toBe(true);
     } finally {
       await Promise.all(stores.map((s) => s.close()));
+    }
+  });
+
+  it('goes on after the server closed its connections: an idle one, and one in the middle of a transaction', async () => {
+    const pool = await openPool(url, 'select 1');
+    const terminate = (pid: number) => admin((c) => c.query('select pg_terminate_backend($1)', [pid]));
+    const pidOf = async (client: { query: pg.Pool['query'] }) => (await client.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!.pid;
+    try {
+      const idle = await pidOf(pool);
+      const lost = new Promise((resolve) => pool.once('error', resolve));
+      await terminate(idle);
+      await lost;
+      expect(await pidOf(pool)).not.toBe(idle);
+
+      const client = await pool.connect();
+      await client.query('begin');
+      const gone = new Promise((resolve) => client.once('end', () => resolve(null)));
+      await terminate(await pidOf(client as never));
+      await gone;
+      await expect(client.query('select 1')).rejects.toThrow();
+      client.release();
+      expect((await pool.query('select 1 as one')).rows).toEqual([{ one: 1 }]);
+    } finally {
+      await pool.end();
     }
   });
 });

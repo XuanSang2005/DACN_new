@@ -34,8 +34,8 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install Graphviz
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends graphviz
+      - name: Install Graphviz and a font with the widths of Arial
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends graphviz fonts-liberation
 
       - name: Cache PlantUML
         id: plantuml

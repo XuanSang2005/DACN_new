@@ -4,7 +4,7 @@ import { ScrollX } from '../../layout/ScrollX';
 import { cx, Sheet } from '../../ui';
 import { KIND, SAGA_RATINGS } from './labels';
 
-const COLS = 'grid-cols-[44px_96px_88px_minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(150px,1fr)]';
+const COLS = 'grid-cols-[62px_96px_88px_minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(150px,1fr)]';
 const UNKNOWN = 'text-wait';
 
 function Triple({ c }: { c: Connector }) {
@@ -29,7 +29,7 @@ export function ConnectorTable({ connectors }: { connectors: Connector[] }) {
     <Sheet strip={['Connectors', `${connectors.length}`]}>
       {connectors.length === 0 ? <p className={NONE}>No connector: no relationship or store crosses two quanta.</p> : (
         <ScrollX>
-          <div role="table" aria-label="Connectors between quanta" className="min-w-[820px]">
+          <div role="table" aria-label="Connectors between quanta" className="min-w-[838px]">
             <div role="row" className={cx(HEAD, COLS)}>
               <span role="columnheader">ID</span>
               <span role="columnheader">FROM → TO</span>
@@ -41,7 +41,9 @@ export function ConnectorTable({ connectors }: { connectors: Connector[] }) {
             {connectors.map((c) => (
               <div key={c.id} className="border-b border-line-2">
                 <div role="row" className={cx(ROW, COLS, 'border-b-0')}>
-                  <span role="cell" className="font-mono text-tag font-semibold">{c.id}</span>
+                  <span role="cell" className="whitespace-nowrap font-mono text-tag font-semibold">
+                    {c.id}{c.evidence === 'unknown' && <span className={UNKNOWN} title="Every dependency it carries is unknown: it needs Solution Architect confirmation"> (?)</span>}
+                  </span>
                   <span role="cell" className="font-mono text-tag">{c.fromQuantum} → {c.toQuantum}</span>
                   <span role="cell" className={cx('font-semibold', c.kind === 'unknown' && UNKNOWN)}>{KIND[c.kind]}</span>
                   <span role="cell" className="font-mono text-tag"><Triple c={c} /></span>

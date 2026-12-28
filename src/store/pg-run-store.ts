@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { readEnvFile } from '../core/env.js';
-import { openPool } from './pg-pool.js';
-import type { Artefact, RunStore, Summary } from './run-store.js';
+import { openPool, unusable } from './pg-pool.js';
+import type { Artefact, ReplyCount, RunStore, Summary } from './run-store.js';
 
 // The run store on PostgreSQL (docs/adr/0002-runs-in-postgresql.md). Two tables: `runs`, one row per run
 // with its summary and the columns a list needs, and `artefacts`, one row per file a run would
@@ -42,6 +42,8 @@ create index if not exists runs_owner on runs (owner_id, case_name);
 `;
 
 const ENSURE = 'insert into runs (case_name, run_id) values ($1, $2) on conflict do nothing';
+/** By start time; a run that has recorded nothing yet, by when it was created. */
+const NEWEST = 'coalesce(started_at, created_at) desc, run_id desc';
 const str = (v: unknown) => (typeof v === 'string' ? v : null);
 const time = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : null);
 /** PostgreSQL text cannot hold a NUL character; a log line with one loses it. */
@@ -63,8 +65,8 @@ export class PgRunStore implements RunStore {
   }
   async listRuns(caseName: string, ownerId?: string) {
     const res = ownerId === undefined
-      ? await this.pool.query<{ run_id: string }>('select run_id from runs where case_name = $1 order by run_id desc', [caseName])
-      : await this.pool.query<{ run_id: string }>('select run_id from runs where case_name = $1 and owner_id = $2 order by run_id desc', [caseName, ownerId]);
+      ? await this.pool.query<{ run_id: string }>(`select run_id from runs where case_name = $1 order by ${NEWEST}`, [caseName])
+      : await this.pool.query<{ run_id: string }>(`select run_id from runs where case_name = $1 and owner_id = $2 order by ${NEWEST}`, [caseName, ownerId]);
     return res.rows.map((r) => r.run_id);
   }
   async runOwner(caseName: string, runId: string) {
@@ -105,7 +107,7 @@ export class PgRunStore implements RunStore {
       );
       await client.query('commit');
     } catch (error) {
-      await client.query('rollback');
+      await client.query('rollback').catch(() => undefined); // a lost connection refuses this too: the first error is the one to report
       throw error;
     } finally {
       client.release();
@@ -127,6 +129,14 @@ export class PgRunStore implements RunStore {
       [caseName, runId, suffix],
     );
     return res.rows.map(PgRunStore.artefact);
+  }
+  async countReplies(caseName: string) {
+    const res = await this.pool.query<ReplyCount & { run_id: string }>(
+      `select run_id, count(*)::int as stored, (count(*) filter (where json->>'cached' = 'true'))::int as reused
+       from artefacts where case_name = $1 and path ~ '^[1-7]-.*/raw[.]json$' and json is not null group by run_id order by run_id`,
+      [caseName],
+    );
+    return new Map(res.rows.map(({ run_id, stored, reused }) => [run_id, { stored, reused }]));
   }
   async appendText(caseName: string, runId: string, path: string, text: string) {
     await this.pool.query(
@@ -158,7 +168,11 @@ export async function createDatabase(url: string): Promise<boolean> {
   const admin = new URL(url);
   admin.pathname = '/postgres';
   const client = new pg.Client({ connectionString: admin.toString() });
-  await client.connect();
+  try {
+    await client.connect();
+  } catch (error) {
+    throw unusable(url, error);
+  }
   try {
     if ((await client.query('select 1 from pg_database where datname = $1', [name])).rowCount === 1) return false;
     await client.query(`create database "${name}"`);

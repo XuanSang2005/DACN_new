@@ -3,7 +3,7 @@ import type { AtamKind, CheckFamily, Connector } from '../../api/types';
 // Words the 4.7 screen shows for the records' enums.
 
 export const FAMILY: Record<CheckFamily, { title: string; source: string }> = {
-  reflexion: { title: 'Model against quanta', source: 'The 4.3 relationships against the reviewed 4.5 edges, and the scenarios against the connectors' },
+  reflexion: { title: 'Model against quanta', source: 'The 4.3 relationships against the reviewed 4.5 edges' },
   mismatch: { title: 'Mismatch & coupling', source: 'Where the styles of two connected quanta do not fit together, and how tightly they are coupled' },
   quality: { title: 'Quality scenarios & obligations', source: 'Whether each connector meets the quality scenarios and obligations it carries' },
   readiness: { title: 'Readiness', source: 'What the proposal still lacks' },
@@ -35,4 +35,5 @@ export const SAGA_RATINGS: Record<string, [string, string, string]> = {
   Anthology: ['very low', 'high', 'very high'],
 };
 
-export const styleText = (style: string) => (style === 'unknown' ? 'style unknown' : style.replaceAll('_', ' '));
+/** `event_driven` → event-driven, as the drawing writes it (13-integration/diagram.ts). */
+export const styleText = (style: string) => (style === 'unknown' ? 'style unknown' : style.replace(/_(based|driven)\b/g, '-$1').replaceAll('_', ' '));

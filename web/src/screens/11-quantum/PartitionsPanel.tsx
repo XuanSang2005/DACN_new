@@ -46,7 +46,7 @@ export function PartitionsPanel({ round, current, names, q }: Props) {
                     <b>{o.title ?? o.llmIds.join(', ')}</b>
                     <span className="font-mono text-tag text-muted"> {o.llmIds.join(', ')}{o.origin === 'BOTH' ? ` = search ${o.id}` : ''}</span>
                     {offered && <span className="text-ink-2"> · rank {offered.rank} · score {offered.score}</span>}
-                    {!offered && shown && <span className="text-bad"> · unacceptable, not offered · score {shown.score}</span>}
+                    {!offered && shown && <span className="text-bad"> · unacceptable · score {shown.score}</span>}
                     {!shown && <span className="text-muted"> · not listed among the candidates of this round</span>}
                   </span>
                   {shown && groupLines(shown.groups, names).map((line) => <span key={line} className="text-ink-2">{line}</span>)}

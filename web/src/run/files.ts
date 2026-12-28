@@ -4,7 +4,7 @@ import { useRun } from './context';
 
 // Artefacts of the run on screen, loaded through the run's cache (context.tsx).
 
-/** Loads one artefact; `undefined` while loading, `null` when the step did not write it. */
+/** Loads one artefact; `undefined` until there is an answer (a request that fails is sent again), `null` when the step did not write it. */
 export function useFile<T>(path: string | null): T | null | undefined {
   const { load } = useRun();
   const [state, setState] = useState<{ path: string | null; value: T | null | undefined }>({ path, value: undefined });
@@ -15,7 +15,7 @@ export function useFile<T>(path: string | null): T | null | undefined {
       return;
     }
     setState((s) => (s.path === path ? s : { path, value: undefined }));
-    load<T>(path).then((value) => live && setState({ path, value })).catch(() => live && setState({ path, value: null }));
+    void load<T>(path).then((value) => live && setState({ path, value }));
     return () => {
       live = false;
     };

@@ -215,7 +215,9 @@ export function deterministicPrechecks(requirementIds: string[], model: Record<s
     }
   }
   for (const characteristic of asList(asObject(characteristics).characteristics)) {
-    if (typeof characteristic.id === 'string' && !(Array.isArray(characteristic.componentIds) && characteristic.componentIds.length)) {
+    // Step 6 names no operation for a need on the system as a whole, so it is on no component by design (docs/adr/0019).
+    const wholeSystem = Array.isArray(characteristic.operationIds) && characteristic.operationIds.length === 0;
+    if (typeof characteristic.id === 'string' && !wholeSystem && !(Array.isArray(characteristic.componentIds) && characteristic.componentIds.length)) {
       checks.push({ code: 'GAP-CHARACTERISTIC-UNASSIGNED', recordIds: [characteristic.id], message: `Quality characteristic ${characteristic.id} is not assigned to a component.`, provenance: 'DETERMINISTIC_CHECK' });
     }
   }

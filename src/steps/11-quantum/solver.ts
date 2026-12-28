@@ -1,11 +1,11 @@
 import type { Finding } from '../../contracts/finding.js';
 import {
   type Analysis, type BestWithCount, type Candidate, type Combined, type ConflictWitness, DEFAULT_PREFERENCES,
-  type Acceptability, type HardConstraint, type LlmPartition, type Origin, type Preferences, type QuantumProblem, type Ranking,
+  type Acceptability, type HardConstraint, type LabelSensitivity, type LlmPartition, type Origin, type Preferences, type QuantumProblem, type Ranking,
   type SearchStatus, type TopOption,
 } from './contract.js';
 import {
-  acceptability, axisVector, canonicalGroups, candidateId, cautiousClusters, characteristicsOf, clusterSets, cmp, compareNumbers, dominates,
+  acceptability, axisVector, canonicalGroups, candidateId, cautiousClusters, characteristicOf, characteristicsOf, clusterSets, cmp, compareNumbers, dominates,
   dominatesTaxed, groupIndex, groupKey, hardConstraints, inputOrderGroups, isFeasible, makeCandidate, paretoFilter, rankingOrder, ruleText,
   shapeIssues, syncClusters, taxedKey, violatedBy,
 } from './costs.js';
@@ -408,18 +408,20 @@ export interface OptimalOptions {
   scope: 'ALL' | 'FOUND_POOL';
 }
 
+/** A feasible partition with the verdict of the revised ranking. */
+interface Rated { c: Candidate; a: Acceptability }
+
+/** The revised ranking: acceptable first, then the ranking with the weighted score replaced by the taxed one, ties by id. */
+const revisedOrder = (ranking: Ranking) => (x: Rated, y: Rated): number =>
+  compareNumbers(taxedKey(x.c.vector, x.c.k, x.a, ranking), taxedKey(y.c.vector, y.c.k, y.a, ranking)) || cmp(x.c.id, y.c.id);
+
 /**
- * Revised Pareto (characteristics and SYNC first): every candidate gets its acceptability; the frontier is taken
- * over the acceptable ones only, on the five axes plus the tax; the ranking puts acceptable first and uses the
- * taxed score. Above 8 components `analysis.feasible` is a pool chosen on the five axes, which do not see the tax:
- * an acceptable partition never cuts SYNC, so when the SYNC clusters are at most 8 every partition of them is
- * enumerated here and the acceptable set is complete; otherwise the anchors join the pool and `scope` says FOUND_POOL.
+ * Every partition the revised ranking looks at, rated. Above 8 components `analysis.feasible` is a pool chosen on the
+ * five axes, which do not see the tax: an acceptable partition never cuts SYNC, so when the SYNC clusters are at most 8
+ * every partition of them joins the pool (`enumerated`) and no acceptable one is missing; otherwise only the anchors do.
+ * `complete`: the pool is every feasible partition.
  */
-export function optimalOptions(
-  problem: QuantumProblem, analysis: Pick<Analysis, 'feasible' | 'ranked' | 'feasibleCount'>, prefs: Preferences, ranking: Ranking,
-  names: Record<string, string> = {}, origins: Record<string, Origin> = {}, limit = 5,
-): OptimalOptions {
-  if (!analysis.feasible.length) return { top: [], rejected: [], acceptableCount: 0, candidateCount: 0, tiedWithLeader: 0, scope: 'ALL' };
+function rate(problem: QuantumProblem, analysis: Pick<Analysis, 'feasible' | 'feasibleCount'>, prefs: Preferences): { rows: Rated[]; complete: boolean; enumerated: boolean } {
   const pool = new Map<string, Candidate>();
   const put = (c: Candidate) => { if (!pool.has(groupKey(c.groups))) pool.set(groupKey(c.groups), c); };
   analysis.feasible.forEach(put);
@@ -431,24 +433,35 @@ export function optimalOptions(
     const rules = hardConstraints(problem);
     enumerateUnits(problem, clusters, apartPairsOf(rules), prefs).filter((c) => isFeasible(rules, c.groups)).forEach(put);
   }
-  type Row = { c: Candidate; a: Acceptability };
-  const rows: Row[] = [...pool.values()].map((c) => ({ c, a: acceptability(problem, c.groups, prefs, c.score) }));
-  const order = (x: Row, y: Row) =>
-    compareNumbers(taxedKey(x.c.vector, x.c.k, x.a, ranking), taxedKey(y.c.vector, y.c.k, y.a, ranking)) || cmp(x.c.id, y.c.id);
+  return { rows: [...pool.values()].map((c) => ({ c, a: acceptability(problem, c.groups, prefs, c.score) })), complete, enumerated };
+}
+
+/**
+ * Revised Pareto (characteristics and SYNC first): every candidate gets its acceptability; the frontier is taken
+ * over the acceptable ones only, on the five axes plus the tax; the ranking puts acceptable first and uses the
+ * taxed score. `scope` says whether the acceptable set is complete (`rate`) or only what the search kept.
+ */
+export function optimalOptions(
+  problem: QuantumProblem, analysis: Pick<Analysis, 'feasible' | 'ranked' | 'feasibleCount'>, prefs: Preferences, ranking: Ranking,
+  names: Record<string, string> = {}, origins: Record<string, Origin> = {}, limit = 5,
+): OptimalOptions {
+  if (!analysis.feasible.length) return { top: [], rejected: [], acceptableCount: 0, candidateCount: 0, tiedWithLeader: 0, scope: 'ALL' };
+  const { rows, complete, enumerated } = rate(problem, analysis, prefs);
+  const order = revisedOrder(ranking);
   const acceptable = rows.filter((r) => r.a.acceptable);
   const offered = acceptable.length ? acceptable : rows;
-  const point = (r: Row) => `${r.c.vector.join()}|${r.a.tax}`;
+  const point = (r: Rated) => `${r.c.vector.join()}|${r.a.tax}`;
   const points = [...new Map(offered.map((r) => [point(r), { vector: r.c.vector, tax: r.a.tax }])).values()];
   const kept = new Set(points.filter((p) => !points.some((o) => dominatesTaxed(o, p))).map((p) => `${p.vector.join()}|${p.tax}`));
-  const onFrontier = (r: Row) => kept.has(point(r));
-  const proposed = (r: Row) => (origins[r.c.id]?.origin ?? 'SOLVER') !== 'SOLVER';
+  const onFrontier = (r: Rated) => kept.has(point(r));
+  const proposed = (r: Rated) => (origins[r.c.id]?.origin ?? 'SOLVER') !== 'SOLVER';
   const ordered = [...offered.filter(onFrontier).sort(order), ...offered.filter((r) => !onFrontier(r)).sort(order)];
   const top = ordered.flatMap((r, i) => (i < limit || proposed(r) ? [optionRow(r.c, i + 1, onFrontier(r), names, origins, r.a)] : []));
   const byId = new Map(rows.map((r) => [r.c.id, r]));
-  const refused = (r: Row | undefined): r is Row => Boolean(r && !r.a.acceptable);
+  const refused = (r: Rated | undefined): r is Rated => Boolean(r && !r.a.acceptable);
   const rejected = acceptable.length
     ? [...rows.filter((r) => refused(r) && proposed(r)).sort(order),
-      ...analysis.ranked.map((c) => byId.get(c.id)).filter((r): r is Row => refused(r) && !proposed(r)).slice(0, 3)]
+      ...analysis.ranked.map((c) => byId.get(c.id)).filter((r): r is Rated => refused(r) && !proposed(r)).slice(0, 3)]
       .map((r, i) => optionRow(r.c, i + 1, false, names, origins, r.a))
     : [];
   const lead = ordered[0]!;
@@ -459,6 +472,141 @@ export function optimalOptions(
     tiedWithLeader: offered.filter((r) => point(r) === point(lead)).length,
     scope: all ? 'ALL' : 'FOUND_POOL',
   };
+}
+
+/**
+ * The best partition with exactly k quanta under the ranking that picks the leader (ADR 0019): an acceptable one
+ * whenever one was found, and the leader itself for its own k. `bestByCount`, Studio's, compares the five axes only,
+ * so between two partitions that differ in the tax it may take the one that cuts a dependency of unknown mode. Pass the
+ * candidates the leader was chosen from. EXHAUSTIVE_OPTIMAL: no better partition with k quanta exists. SEARCH_FEASIBLE:
+ * the best of the pool and of Studio's search for k, when the pool may lack a better one.
+ */
+export function revisedBestByCount(
+  problem: QuantumProblem, analysis: Pick<Analysis, 'feasible' | 'feasibleCount'>, prefs: Preferences = DEFAULT_PREFERENCES,
+  ranking: Ranking = 'SYNC_FIRST', options: SolverOptions = {},
+): (k: number) => BestWithCount {
+  const order = revisedOrder(ranking);
+  const { rows, complete, enumerated } = rate(problem, analysis, prefs);
+  const ordered = rows.sort(order);
+  let studio: ((k: number) => BestWithCount) | undefined;
+  return (k) => {
+    const own = ordered.find((r) => r.c.k === k);
+    if (own && (complete || (enumerated && own.a.acceptable))) return { candidate: own.c, status: 'EXHAUSTIVE_OPTIMAL' };
+    const other = (studio ??= bestByCount(problem, prefs, ranking, options))(k);
+    const found: Rated[] = own ? [own] : [];
+    if (other.candidate) found.push({ c: other.candidate, a: acceptability(problem, other.candidate.groups, prefs, other.candidate.score) });
+    return found.length ? { candidate: found.sort(order)[0]!.c, status: 'SEARCH_FEASIBLE' } : other;
+  };
+}
+
+// ---------------------------------------------------------------- what the leader's count rests on (ADR 0017)
+
+/**
+ * The leader's number of quanta over every partition of `units`, without listing the partitions. Every part of the ranking
+ * key (SYNC cut, ASYNC kept, score + tax, quanta) is a sum over the quanta, so the cheapest grouping of some units is one
+ * quantum holding the first of them plus the cheapest grouping of the rest. Each possible quantum is rated once, in the
+ * partition that joins its units and no others: 255 ratings for 8 units, where `optimalOptions` rates 4140 partitions. The
+ * count is the same as its leader's while every weight is above 0 (nothing then dominates the partition with the lowest key).
+ */
+function leaderCount(problem: QuantumProblem, units: string[][], prefs: Preferences, ranking: Ranking): number {
+  const rules = hardConstraints(problem);
+  const rate = (groups: string[][]) => {
+    const c = makeCandidate(problem, '', groups, prefs);
+    const a = acceptability(problem, groups, prefs, c.score);
+    return { acceptable: a.acceptable, key: taxedKey(c.vector, c.k, a, ranking) };
+  };
+  const alone = rate(units);
+  const all = 2 ** units.length - 1; // a set of units is a number, one bit per unit
+  // What joining the units of a set into one quantum adds to the key; null when that quantum may not be formed. When even
+  // the units alone are not acceptable, no partition is, and every feasible one is ranked.
+  const added: (number[] | null)[] = [null];
+  for (let set = 1; set <= all; set++) {
+    const groups = [units.flatMap((u, i) => (set & (1 << i) ? u : [])), ...units.filter((_, i) => !(set & (1 << i)))];
+    const rated = isFeasible(rules, groups) ? rate(groups) : null;
+    added.push(rated && (rated.acceptable || !alone.acceptable) ? rated.key.map((x, i) => x - alone.key[i]!) : null);
+  }
+  const cheapest = [alone.key];
+  for (let set = 1; set <= all; set++) {
+    const first = set & -set;
+    let best: number[] | undefined;
+    for (let quantum = set; quantum; quantum = (quantum - 1) & set) {
+      const cost = quantum & first ? added[quantum] : null;
+      if (!cost) continue;
+      const key = cheapest[set ^ quantum]!.map((x, i) => x + cost[i]!);
+      if (!best || compareNumbers(key, best) < 0) best = key;
+    }
+    cheapest.push(best!);
+  }
+  return cheapest[all]!.at(-1)!;
+}
+
+/**
+ * Which labels the leader's number of quanta rests on: each (component, characteristic) pair is taken off alone, and the
+ * count is the one that analysing and ranking the problem without it would give. `full` is the revised ranking of the whole
+ * problem. Labels change neither the SYNC clusters nor the hard rules, so the partitions to compare stay the same: those of
+ * the SYNC clusters, since an acceptable partition cuts no SYNC, or those of the must-link blocks when a KEEP_APART pair
+ * inside a cluster leaves nothing acceptable. One unit is one quantum whatever the labels say.
+ * Null, never an estimate, when there is no leader, when the leader is only the best of the pool the search kept
+ * (FOUND_POOL), or with more than 8 units (2^m quanta to rate): in practice above 8 components with more than 8 SYNC
+ * clusters, or with nothing acceptable.
+ */
+export function labelSensitivity(
+  problem: QuantumProblem, full: Pick<OptimalOptions, 'top' | 'scope'>, prefs: Preferences = DEFAULT_PREFERENCES, ranking: Ranking = 'SYNC_FIRST',
+): LabelSensitivity | null {
+  const k = full.top[0]?.groups.length;
+  if (!k || full.scope !== 'ALL') return null;
+  const clusters = syncClusters(problem);
+  const units = isFeasible(hardConstraints(problem), clusters) ? clusters : closure(problem).blocks;
+  if (units.length > EXACT_COMPONENT_LIMIT) return null;
+  const pairs = [...characteristicsOf(problem)].flatMap(([componentId, traits]) => traits.map((characteristic) => ({ componentId, characteristic })));
+  if (units.length === 1) return { checked: pairs.length, changes: [] };
+  const changes = pairs.flatMap(({ componentId, characteristic }) => {
+    const labels = problem.labels[componentId]!;
+    const removed = labels.filter((l) => characteristicOf(l) === characteristic);
+    const without = { ...problem, labels: { ...problem.labels, [componentId]: labels.filter((l) => !removed.includes(l)) } };
+    const count = leaderCount(without, units, prefs, ranking);
+    return count === k ? [] : [{ componentId, characteristic, labelIds: removed.map((l) => l.split(' · ').slice(1).join(' · ') || l), k: count }];
+  });
+  return { checked: pairs.length, changes: changes.sort((a, b) => a.k - b.k) };
+}
+
+/** What the leader's count `k` rests on: one warning per group of labels that change it in the same way. */
+export function labelFindings(problem: QuantumProblem, k: number, sensitivity: LabelSensitivity | null): Finding[] {
+  const names = new Map(problem.components.map((c) => [c.id, c.name]));
+  return labelGroups(sensitivity?.changes ?? []).map((g) => {
+    const labels = g.characteristics.map((c) => `${c.name} (${c.labelIds.join(', ')})`).join(', ');
+    const [first, ...others] = g.componentIds;
+    const without = `${g.characteristics.length === 1 ? 'it' : 'any one of them'}${others.length === 0 ? '' : ' on any one of these components'}`;
+    return finding(RULES.COUNT_RESTS_ON_LABEL, 'warning', `/labels/${first}`,
+      `The number of quanta rests on the label${g.characteristics.length === 1 ? '' : 's'} ${labels} of ${g.componentIds.map((id) => names.get(id) ?? id).join(', ')}: `
+      + `without ${without} the leading partition has ${g.k} ${g.k === 1 ? 'quantum' : 'quanta'} instead of ${k}.`, others.length === 0 ? first : undefined);
+  });
+}
+
+/** Labels that change the count in the same way: any one of these characteristics taken off any one of these components gives `k`. */
+export interface LabelGroup { k: number; characteristics: { name: string; labelIds: string[] }[]; componentIds: string[] }
+
+/**
+ * The changes, joined where they say the same: a need on the whole system is a label on every component (ADR 0019), and
+ * one sentence for each of them would repeat it. Every pair of a group is a change of its own; no other pair is.
+ */
+export function labelGroups(changes: LabelSensitivity['changes']): LabelGroup[] {
+  const byName = new Map<string, LabelGroup>();
+  for (const c of changes) {
+    const key = `${c.k}|${c.characteristic}`;
+    const g = byName.get(key) ?? { k: c.k, characteristics: [{ name: c.characteristic, labelIds: [] }], componentIds: [] };
+    g.componentIds.push(c.componentId);
+    g.characteristics[0]!.labelIds = [...new Set([...g.characteristics[0]!.labelIds, ...c.labelIds])];
+    byName.set(key, g);
+  }
+  const groups = new Map<string, LabelGroup>();
+  for (const g of byName.values()) {
+    const key = `${g.k}|${g.componentIds.join()}`;
+    const same = groups.get(key);
+    if (same) same.characteristics.push(...g.characteristics);
+    else groups.set(key, g);
+  }
+  return [...groups.values()];
 }
 
 export { canonicalGroups, candidateId };

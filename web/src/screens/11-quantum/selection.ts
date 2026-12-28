@@ -1,4 +1,4 @@
-import type { CountOption, GuardResult, Leader, OptionLabel } from '../../api/types';
+import type { CountOption, GuardResult, LabelSensitivity, Leader, OptionLabel } from '../../api/types';
 
 // The selection editor of stage 4.5 step 6: where it starts and whether the guard result on screen is about
 // the groups being edited. The server confirms only the partition its last guard checked (same groups,
@@ -18,6 +18,31 @@ export function guardVerdict(guard: GuardResult): { text: string; short: string;
   if (guard.status === 'BLOCKED') return { text: 'Check failed', short: 'blocked', tone: 'bad' };
   if (guard.acceptability?.acceptable === false) return { text: 'Allowed, but it breaks a quantum rule', short: 'breaks a rule', tone: 'bad' };
   return guard.status === 'PASSED' ? { text: 'Check passed', short: 'passed', tone: 'ok' } : { text: 'Check passed with warnings', short: 'passed with warnings', tone: 'warn' };
+}
+
+const anyOf = (names: string[]) => (names.length === 1 ? names[0]! : `any one of ${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
+/**
+ * What the count `k` of the leading partition rests on, in words: one sentence per group of labels that change it in the
+ * same way (as `labelGroups` in src/steps/11-quantum/solver.ts: a need on the whole system is a label on every component,
+ * and one sentence for each would repeat it), one line when there is none, nothing when it was not worked out.
+ */
+export function labelLines(sensitivity: LabelSensitivity | null, k: number, names: Map<string, string>): string[] {
+  if (!sensitivity) return [];
+  if (!sensitivity.changes.length) return [`No single label changes how many quanta the leading partition has (${sensitivity.checked} checked).`];
+  const byLabel = new Map<string, { k: number; labels: string[]; on: string[] }>();
+  for (const c of sensitivity.changes) {
+    const group = byLabel.get(`${c.k}|${c.characteristic}`) ?? { k: c.k, labels: [c.characteristic], on: [] };
+    group.on.push(names.get(c.componentId) ?? c.componentId);
+    byLabel.set(`${c.k}|${c.characteristic}`, group);
+  }
+  const groups = new Map<string, { k: number; labels: string[]; on: string[] }>();
+  for (const g of byLabel.values()) {
+    const same = groups.get(`${g.k}|${g.on.join('|')}`);
+    if (same) same.labels.push(...g.labels);
+    else groups.set(`${g.k}|${g.on.join('|')}`, g);
+  }
+  return [...groups.values()].map((g) => `Without ${anyOf(g.labels)} on ${anyOf(g.on)}, the leading partition has ${g.k} ${g.k === 1 ? 'quantum' : 'quanta'} instead of ${k}.`);
 }
 
 /** The guard checked exactly these groups and did not block them. */

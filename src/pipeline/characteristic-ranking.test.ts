@@ -62,6 +62,23 @@ describe('rankCharacteristics', () => {
     expect(ranked[0]!.tiedWithNext).toBe(false);
   });
 
+  it('ranks a quality that affects structure on the records that do, and says what else states it', () => {
+    // As biking2: a constraint states performance but changes no boundary; the one record that does comes from a functional
+    // requirement. The constraint must not make performance a must that drives the structure.
+    const ranked = rankCharacteristics(input, [
+      record('CH1', 'performance', ['CON-1', 'NFR-1'], ['C1', 'C2'], false),
+      record('CH2', 'performance', ['FR-1'], ['C3']),
+      record('CH3', 'modifiability', ['NFR-3'], ['C1']),
+      record('CH4', 'security', ['NFR-2'], ['C1'], false),
+    ]);
+    expect(ranked.map((r) => [r.quality, r.priority, r.role])).toEqual([['security', 'must', 'implicit'], ['modifiability', null, 'driving'], ['performance', null, 'driving']]);
+    expect(ranked[2]).toMatchObject({ architectural: 1, records: 2, sources: [], measurable: [], components: ['C3'], characteristicIds: ['CH1', 'CH2'] });
+    expect(ranked[2]!.flags).toEqual(['Only functional requirements state a need that affects structure; what CON-1, NFR-1 state does not affect it.']);
+    // With a structural record from a must the same constraint changes nothing either way.
+    const [both] = rankCharacteristics(input, [record('CH1', 'performance', ['CON-1'], ['C1'], false), record('CH2', 'performance', ['NFR-1'], ['C2'])]);
+    expect(both).toMatchObject({ priority: 'should', role: 'driving', sources: ['NFR-1'], measurable: ['NFR-1'], components: ['C2'], flags: [] });
+  });
+
   it('marks ties and puts structural kinds after the first five beyond the short list', () => {
     const qualities = ['performance', 'security', 'availability', 'scalability', 'modifiability', 'interoperability'];
     const ranked = rankCharacteristics(input, qualities.map((q, i) => record(`CH${i}`, q, ['CON-1'], ['C1'])));

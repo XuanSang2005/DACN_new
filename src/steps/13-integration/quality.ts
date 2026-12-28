@@ -24,7 +24,7 @@ export function obligations(ctx: Context): SystemObligation[] {
     const whole = maps.find((m) => m.criterionIndex === null)?.status ?? maps[0]?.status ?? null;
     const base = { id: `O${i + 1}`, requirementId: r.id, kind: r.kind as 'NFR' | 'CONSTRAINT', characteristicIds: chars.map((c) => c.id) };
     if (chars.some((c) => c.quality === 'deployment')) {
-      return { ...base, scope: 'system', status: 'deployment', basis: `Step 6 reads it as a deployment characteristic (${chars.filter((c) => c.quality === 'deployment').map((c) => c.id).join(', ')}); stage 4.8 places it.` };
+      return { ...base, scope: 'system', status: 'deployment', basis: `Step 6 reads it as a deployment characteristic (${chars.filter((c) => c.quality === 'deployment').map((c) => c.id).join(', ')}); stage 4.8 reads it for deployment facts.` };
     }
     if (whole === 'system_wide') {
       return { ...base, scope: 'system', status: 'assigned', basis: `Step 4 maps it system-wide${quanta.length ? `; its characteristics touch ${quanta.join(', ')}` : ''}: every quantum carries it.` };
@@ -37,16 +37,13 @@ export function obligations(ctx: Context): SystemObligation[] {
   });
 }
 
-/** Components a connector touches: the ends of its relationships and the members of its stores. */
-function touched(ctx: Context, c: Connector): Set<string> {
-  const rels = new Map(ctx.input.relationships.map((r) => [r.id, r]));
-  const out = new Set<string>();
-  for (const id of c.relationshipIds) {
-    const r = rels.get(id);
-    if (r) { out.add(r.from); out.add(r.to); }
-  }
-  for (const s of ctx.input.stores) if (c.storeIds.includes(s.id)) for (const m of s.members) out.add(m);
-  return out;
+/** The component pairs a connector joins: the ends of its dependencies, or the members of its stores in the one quantum and in the other. */
+function pairs(ctx: Context, c: Connector): [string, string][] {
+  if (c.kind !== 'shared_data') return ctx.input.relationships.filter((r) => c.relationshipIds.includes(r.id)).map((r) => [r.from, r.to]);
+  return ctx.input.stores.filter((s) => c.storeIds.includes(s.id)).flatMap((s) => {
+    const inQuantum = (q: string) => s.members.filter((m) => ctx.quantumOf.get(m) === q);
+    return inQuantum(c.fromQuantum).flatMap((a) => inQuantum(c.toQuantum).map((b): [string, string] => [a, b]));
+  });
 }
 
 export function qualityChecks(
@@ -71,10 +68,12 @@ export function qualityChecks(
     });
   }
 
-  // Trade-off points: a connector touched by characteristics of two or more qualities.
+  // Trade-off points: a connector under two or more qualities. A need of one end alone is not a need on the connector: it
+  // counts when it holds on both ends, or when it comes from a requirement the connector comes from.
   for (const c of connectors) {
-    const on = touched(ctx, c);
-    const chars = input.characteristics.filter((ch) => !NO_QUALITY.has(ch.quality) && ch.componentIds.some((id) => on.has(id)));
+    const ends = pairs(ctx, c);
+    const chars = input.characteristics.filter((ch) => !NO_QUALITY.has(ch.quality)
+      && (ends.some(([a, b]) => ch.componentIds.includes(a) && ch.componentIds.includes(b)) || ch.sourceRequirementIds.some((id) => c.sourceRequirementIds.includes(id))));
     const qualities = [...new Set(chars.map((ch) => ch.quality))];
     if (qualities.length < 2) continue;
     drafts.push({
@@ -93,21 +92,29 @@ export function qualityChecks(
     });
   });
 
-  // Open questions that matter to integration: they touch a connector, span quanta or name no component.
+  // Open questions that matter to integration: they touch a connector, span quanta or have no component on record. "On record",
+  // because older runs did not keep the components of the questions step 7 raised. Those also have ids that look like
+  // quanta (Q1), so the id of a question goes into `recordId`, never into `relatedIds`.
   const carried = new Map(connectors.flatMap((c) => c.relationshipIds.map((r) => [r, c.id] as const)));
   const quantaOf = (ids: string[]) => sortedQuanta(ctx, ids.map((id) => ctx.quantumOf.get(id)).filter((q): q is string => !!q));
+  const characteristicIds = new Set(input.characteristics.map((c) => c.id));
+  /** A need of step 6 without a component is one on the system as a whole. */
+  const wholeSystem = new Set(input.characteristics.filter((c) => c.componentIds.length === 0).map((c) => c.id));
   input.openQuestions.forEach((q, i) => {
     const via = [...new Set(q.relationshipIds.map((r) => carried.get(r)).filter((x): x is string => !!x))];
     const on = quantaOf(q.componentIds);
     if (!via.length && on.length < 2 && q.componentIds.length) return;
-    const why = via.length ? `touches ${via.join(', ')}` : on.length >= 2 ? `spans ${on.join(', ')}` : 'names no component (system-wide or for later)';
+    const why = via.length ? `touches ${via.join(', ')}` : on.length >= 2 ? `spans ${on.join(', ')}` : wholeSystem.has(q.id) ? 'is about the whole system' : q.neededBy === 'later' ? 'is needed only later' : 'has no component on record';
     drafts.push({
-      ruleId: RULES.OPEN_QUESTION, severity: 'info', path: `/openQuestions/${i}`, recordId: q.id, family: 'quality', atamKind: 'risk', relatedIds: [q.id, ...via, ...on, ...q.requirementIds],
+      ruleId: RULES.OPEN_QUESTION, severity: 'info', path: `/openQuestions/${i}`, recordId: q.id, family: 'quality', atamKind: 'risk',
+      relatedIds: [...(characteristicIds.has(q.id) ? [q.id] : []), ...via, ...on, ...q.requirementIds],
       message: `Open question ${q.id} ${why}: "${q.question}"${q.assumedAnswer ? ` (assumed: ${q.assumedAnswer})` : ''}.`,
     });
   });
+  // Step 6 questions that are not among them already.
+  const asked = new Set(input.openQuestions.map((q) => q.id));
   input.characteristics.forEach((ch, i) => {
-    if (!ch.question) return;
+    if (!ch.question || asked.has(ch.id)) return;
     const on = quantaOf(ch.componentIds);
     if (on.length < 2 && ch.componentIds.length) return;
     drafts.push({
@@ -137,7 +144,7 @@ export function qualityChecks(
     const all = unstyled.length === quanta.length;
     drafts.push({
       ruleId: RULES.NO_APPROVED_STYLE, severity: 'warning', path: '/style', family: 'readiness', atamKind: 'risk', relatedIds: unstyled,
-      message: `${all ? 'No quantum has' : `${unstyled.join(', ')} ${unstyled.length === 1 ? 'has' : 'have'}`} a style from an approved 4.6 bundle${input.style.note ? ` (at this computation: ${input.style.note})` : ''}; style checks are skipped there and the proposal is provisional.`,
+      message: `${all ? 'No quantum has a' : `${unstyled.join(', ')} ${unstyled.length === 1 ? 'has' : 'have'} no`} style from an approved 4.6 bundle${input.style.note ? ` (at this computation: ${input.style.note})` : ''}; style checks are skipped there and the proposal is provisional.`,
     });
   }
   return drafts;

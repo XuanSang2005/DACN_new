@@ -15,6 +15,8 @@ interface QuestionCardProps {
   editable: boolean;
   /** The option the run goes on with when the Solution Architect gives no answer; null when nothing is assumed. */
   assumed: string | null;
+  /** Answers given to a question worded differently that may settle this one. */
+  maybe: string[];
   onType: (text: string) => void;
   /** The neighbours, for the two buttons; undefined at either end. */
   prev?: Issue;
@@ -23,7 +25,7 @@ interface QuestionCardProps {
 }
 
 /** One question with why it is asked, the requirement it comes from, and the choice of answers. */
-export function QuestionCard({ issue, index, total, value, editable, assumed, onType, prev, next, onPick }: QuestionCardProps) {
+export function QuestionCard({ issue, index, total, value, editable, assumed, maybe, onType, prev, next, onPick }: QuestionCardProps) {
   const sources = issue.requirementIds;
   const title = useRef<HTMLHeadingElement>(null);
   const shown = useRef(issue.id);
@@ -43,6 +45,11 @@ export function QuestionCard({ issue, index, total, value, editable, assumed, on
         {sources.length > 2 && <OtherSources ids={sources.slice(2)} />}
 
         <AnswerChoice key={issue.id} issue={issue} value={value} editable={editable} assumed={assumed} onType={onType} />
+        {maybe.map((answer) => (
+          <p key={answer} className="m-0 border-l-2 border-wait pl-2.5 text-ink-2">
+            <b className="font-semibold text-ink">May already be answered.</b> Asked differently about the same requirement, the Solution Architect said: “{answer}”
+          </p>
+        ))}
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button disabled={!prev} onClick={() => prev && onPick(prev.id)}><span aria-hidden>←</span> {prev?.id ?? 'Previous'}</Button>
@@ -57,11 +64,12 @@ export function QuestionCard({ issue, index, total, value, editable, assumed, on
 
 /** The requirement a question comes from, in full: title, text, acceptance criteria. */
 function SourceRequirement({ id }: { id: string }) {
-  const r = useRun().requirement(id);
+  const { inputRead, requirement } = useRun();
+  const r = requirement(id);
   return (
     <div className="rounded-[2px] border border-line bg-wash px-3.5 pb-3 pt-2.5">
       <div className={TAG}>SOURCE · {id}</div>
-      {!r ? <div className="text-ink-2">Not in the input.</div> : (
+      {!r ? <div className="text-ink-2">{inputRead ? 'Not in the input.' : 'Loading the requirement…'}</div> : (
         <>
           {r.title && <div className="font-semibold">{r.title}</div>}
           <div className="text-ink-2">{r.text}</div>

@@ -66,7 +66,7 @@ export const RULES = {
   NOT_REMAPPED: 'STEP7-NOT-REMAPPED',
   /** A merged sentence does not say what one of the merged responsibilities says. That sentence is kept next to it. */
   MERGE_LEFT_OUT: 'STEP7-MERGE-LEFT-OUT',
-  /** A merge of a responsibility that rests on an assumed answer with one that does not. Both stay; its issues are declined. */
+  /** A merge of a responsibility that rests on an assumed answer with one that does not. Both stay; its issues are declined, except a cycle. */
   MERGE_ASSUMPTION: 'STEP7-MERGE-ASSUMPTION',
   /** The model has no component, so no call is made. Blocking. */
   EMPTY_INPUT: 'STEP7-EMPTY-INPUT',
@@ -180,6 +180,8 @@ export interface PatchContext {
   relationshipIds: ReadonlySet<string>;
   requirementIds: ReadonlySet<string>;
   issueIds: ReadonlySet<string>;
+  /** The issues among them that are dependency cycles. */
+  cycleIds: ReadonlySet<string>;
   /** First number free for a new component id: C<n>. */
   nextComponent: number;
 }
@@ -347,7 +349,8 @@ export function checkPatch(lists: Record<PatchList, unknown[]>, context: PatchCo
             own(RULES.MERGE_ASSUMPTION, at, `Fields 'responsibilityId' and 'intoResponsibilityId' hold ${r.responsibilityId} and ${r.intoResponsibilityId}; one rests on an assumed answer and the other does not, so they were not merged.`);
             findings.push(...pending);
             const reason = `"${assumed.text}" rests on an answer the Solution Architect has not confirmed and "${stated.text}" does not, so they stay two responsibilities.`;
-            for (const id of issueIds) planned.push({ at, list, op: null, issueIds: [id], reason, declined: id, question: null });
+            // The refusal says nothing about the dependencies of a cycle, so a cycle is not settled by it: it stays open.
+            for (const id of issueIds) if (!context.cycleIds.has(id)) planned.push({ at, list, op: null, issueIds: [id], reason, declined: id, question: null });
             return;
           }
           op = { op: 'merge_responsibility', responsibilityId: r.responsibilityId, into: r.intoResponsibilityId, text: r.text };

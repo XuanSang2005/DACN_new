@@ -19,6 +19,15 @@ describe('leadVerdict', () => {
     expect(v.headline).toBe('No clear winner (Δ0.006, low evidence)');
   });
 
+  it('decides at 0.01 as the stage does (STEP12-NO-CLEAR-WINNER): equal scores have no winner, a gap of 0.01 is only weak', () => {
+    const kind = (first: number, second: number) => leadVerdict(rec([bundle('space_based', first), bundle('event_driven', second)], [row('space_based')])).kind;
+    expect(kind(0.75, 0.75)).toBe('none');
+    expect(kind(0.740125, 0.73025)).toBe('none');
+    expect(kind(0.739875, 0.72975)).toBe('weak');
+    // 0.01 in theory, 0.009999999999999898 after the float sums.
+    expect(kind(0.5675, 0.5575000000000001)).toBe('weak');
+  });
+
   it('a wide lead on rated evidence is recommended', () => {
     const v = leadVerdict(rec([bundle('layered', 0.7), bundle('pipeline', 0.6)], [row('layered')]));
     expect(v).toMatchObject({ kind: 'clear', headline: 'Recommended', lowEvidence: false });

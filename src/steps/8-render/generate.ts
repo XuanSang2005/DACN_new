@@ -1,87 +1,117 @@
 import type { Finding } from '../../contracts/finding.js';
-import type { Basis, ComponentModel, RelationshipMode } from '../../contracts/model.js';
+import type { Basis, ComponentModel, Relationship, RelationshipMode } from '../../contracts/model.js';
 import { escapeText, PLANTUML_SKIN } from '../../core/plantuml.js';
-import { checkModel, type Displayed } from './rules.js';
+import { COLORS } from '../../core/plantuml-colors.js';
+import { componentBoxes } from '../../core/plantuml-box.js';
+import { AIR, bold, muted, tint } from '../../core/creole.js';
+import { LEGEND_SIZE, legendLines, type Note } from '../../core/plantuml-legend.js';
+import { wrapText } from '../../core/text-width.js';
+import { callersFirst } from '../../core/graph.js';
+import { checkModel, type Displayed, type Drawing } from './rules.js';
 
 export type Layout = 'smetana' | 'dot';
 
 export interface GenerateOptions {
-  /** Shown as the package name around internal components. */
+  /** The system's name: shown as the package name around internal components. */
   title: string;
   /**
-   * 'smetana' (default here) needs no Graphviz and draws curved arrows. 'dot' needs Graphviz and
-   * draws the UML 2 style: orthogonal lines, a ball-and-socket (assembly connector) between two
-   * internal components, a dashed arrow for a dependency with an external system.
+   * 'dot' needs Graphviz and draws the UML 2 style: a ball-and-socket (assembly connector) between two internal
+   * components, a dashed arrow for a dependency with an external system. 'smetana' (default here) needs none and
+   * draws every dependency as a dashed arrow.
    */
   layout?: Layout;
   /** How many questions the Solution Architect has not answered; said in the legend. Their text is in model.json, not drawn. */
   openQuestions?: number;
+  /** Revision of the model, named in a title above the drawing (report PFR-10). Without it the drawing has no title. */
+  revision?: number;
+  /** Default: the first of ARRANGEMENTS. */
+  arrangement?: Arrangement;
+  /** The width of the drawing, in px, which the table then has too where that is enough for its text. */
+  tableWidth?: number;
 }
 
+/** The components in the order they are declared in, by which Graphviz places them, and how it spaces them. */
+export interface Arrangement {
+  order: (ids: readonly string[], lines: readonly Line[]) => readonly string[];
+  /** Between two boxes side by side, in px. */
+  nodesep: number;
+  /** External systems stand one row further away from what they are linked to. */
+  externalsFar?: boolean;
+}
+type Line = Pick<Relationship, 'from' | 'to'>;
+
+const linesAt = (id: string, lines: readonly Line[]) => lines.filter((l) => l.from === id || l.to === id).length;
 /**
- * With smetana, up to this many relationships every arrow carries its capability. Above it, and
- * always with dot (Graphviz places labels on orthogonal lines badly), the diagram is compact:
- * connections carry a number, the capabilities go into a table under the diagram, and the
- * connections into a shared component are folded into its «used by N» label.
+ * No order gives the best drawing of every model: step.ts draws these and keeps the one that is easiest to read. Measured on 30
+ * stored runs, four are enough: 22 orders gave the ten large ones 2 % less.
  */
-export const FULL_LABELS_MAX = 8;
-/** A component is shared when at least this many, and at least this share, of the other internal components depend on it. */
+export const ARRANGEMENTS: readonly Arrangement[] = [
+  { order: (ids) => ids, nodesep: 70 },
+  { order: (ids, lines) => [...ids].sort((a, b) => linesAt(b, lines) - linesAt(a, lines)), nodesep: 50 },
+  { order: callersFirst, nodesep: 50, externalsFar: true },
+  { order: (ids) => [...ids].reverse(), nodesep: 70 },
+];
+
+/**
+ * A component is shared when at least this many, and at least this share, of the other internal components depend on it. Most
+ * dependencies on it have no line then: its box says how many components use it, and the table has them all.
+ */
 const SHARED_MIN_CALLERS = 3;
 /** Smaller models never fold: every dependency keeps its arrow. */
 const SHARED_MIN_INTERNAL = 5;
 const SHARED_MIN_SHARE = 2 / 3;
-const TABLE_WIDTH = 60;
 
 export interface Generated {
   /** '' when there is no valid component (STEP8-NO-COMPONENTS). */
   puml: string;
   /** What the diagram draws; folded relationships are listed in the table but have no arrow. */
   displayed: Displayed;
+  /** What the SVG has to show of it, for checkRendered (rules.ts). */
+  drawing: Drawing;
   findings: Finding[];
 }
 
-const NAME_WIDTH = 22;
-const LABEL_WIDTH = 28;
+const COLOR: Record<Basis, string> = { explicit: COLORS.ink, inferred: COLORS.inferred, unknown: COLORS.wait };
 
 /** Assembly connector, consumer first: `consumer -(0- provider` puts the socket on the consumer and the ball on the provider. */
 const ASSEMBLY: Record<Basis, string> = {
   explicit: '-(0-',
-  inferred: '-[#888888](0-',
-  unknown: '-[#D9480F](0-',
+  inferred: `-[${COLOR.inferred}](0-`,
+  unknown: `-[${COLOR.unknown}](0-`,
 };
 
+/** A dependency, which UML draws dashed: the stereotype `<<use>>` on the line gives it the fine dashes of the skin. */
 const ARROW: Record<Basis, string> = {
-  explicit: '..>',
-  inferred: '.[#888888].>',
-  unknown: '.[#D9480F].>',
+  explicit: '-->',
+  inferred: `-[${COLOR.inferred}]->`,
+  unknown: `-[${COLOR.unknown}]->`,
+};
+/** The same over one row more. */
+const FAR_ARROW: Record<Basis, string> = { explicit: '--->', inferred: `-[${COLOR.inferred}]-->`, unknown: `-[${COLOR.unknown}]-->` };
+
+/** Behind the number on a line: only what is out of the ordinary, for the table has the mode of every dependency. */
+const MODE_WORD: Record<RelationshipMode, string> = { sync: '', async: ' async', unknown: '' };
+
+/** How to read the colour of a line. */
+const BASIS_NOTE: Record<Basis, string> = {
+  explicit: `${tint(COLOR.explicit, 'dark')}: explicit, stated in a requirement`,
+  inferred: `${tint(COLOR.inferred, 'grey')}: inferred, derived`,
+  unknown: `${tint(COLOR.unknown, 'orange (?)')}: unknown, needs Solution Architect confirmation`,
 };
 
-const COLOR: Record<Basis, string> = { explicit: '#000000', inferred: '#888888', unknown: '#D9480F' };
+/** In px, for a line in the columns of the table; the capability gets more under a wide drawing. */
+const COLUMN = { component: 210, capability: 370 };
+/** A text of the model on lines of the table this wide. */
+const tableLines = (text: string, width: number, isBold = false) => wrapText(text, width, LEGEND_SIZE, isBold).map(escapeText);
 
-const BASIS_LINE =
-  'Colour = basis: <color:#000000>black</color> explicit (stated in a requirement), <color:#888888>grey</color> inferred (derived), <color:#D9480F>orange (?)</color> unknown (needs Solution Architect confirmation).';
-/** Appended to a link label and a table capability; an unknown mode adds nothing. */
-const MODE_MARK: Record<RelationshipMode, string> = { sync: ' «sync»', async: ' «async»', unknown: '' };
-const MODE_LINE = '«sync»: the dependent component waits for the answer. «async»: it hands the work on and goes on without waiting. No mark: not known.';
-const SHAPE_LINES: Record<Layout, string[]> = {
-  dot: ['Ball-and-socket: the component with the ball provides the interface, the one with the socket requires it.', 'Dashed arrow: dependency on an external system.'],
-  smetana: ['Dashed arrow: the component at the tail depends on the one at the head.'],
-};
-
-/** Collapses whitespace (including newlines), wraps on words, escapes, joins with PlantUML's `\n`. */
-function wrap(text: string, width: number): string {
-  const lines: string[] = [];
-  let line = '';
-  for (const word of text.split(/\s+/).filter(Boolean)) {
-    if (line !== '' && line.length + 1 + word.length > width) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = line === '' ? word : `${line} ${word}`;
-    }
-  }
-  if (line !== '') lines.push(line);
-  return lines.map(escapeText).join('\\n');
+/**
+ * The number each relationship carries: the digits of its id (REL17 is 17), so a line, a row of the tables and what
+ * stages 4.7 and 4.8 cite are the same one. A model written by hand has ids of its own; it is numbered in order.
+ */
+function numbersOf(relationships: readonly Relationship[]): { column: 'REL' | '#'; of: Map<string, string> } {
+  const digits = relationships.flatMap((r) => /^REL(\d+)$/.exec(r.id)?.[1] ?? []);
+  const fromIds = digits.length === relationships.length;
+  return { column: fromIds ? 'REL' : '#', of: new Map(relationships.map((r, i) => [r.id, fromIds ? digits[i]! : String(i + 1)])) };
 }
 
 /** Internal components most other internal components depend on, in model order. */
@@ -98,23 +128,27 @@ export function sharedComponentIds(model: ComponentModel): Set<string> {
 }
 
 /**
- * Pure: raw component model → PlantUML source. Invalid records are dropped with
- * findings (rules.ts); order follows the model, so the same model always gives
- * the same bytes. Small models label every arrow with its capability; larger
- * ones are compact (see FULL_LABELS_MAX).
+ * Pure: raw component model → PlantUML source. Invalid records are dropped with findings (rules.ts); order follows the model,
+ * so the same model always gives the same bytes. A line carries a number; what the dependency is for is in the table under it.
  */
 export function generate(rawModel: unknown, options: GenerateOptions): Generated {
   const { model, findings } = checkModel(rawModel);
-  if (model.components.length === 0) return { puml: '', displayed: { componentIds: [], relationshipIds: [], foldedRelationshipIds: [] }, findings };
+  if (model.components.length === 0) {
+    return { puml: '', displayed: { componentIds: [], relationshipIds: [], foldedRelationshipIds: [] }, drawing: { boxes: [], lines: [] }, findings };
+  }
 
   const layout = options.layout ?? 'smetana';
-  const compact = layout === 'dot' || model.relationships.length > FULL_LABELS_MAX;
-  const shared = compact ? sharedComponentIds(model) : new Set<string>();
+  const shared = sharedComponentIds(model);
   const isExternal = new Set(model.components.filter((c) => c.kind === 'external_system').map((c) => c.id));
-  const folded = (r: ComponentModel['relationships'][number]) => shared.has(r.to) && !shared.has(r.from) && !isExternal.has(r.from);
-  const usedBy = (id: string) => new Set(model.relationships.filter((r) => r.to === id && folded(r)).map((r) => r.from)).size;
+  const folded = (r: Relationship) => shared.has(r.to) && !shared.has(r.from) && !isExternal.has(r.from);
+  /** On a shared component: how many components depend on it, and why there are fewer lines. */
+  const markOf = (id: string): string => {
+    const into = model.relationships.filter((r) => r.to === id);
+    return `used by ${new Set(into.map((r) => r.from)).size}${into.some(folded) ? ' · lines left out' : ' components'}`;
+  };
 
-  const number = new Map(model.relationships.map((r, i) => [r.id, i + 1]));
+  const number = numbersOf(model.relationships);
+  const numberOf = (r: Relationship) => `${number.of.get(r.id)}${r.basis === 'unknown' ? ' (?)' : ''}`;
   const drawn = model.relationships.filter((r) => !folded(r));
   const displayed: Displayed = {
     componentIds: model.components.map((c) => c.id),
@@ -123,50 +157,69 @@ export function generate(rawModel: unknown, options: GenerateOptions): Generated
   };
 
   const alias = new Map(model.components.map((c, i) => [c.id, `n${i + 1}`]));
-  const internal: string[] = [];
-  const external: string[] = [];
-  for (const c of model.components) {
-    const name = wrap(c.name, NAME_WIDTH);
-    if (c.kind === 'external_system') external.push(`component "${name}" <<external>> as ${alias.get(c.id)}`);
-    else if (shared.has(c.id)) internal.push(`  component "${name}" <<used by ${usedBy(c.id)}>> as ${alias.get(c.id)} #E7F0F5`);
-    else internal.push(`  component "${name}" as ${alias.get(c.id)}`);
-  }
+  const drawing: Drawing = { boxes: [], lines: [] };
+  const boxes = componentBoxes(model.components.map((c) => ({
+    name: c.name,
+    // How many need it is a remark on the drawing, not a kind of component, so it has no guillemets.
+    above: isExternal.has(c.id) ? '«external»' : shared.has(c.id) ? markOf(c.id) : undefined,
+  })));
+  const declared = new Map<string, string>();
+  model.components.forEach((c, i) => {
+    const box = { id: c.id, alias: alias.get(c.id)!, marks: shared.has(c.id) ? [markOf(c.id)] : [] };
+    drawing.boxes.push(box);
+    const kind = isExternal.has(c.id) ? ' <<external>>' : shared.has(c.id) ? ' <<shared>>' : '';
+    declared.set(c.id, `${isExternal.has(c.id) ? '' : '  '}component "${boxes.labels[i]}" as ${box.alias}${kind}`);
+  });
+  const arrangement = options.arrangement ?? ARRANGEMENTS[0]!;
+  const inOrder = arrangement.order(model.components.map((c) => c.id), drawn);
+  const internal = inOrder.filter((id) => !isExternal.has(id)).map((id) => declared.get(id)!);
+  const external = inOrder.filter((id) => isExternal.has(id)).map((id) => declared.get(id)!);
 
-  const modeLines = model.relationships.some((r) => r.mode !== 'unknown') ? [`  ${MODE_LINE}`] : [];
+  const isAssembly = (r: Relationship) => layout === 'dot' && !isExternal.has(r.from) && !isExternal.has(r.to);
   const open = options.openQuestions ?? 0;
-  const questionLines = open === 0 ? [] : [`  <b>Open questions for the Solution Architect: ${open}.</b> The diagram may change once they are answered.`];
+  const modes = model.relationships.some((r) => r.mode !== 'unknown');
+  const hidden = displayed.foldedRelationshipIds.length > 0;
+  // Only the signs that are in the picture.
+  const when = (shown: boolean, ...notes: string[]) => (shown ? notes : []);
+  const withMode = (mode: RelationshipMode) => model.relationships.some((r) => r.mode === mode);
+  const above: Note[] = [
+    { name: 'Lines', notes: [...when(drawn.some(isAssembly), 'ball: provides the interface', 'socket: requires it'),
+      ...when(drawn.some((r) => !isAssembly(r)), `dashed arrow: ${layout === 'dot' ? 'dependency with an external system, it points at the one that is needed' : 'it points at the component that is needed'}`)] },
+    { name: 'Number', notes: when(drawn.length > 0, `the dependency in the table${number.column === 'REL' ? ', column REL (relationship)' : ''}`) },
+    { name: 'Colour', notes: (['explicit', 'inferred', 'unknown'] as const).filter((basis) => model.relationships.some((r) => r.basis === basis)).map((basis) => BASIS_NOTE[basis]) },
+    { name: 'Mode', notes: when(modes, ...when(withMode('sync'), 'sync: waits for the answer'), ...when(withMode('async'), 'async: hands the work on without waiting for it'),
+      ...when(withMode('unknown'), 'empty: not known')) },
+    { name: 'Shared', notes: when(shared.size > 0, `<back:${COLORS.shared}>blue</back>: most components depend on it`, ...when(hidden, 'most lines into it are left out, the table marks them as not drawn')) },
+    { name: 'Open', notes: when(open > 0, `${open} ${open === 1 ? 'question' : 'questions'} for the Solution Architect: the diagram may change once ${open === 1 ? 'it is' : 'they are'} answered`) },
+  ];
 
   const lines = ['@startuml'];
   if (layout === 'smetana') lines.push('!pragma layout smetana');
-  lines.push('skinparam componentStyle uml2', 'skinparam shadowing false', ...PLANTUML_SKIN);
-  if (layout === 'dot') lines.push('skinparam linetype ortho', 'skinparam nodesep 70', 'skinparam ranksep 80');
-  if (internal.length > 0) {
-    lines.push(`package "${escapeText(options.title.split(/\s+/).filter(Boolean).join(' '))}" {`, ...internal, '}');
-  }
+  lines.push('skinparam componentStyle uml2', 'skinparam shadowing false', ...PLANTUML_SKIN, ...boxes.skin, 'hide stereotype');
+  if (layout === 'dot') lines.push('skinparam linetype ortho', `skinparam nodesep ${arrangement.nodesep}`, 'skinparam ranksep 80');
+  const title = escapeText(options.title.split(/\s+/).filter(Boolean).join(' '));
+  if (options.revision !== undefined) lines.push(`title ${title} — component diagram (rev ${options.revision})`);
+  if (internal.length > 0) lines.push(`package "${AIR}${title}${AIR}" as system {`, ...internal, '}');
   lines.push(...external);
   for (const r of drawn) {
-    const text = compact ? String(number.get(r.id)) : r.capability;
-    const label = wrap(`${text}${r.basis === 'unknown' ? ' (?)' : ''}${MODE_MARK[r.mode]}`, LABEL_WIDTH);
-    const assembly = layout === 'dot' && !isExternal.has(r.from) && !isExternal.has(r.to);
-    lines.push(`${alias.get(r.from)} ${assembly ? ASSEMBLY[r.basis] : ARROW[r.basis]} ${alias.get(r.to)} : ${label}`);
+    const from = alias.get(r.from)!;
+    const to = alias.get(r.to)!;
+    const label = `${numberOf(r)}${MODE_WORD[r.mode]}`;
+    const arrow = arrangement.externalsFar && layout === 'dot' ? FAR_ARROW[r.basis] : ARROW[r.basis];
+    lines.push(`${from} ${isAssembly(r) ? ASSEMBLY[r.basis] : arrow} ${to}${isAssembly(r) ? '' : ' <<use>>'} : ${AIR}${tint(r.basis === 'unknown' ? COLOR.unknown : COLORS.ink2, label)}${AIR}`);
+    drawing.lines.push({ id: r.id, from, to, label });
   }
-  if (compact) {
-    const name = new Map(model.components.map((c) => [c.id, c.name]));
-    // Plain lines first: a table here would share its columns with the relationship table.
-    lines.push('legend bottom', ...SHAPE_LINES[layout].map((l) => `  ${l}`), `  ${BASIS_LINE}`, ...modeLines);
-    if (shared.size > 0) lines.push('  <back:#E7F0F5> «used by N» </back> shared component: N components depend on it; those connections are not drawn and are marked (folded) below.');
-    lines.push(...questionLines);
-    lines.push('  |= # |= From → To |= Capability |');
-    for (const r of model.relationships) {
-      const n = `<color:${COLOR[r.basis]}>${number.get(r.id)}${r.basis === 'unknown' ? ' (?)' : ''}</color>`;
-      const ends = `${escapeText(name.get(r.from)!)} → ${escapeText(name.get(r.to)!)}`;
-      const capability = wrap(`${r.capability}${MODE_MARK[r.mode]}`, TABLE_WIDTH) + (folded(r) ? ' (folded)' : '');
-      lines.push(`  | ${n} | ${ends} | ${capability} |`);
-    }
-    lines.push('endlegend');
-  } else {
-    lines.push('legend right', ...SHAPE_LINES[layout].map((l) => `  ${l}`), `  ${BASIS_LINE}`, ...modeLines, ...questionLines, 'endlegend');
-  }
-  lines.push('@enduml');
-  return { puml: lines.join('\n') + '\n', displayed, findings };
+  // Looked up by the component a line starts at: what each component depends on, its name once.
+  const name = new Map(model.components.map((c) => [c.id, c.name]));
+  const groups = model.components.map((c) => model.relationships.filter((r) => r.from === c.id).map((r, i) => [
+    i === 0 ? tableLines(c.name, COLUMN.component, true).map(bold) : [],
+    [tint(COLOR[r.basis], bold(numberOf(r)))],
+    tableLines(name.get(r.to)!, COLUMN.component),
+    (width: number) => tableLines(r.capability, width),
+    ...(modes ? [r.mode === 'unknown' ? [] : [muted(r.mode)]] : []),
+    ...(hidden ? [folded(r) ? [muted('not drawn')] : []] : []),
+  ]));
+  const head = ['Component', number.column, 'Depends on', 'For', ...(modes ? ['Mode'] : []), ...(hidden ? ['Line'] : [])];
+  lines.push(...legendLines({ above, table: { head, groups, text: COLUMN.capability, width: options.tableWidth } }), '@enduml');
+  return { puml: lines.join('\n') + '\n', displayed, drawing, findings };
 }

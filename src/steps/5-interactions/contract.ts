@@ -45,6 +45,23 @@ export const LlmConcern = z.strictObject({
 });
 export type LlmConcern = z.infer<typeof LlmConcern>;
 
+// A recheck after a pass of step 7 (ADR 0018) asks about records that exist, so its answers name them.
+
+/** A scenario walked again: the situation stays as it was, only what the walk shows is asked. */
+export const LlmRecheckedScenario = LlmScenario.pick({ componentIds: true, walkthrough: true, status: true, uncovered: true, assumptions: true }).extend({ scenarioId: z.string() });
+export type LlmRecheckedScenario = z.infer<typeof LlmRecheckedScenario>;
+
+/** A concern that still holds, or a new one that a change of the pass caused (null). */
+export const LlmRecheckedConcern = LlmConcern.extend({ concernId: z.string().nullable() });
+export type LlmRecheckedConcern = z.infer<typeof LlmRecheckedConcern>;
+
+/** The mode of one relationship that step 7 added without one. */
+export const LlmMode = z.strictObject({
+  relationshipId: z.string(),
+  mode: RelationshipMode,
+});
+export type LlmMode = z.infer<typeof LlmMode>;
+
 /** The only place the source key format is written: R1 for a requirement, R1#1 for its first acceptance criterion. */
 export function sourceKey(requirementId: string, criterionIndex: number | null): string {
   return criterionIndex === null ? requirementId : `${requirementId}#${criterionIndex + 1}`;
@@ -96,6 +113,13 @@ export function buildRelationshipsSchema(componentIds: readonly string[], operat
   });
 }
 
+/** Schema of the modes call: the given relationships and nothing but their mode. `relationshipIds` must be non-empty. */
+export function buildModesSchema(relationshipIds: readonly string[]) {
+  return z.strictObject({
+    modes: z.array(z.strictObject({ relationshipId: enumOf(relationshipIds), mode: RelationshipMode })),
+  });
+}
+
 /** Schema of the scenarios call. `unknown` is not offered for kind and status. workflowIds may be empty. */
 export function buildScenariosSchema(workflowIds: readonly string[], sourceKeys: readonly string[], componentIds: readonly string[]) {
   return z.strictObject({
@@ -116,17 +140,38 @@ export function buildScenariosSchema(workflowIds: readonly string[], sourceKeys:
   });
 }
 
-/** Schema of the concerns call. `unknown` is not offered for kind. All three lists must be non-empty. */
-export function buildConcernsSchema(componentIds: readonly string[], responsibilityIds: readonly string[], requirementIds: readonly string[]) {
+/** Schema of the scenarios call on a recheck: one record per scenario to walk again. Both lists must be non-empty. */
+export function buildRecheckedScenariosSchema(scenarioIds: readonly string[], componentIds: readonly string[]) {
   return z.strictObject({
-    concerns: z.array(
+    scenarios: z.array(
       z.strictObject({
-        kind: ConcernKind.exclude(['unknown']),
+        scenarioId: enumOf(scenarioIds),
         componentIds: z.array(enumOf(componentIds)),
-        responsibilityIds: z.array(enumOf(responsibilityIds)),
-        requirementIds: z.array(enumOf(requirementIds)),
-        description: z.string(),
+        walkthrough: z.string(),
+        status: ScenarioStatus.exclude(['unknown']),
+        uncovered: z.string().nullable(),
+        assumptions: z.array(z.string()),
       }),
     ),
+  });
+}
+
+const concernFields = (componentIds: readonly string[], responsibilityIds: readonly string[], requirementIds: readonly string[]) => ({
+  kind: ConcernKind.exclude(['unknown']),
+  componentIds: z.array(enumOf(componentIds)),
+  responsibilityIds: z.array(enumOf(responsibilityIds)),
+  requirementIds: z.array(enumOf(requirementIds)),
+  description: z.string(),
+});
+
+/** Schema of the concerns call. `unknown` is not offered for kind. All three lists must be non-empty. */
+export function buildConcernsSchema(componentIds: readonly string[], responsibilityIds: readonly string[], requirementIds: readonly string[]) {
+  return z.strictObject({ concerns: z.array(z.strictObject(concernFields(componentIds, responsibilityIds, requirementIds))) });
+}
+
+/** Schema of the concerns call on a recheck: `concernIds` are the concerns to check again (may be empty), NO_ID a new one. */
+export function buildRecheckedConcernsSchema(concernIds: readonly string[], componentIds: readonly string[], responsibilityIds: readonly string[], requirementIds: readonly string[]) {
+  return z.strictObject({
+    concerns: z.array(z.strictObject({ concernId: enumOf([...concernIds, NO_ID]), ...concernFields(componentIds, responsibilityIds, requirementIds) })),
   });
 }

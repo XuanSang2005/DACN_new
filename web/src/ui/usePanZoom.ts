@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
-import { clampScale, type Offset } from './zoom';
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type RefObject, type UIEvent } from 'react';
+import { clampScale, type Edges, intoView, type Offset } from './zoom';
 
 // Dragging moves the drawing, Ctrl/⌘ + wheel zooms it, a double click goes back to the start view.
-// With the area focused, arrow keys pan and + / - zoom. A press that does not turn into a drag is
-// reported as a click, with the point it happened at. The zoom is the drawing's scale (1 = drawn size).
+// With the area focused, arrow keys pan and + / - zoom; tabbing to a part of the drawing that is out of
+// sight pans to it. A press that does not turn into a drag is reported as a click, with the point it
+// happened at. The zoom is the drawing's scale (1 = drawn size).
 
 /** How far the pointer may move, in pixels, before a press counts as a drag. */
 const DRAG_THRESHOLD = 4;
@@ -18,6 +19,8 @@ interface PanZoom {
   zoomOut: () => void;
   /** Shows the drawing at `scale`, centred or moved by `offset` from the centre. */
   view: (scale: number, offset?: Offset) => void;
+  /** For the element that is moved: pans to a part of the drawing the keyboard focuses, inside the area less `pad`. */
+  onFocus: (e: FocusEvent, pad: Edges) => void;
   /** Handlers for the area that receives the gestures. */
   handlers: {
     onPointerDown: (e: PointerEvent) => void;
@@ -26,6 +29,7 @@ interface PanZoom {
     onPointerCancel: () => void;
     onDoubleClick: () => void;
     onKeyDown: (e: KeyboardEvent) => void;
+    onScroll: (e: UIEvent) => void;
   };
 }
 
@@ -52,6 +56,14 @@ export function usePanZoom(area: RefObject<HTMLElement | null>, onClick: (x: num
     setZoom(clampScale(scale));
     setPan(offset);
   };
+  const onFocus = (e: FocusEvent, pad: Edges) => {
+    const el = area.current;
+    if (!el || !e.target.matches(':focus-visible')) return;
+    el.scrollTo(0, 0);
+    const a = el.getBoundingClientRect();
+    const by = intoView({ left: a.left + pad.left, right: a.right - pad.right, top: a.top + pad.top, bottom: a.bottom - pad.bottom }, e.target.getBoundingClientRect());
+    if (by.x !== 0 || by.y !== 0) setPan((p) => ({ x: p.x + by.x, y: p.y + by.y }));
+  };
   const zoomIn = () => setZoom((z) => clampScale(z * 1.25));
   const zoomOut = () => setZoom((z) => clampScale(z / 1.25));
   const keys: Record<string, () => void> = {
@@ -71,6 +83,7 @@ export function usePanZoom(area: RefObject<HTMLElement | null>, onClick: (x: num
     zoomIn,
     zoomOut,
     view,
+    onFocus,
     handlers: {
       onPointerDown: (e) => {
         if (e.button !== 0) return;
@@ -98,6 +111,8 @@ export function usePanZoom(area: RefObject<HTMLElement | null>, onClick: (x: num
         e.preventDefault();
         act();
       },
+      // The browser scrolls the area itself to show what is focused, which moves the controls and sheets over the drawing too.
+      onScroll: (e) => e.currentTarget.scrollTo(0, 0),
     },
   };
 }
