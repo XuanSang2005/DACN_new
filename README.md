@@ -383,6 +383,8 @@ knowledge/    Read-only data of stage 4.6: book stars, Model A, practice cases a
 eval/         Measurement scripts
 docs/         report.pdf (the design), adr/ (architecture decisions, one page each) and
               style-selection-formulas.md (the 4.6 formulas explained)
+reports/      The proposal stages 4.7 and 4.8 were built on (in Vietnamese), with its sources in research_notes/; written on
+              2026-12-05, before the code, and not kept up to date with it
 tools/        plantuml.jar (downloaded, not committed)
 ```
 
