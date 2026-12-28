@@ -14,7 +14,8 @@ that keep it easy to debug, and what a good pull request looks like.
 
 ## Setup
 
-Requirements: Node.js ≥ 24, pnpm 10, PostgreSQL ≥ 14, Java 17+ and (optionally) Graphviz.
+Requirements: Node.js ≥ 24, pnpm 10, PostgreSQL ≥ 14, Java 17+ and (optionally) Graphviz; on Linux also the font
+Liberation Sans (`apt install fonts-liberation`), which stands in for Arial.
 
 ```bash
 pnpm install

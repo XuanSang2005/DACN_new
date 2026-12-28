@@ -1,8 +1,9 @@
 # Container for Railway: the UI and API on $PORT, PlantUML through Java, runs in PostgreSQL ($DATABASE_URL).
 FROM node:24-bookworm-slim
 
+# PlantUML measures the diagrams with Liberation Sans, which has the widths of Arial (src/core/plantuml.ts).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends openjdk-17-jre-headless graphviz fonts-dejavu-core curl ca-certificates \
+  && apt-get install -y --no-install-recommends openjdk-17-jre-headless graphviz fonts-liberation2 fonts-dejavu-core curl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

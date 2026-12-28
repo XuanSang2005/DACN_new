@@ -11,9 +11,16 @@ import { fineSigns } from './plantuml-svg.js';
 const DEFAULT_JAR = fileURLToPath(new URL('../../tools/plantuml.jar', import.meta.url));
 const DEFAULT_TIMEOUT_MS = 60_000;
 
+/** The font of every diagram, the one `text-width.ts` knows the widths of. */
+const FONT = 'Arial';
+/** Linux seldom has it. Liberation Sans has the same widths, so there PlantUML measures with that one; the SVG names Arial all the same. */
+const MEASURED_WITH = process.platform === 'linux' ? 'Liberation Sans' : FONT;
+
 export interface RenderOptions {
   jarPath?: string;
   timeoutMs?: number;
+  /** The font PlantUML measures with, one with the widths of Arial. */
+  font?: string;
 }
 
 export interface PlantUmlResult {
@@ -33,7 +40,7 @@ export interface PlantUmlResults extends Omit<PlantUmlResult, 'svg'> { svgs?: st
  * `<<external>>`, `<<node.external_node>>`, `<<shared>>`, and `<<use>>` on an arrow (`-->`) for finer dashes than `..>` has.
  */
 export const PLANTUML_SKIN: readonly string[] = [
-  'skinparam defaultFontName Arial',
+  `skinparam defaultFontName ${FONT}`,
   '<style>',
   'document {', '  title {', `    FontColor ${COLORS.ink}`, '  }', '}',
   'componentDiagram {',
@@ -70,9 +77,9 @@ export function escapeText(text: string): string {
 }
 
 /** An SVG of PlantUML as we keep it. */
-function finished(svg: string): string {
+function finished(svg: string, font: string): string {
   // What holds the legend open (plantuml-legend.ts), the transparent spacers and the spaces beside its texts, is not needed once it is laid out.
-  return fineSigns(svg.replace(/<image\b[^>]*\/>|<text\b[^>]*>\s*<\/text>/g, ''));
+  return fineSigns(svg.replace(/<image\b[^>]*\/>|<text\b[^>]*>\s*<\/text>/g, '').replaceAll(`font-family="${font}"`, `font-family="${FONT}"`));
 }
 
 /** Runs plantuml.jar on one diagram. Never throws: every failure is one `error` sentence. */
@@ -85,6 +92,7 @@ export async function runPlantUml(puml: string, options: RenderOptions = {}): Pr
 export function runPlantUmlOnAll(pumls: readonly string[], options: RenderOptions = {}): Promise<PlantUmlResults> {
   const jar = options.jarPath ?? DEFAULT_JAR;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const font = options.font ?? MEASURED_WITH;
   const failed = (message: string): PlantUmlResults => ({ error: message });
 
   if (!existsSync(jar)) {
@@ -115,7 +123,7 @@ export function runPlantUmlOnAll(pumls: readonly string[], options: RenderOption
     child.on('close', (code) => {
       if (code === 0) {
         const svgs = Buffer.concat(stdout).toString('utf8').match(/<svg\b.*?<\/svg>/gs) ?? [];
-        settle(svgs.length === pumls.length ? { svgs: svgs.map(finished) } : failed(`PlantUML wrote ${svgs.length} drawings for ${pumls.length} diagrams.`));
+        settle(svgs.length === pumls.length ? { svgs: svgs.map((svg) => finished(svg, font)) } : failed(`PlantUML wrote ${svgs.length} drawings for ${pumls.length} diagrams.`));
         return;
       }
       const detail = Buffer.concat(stderr)
@@ -128,7 +136,7 @@ export function runPlantUmlOnAll(pumls: readonly string[], options: RenderOption
     });
     // PlantUML may exit before reading all of stdin; the close handler reports that.
     child.stdin.on('error', () => {});
-    child.stdin.end(pumls.join('\n'), 'utf8');
+    child.stdin.end(pumls.join('\n').replaceAll(`defaultFontName ${FONT}`, `defaultFontName ${font}`), 'utf8');
   });
 }
 

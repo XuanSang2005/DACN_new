@@ -114,6 +114,8 @@ code assigns IDs**. Checks come in three layers with three consequences:
 ## Quick start
 
 **Prerequisites:** Node.js ≥ 24, pnpm 10, PostgreSQL ≥ 14, Java 17+ (for PlantUML), and optionally Graphviz.
+On Linux also the font Liberation Sans (`apt install fonts-liberation`), which has the widths of Arial that the diagrams
+are laid out for.
 
 ```bash
 git clone https://github.com/XuanSang2005/DACN_new.git && cd DACN_new
