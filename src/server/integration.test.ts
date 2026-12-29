@@ -347,13 +347,16 @@ describe('style routes (stage 4.6)', () => {
   it('computes on the accepted revision only, takes card answers and records a decision', async () => {
     const run = await start();
     const characteristics = gold('6-characteristics').output;
-    characteristics.characteristics = characteristics.characteristics.map((c: { quality: string }) => (c.quality === 'performance' ? { ...c, architectural: true } : c));
+    // Performance and not security, so sources rate enough of the weight to recommend a style (ADR 0021).
+    const architectural: Record<string, boolean> = { performance: true, security: false };
+    characteristics.characteristics = characteristics.characteristics.map((c: { quality: string; architectural: boolean }) => ({ ...c, architectural: architectural[c.quality] ?? c.architectural }));
     await run.writeJson('6-characteristics/rev-0/output.json', characteristics);
     const groups = [['C1'], ['C2', 'C3']];
 
     expect((await call(`${RUN}/style`, { body: { groups } })).status).toBe(409);
     expect((await call(`${RUN}/reviews`, { body: { revision: 0, decision: 'accept', comment: 'ok' } })).status).toBe(201);
-    for (const body of [{ groups: [] }, { groups: [[]] }, { groups: 'C1' }, { extra: 1 }]) {
+    for (const body of [{ groups: [] }, { groups: [[]] }, { groups: 'C1' }, { extra: 1 },
+      { groups, distributed: 'why' }, { groups, distributed: {} }, { groups, distributed: { reason: ' ' } }, { groups, distributed: { reason: 'x'.repeat(1001) } }]) {
       expect((await call(`${RUN}/style`, { body })).status, JSON.stringify(body)).toBe(400);
     }
     // No confirmed stage 4.5 selection yet and no groups given.
@@ -378,6 +381,11 @@ describe('style routes (stage 4.6)', () => {
     const approved = await call(`${RUN}/style/decision`, { body: { decision: 'HUMAN_APPROVED', l1: status.recommendation.bundles[0].l1, comment: 'ok' } });
     expect(approved.status).toBe(201);
     expect((await approved.json() as any).status.decisions).toHaveLength(1);
+
+    // One quantum: the distributed styles are ranked only with the architect's reason.
+    const one = async (distributed?: { reason: string }) => (await (await call(`${RUN}/style`, { body: { groups: [['C1', 'C2', 'C3']], distributed } })).json() as any).recommendation;
+    expect((await one()).s1.notConsidered.reason).toBe('ONE_QUANTUM');
+    expect((await one({ reason: 'Released apart.' })).assumptions).toContain('DISTRIBUTED_WITH_ONE_QUANTUM: Released apart.');
   });
 });
 

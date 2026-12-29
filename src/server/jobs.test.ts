@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { envReader } from '../core/env.js';
 import { MemoryRunStore } from '../store/memory-run-store.js';
+import { revisingSummary } from '../store/run-end.js';
 import { runOf } from '../store/run-store.js';
 import { createJobRunner, reasonOf, type JobRunner, type JobSpec } from './jobs.js';
 
@@ -123,12 +124,114 @@ describe('how a job ended is recorded before the job is over', () => {
     expect(await log('r2')).toContain('fine');
   }, 20_000);
 
+  it('a phase that never began is told to whoever started it; one that was stopped or failed later is not', async () => {
+    const told: string[] = [];
+    const start = (runId: string) => jobs.start({ ...SPEC, runId }, async () => void told.push(runId));
+    script(`console.error('Missing required environment variable(s): LLM_API_KEY.'); process.exitCode = 1;`);
+    start('refused');
+    await over();
+    const { execPath } = process;
+    process.execPath = '/no/such/bin/node';
+    try {
+      start('no-program');
+      await over();
+    } finally {
+      process.execPath = execPath;
+    }
+    expect(told).toEqual(['refused', 'no-program']);
+
+    // run-case records its phase before its first step (pipeline/progress.ts); here the test does it for the child, which waits for it.
+    script(`import { existsSync } from 'node:fs'; console.log('up'); setInterval(() => { if (existsSync('go')) process.exit(1); }, 20);`);
+    for (const runId of ['stopped', 'failed']) {
+      start(runId);
+      await expect.poll(() => log(runId), { timeout: 15_000 }).toContain('up');
+      await runOf(store, 'clinic', runId).writeSummary({ phase: 'clarify', status: 'running', startedAt: new Date().toISOString(), rows: [] });
+      if (runId === 'stopped') jobs.stop();
+      else writeFileSync(join(root, 'go'), '');
+      await over();
+      expect((await summary(runId))?.status).toBe(runId);
+    }
+    expect(told).toEqual(['refused', 'no-program']);
+  }, 40_000);
+
   it('a store that fails does not keep the job open', async () => {
     store.writeSummary = async () => { throw new Error('PostgreSQL is away'); };
     script(`console.log('x');`);
     jobs.start(SPEC);
     await over();
   }, 20_000);
+
+  it('nor does whoever started it, when telling them fails', async () => {
+    script('process.exitCode = 1;');
+    jobs.start(SPEC, async () => { throw new Error('PostgreSQL is away'); });
+    await over();
+    expect(await summary()).toMatchObject({ status: 'failed' });
+  }, 20_000);
+});
+
+describe('a job that carries out a comment of the reviewer never costs the run (ADR 0023)', () => {
+  const BUILT = { case: 'clinic', phase: 'build', status: 'done', pid: 3, startedAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:13:00.000Z', useCache: true, rows: [{ step: '8-render', ok: true }] };
+  /** The run as the server leaves it just before it starts the job. */
+  const asked = async () => {
+    const run = runOf(store, 'clinic', 'r1');
+    await run.writeSummary(revisingSummary(BUILT, 3, '2026-01-02T00:00:00.000Z'));
+    await run.writeJson('model.json', { revision: 2 });
+  };
+  const REVISE: JobSpec = { ...SPEC, phase: 'revise' };
+  const failed = (error: string) => ({ ...BUILT, revisionFailed: { revision: 3, error, at: expect.any(String) } });
+
+  it('stopped, also when the process never got to record it', async () => {
+    await asked();
+    script(`console.log('up', process.argv.slice(2).join(' ')); setInterval(() => undefined, 1000);`);
+    jobs.start(REVISE);
+    await expect.poll(() => log(), { timeout: 15_000 }).toContain('up clinic --phase revise --run r1');
+    expect(jobs.stop()).toBe(true);
+    await over();
+    expect(await summary()).toEqual(failed('It was stopped.'));
+  }, 20_000);
+
+  it('crashed, killed or never started', async () => {
+    await asked();
+    script(`throw new TypeError('cannot read the model');`);
+    jobs.start(REVISE);
+    await over();
+    expect(await summary()).toEqual(failed('TypeError: cannot read the model'));
+
+    await asked();
+    script(`process.kill(process.pid, 'SIGKILL');`);
+    jobs.start(REVISE);
+    await over();
+    expect(await summary()).toEqual(failed('run-case was killed (SIGKILL).'));
+
+    await asked();
+    jobs = createJobRunner(root, store, () => { throw new Error('EACCES: permission denied, open .env'); });
+    jobs.start(REVISE);
+    await over();
+    expect(await summary()).toEqual(failed('It could not be started: EACCES: permission denied, open .env'));
+  }, 40_000);
+
+  it('one that never began is told to whoever started it, one that had begun is not', async () => {
+    const told: string[] = [];
+    const over = async (name: string) => {
+      jobs.start(REVISE, async () => void told.push(name));
+      await expect.poll(() => jobs.active(), { timeout: 15_000 }).toBeNull();
+    };
+    await asked();
+    script(`throw new TypeError('cannot read the settings');`);
+    await over('crashed at once');
+    expect(told).toEqual(['crashed at once']);
+
+    // run-case records its number before it asks the model anything (carryOut in pipeline/revise.ts); here the test does it for the child, which waits for it.
+    await asked();
+    script(`import { existsSync } from 'node:fs'; console.log('up'); setInterval(() => { if (existsSync('go')) process.exit(1); }, 20);`);
+    const ended = over('failed later');
+    await expect.poll(() => log(), { timeout: 15_000 }).toContain('up');
+    await runOf(store, 'clinic', 'r1').writeSummary({ ...(await summary())!, pid: 7 });
+    writeFileSync(join(root, 'go'), '');
+    await ended;
+    expect(await summary()).toEqual(failed('run-case ended without a result (exit code 1).'));
+    expect(told).toEqual(['crashed at once']);
+  }, 40_000);
 });
 
 describe('reasonOf', () => {

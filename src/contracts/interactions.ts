@@ -12,6 +12,12 @@ import { SourceRef } from './workflows.js';
 /** Non-empty and not whitespace-only. */
 const Text = z.string().regex(/\S/, { error: 'must not be empty or whitespace-only' });
 
+/**
+ * What is said of a scenario, a concern or a mapping with `judgedBeforeEdit`: the reviewer changed by hand something it
+ * rests on, which asks no model (ADR 0023). The next pass that does ask one judges it again.
+ */
+export const BEFORE_EDIT = 'Not judged again since the reviewer changed the model by hand.';
+
 export const InteractionRecord = Relationship.extend({
   /** Step 2 operations the dependency serves. May be empty. */
   operationIds: z.array(z.string()),
@@ -45,6 +51,7 @@ export const ScenarioRecord = z.strictObject({
   uncovered: Text.nullable(),
   /** Facts the walkthrough assumed that the input does not state; for review, not confirmed requirements. */
   assumptions: z.array(Text),
+  judgedBeforeEdit: z.boolean().optional(),
 });
 export type ScenarioRecord = z.infer<typeof ScenarioRecord>;
 
@@ -59,6 +66,7 @@ export const ConcernRecord = z.strictObject({
   responsibilityIds: z.array(z.string()),
   sourceRequirementIds: z.array(z.string()),
   description: Text,
+  judgedBeforeEdit: z.boolean().optional(),
 });
 export type ConcernRecord = z.infer<typeof ConcernRecord>;
 

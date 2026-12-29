@@ -7,7 +7,7 @@ import { filterDependencies, type BasisFilter } from './filter';
 import { FILTER_FROM, TableFilter } from './TableFilter';
 import { NONE, TD, TH } from './table';
 
-const MODE_TITLE: Record<string, string> = {
+export const MODE_TITLE: Record<string, string> = {
   sync: 'sync: the consumer waits for the answer',
   async: 'async: the consumer hands the work on and goes on',
   unknown: 'unknown: the input does not show whether the consumer waits',

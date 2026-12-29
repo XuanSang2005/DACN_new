@@ -1,4 +1,4 @@
-import type { Row, RunDetail } from '../api/types';
+import type { Revision, Row, RunDetail } from '../api/types';
 
 // Hand-written run details for the track tests: the track is built from a run's records alone.
 
@@ -15,3 +15,18 @@ export const built = detail({
   package: { revision: 1, rendered: true, stopped: 'no_issues', openIssueIds: [] },
   hasSvg: true,
 });
+
+/** A revision as the run detail lists it: one of the pipeline unless `over` says otherwise. */
+export const revision = (n: number, over: Partial<Revision> = {}): Revision => ({
+  revision: n, madeBy: 'pipeline', kind: null, actor: null, note: null, at: null, changes: [], source: n === 0 ? null : `7-restructure/rev-${n - 1}`, hasDiagram: false, ...over,
+});
+/** `built`, and revision 2 made from it by hand. */
+export const revised = detail({
+  ...built,
+  summary: { loop: null, rows: [...built.summary!.rows.filter((r) => r.step !== '8-render'), row('9-review@rev2'), row('5-interactions@rev2', '4 rel, 10 scenarios'), row('6-characteristics@rev2'), row('8-render')] },
+  model: { ...built.model!, revision: 2, stopped: 'reviewer' },
+  package: { revision: 2, rendered: true, stopped: 'reviewer', openIssueIds: [] },
+  revisions: [revision(0), revision(1, { hasDiagram: true }), revision(2, { madeBy: 'reviewer', kind: 'edits', actor: 'An', note: 'Access control stands alone', at: '2026-12-29T03:12:00.000Z', source: '9-review/revision-2', hasDiagram: true })],
+});
+/** The job that makes a revision from the reviewer's comment. */
+export const REVISE = { caseName: 'clinic', runId: 'r1', phase: 'revise', startedAt: '2026-12-29T03:20:00.000Z' } as const;

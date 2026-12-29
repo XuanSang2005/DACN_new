@@ -44,6 +44,19 @@ const countRules = (findings: Finding[]): string => {
   return Object.entries(counts).map(([k, n]) => `${k}=${n}`).join(' ') || '-';
 };
 
+/** The line of a finished step. */
+export const rowOf = ({ step, ok, summary, findings, llm }: StepOutcome): Row => ({
+  step,
+  ok,
+  summary,
+  calls: llm?.calls ?? 0,
+  findings: countRules(findings),
+  prompt: llm?.usage.promptTokens ?? 0,
+  completion: llm?.usage.completionTokens ?? 0,
+  reasoning: llm?.usage.reasoningTokens ?? null,
+  ms: llm?.latencyMs ?? 0,
+});
+
 export class RunProgress {
   readonly rows: Row[] = [];
   /** How the 7 → 5-6 loop ended; set once it has. */
@@ -65,17 +78,7 @@ export class RunProgress {
   /** A step finished: its artefacts go to the store, then its row to the summary. */
   async add(outcome: StepOutcome): Promise<void> {
     this.findings.push({ step: outcome.step, findings: outcome.findings });
-    await this.addRow({
-      step: outcome.step,
-      ok: outcome.ok,
-      summary: outcome.summary,
-      calls: outcome.llm?.calls ?? 0,
-      findings: countRules(outcome.findings),
-      prompt: outcome.llm?.usage.promptTokens ?? 0,
-      completion: outcome.llm?.usage.completionTokens ?? 0,
-      reasoning: outcome.llm?.usage.reasoningTokens ?? null,
-      ms: outcome.llm?.latencyMs ?? 0,
-    });
+    await this.addRow(rowOf(outcome));
   }
 
   /** The 7 → 5-6 loop has ended: a reader knows at once that the diagram comes next, not another pass. */

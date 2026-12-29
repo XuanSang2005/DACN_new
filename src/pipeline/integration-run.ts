@@ -13,7 +13,7 @@ import { recommendationHash } from '../steps/12-style/step.js';
 import type { StyleRecommendation } from '../steps/12-style/contract.js';
 import type { RunHandle } from '../store/run-store.js';
 import { confirmedQuantum, QuantumRefused, type StoredSelection } from './quantum-run.js';
-import { currentRevision, isAccepted, list, object, revisionCharacteristics, revisionMapping, strings } from './revision-artefacts.js';
+import { currentRevision, isAccepted, list, object, revisionCharacteristics, revisionInteractions, revisionMapping, strings } from './revision-artefacts.js';
 
 // Stage 4.7 on a run (ADR 0007): assemble the input from the accepted revision, its CURRENT confirmed 4.5
 // selection and the 4.6 decision if any; compute the integration (steps/13-integration, code only); take the
@@ -105,7 +105,7 @@ export async function assembleInput(run: RunHandle, revision: number): Promise<I
   const model = object(await run.json('model.json'));
   const [mapping, characteristics, interactions, source] = await Promise.all([
     revisionMapping(run, revision), revisionCharacteristics(run, revision),
-    run.json(`5-interactions/rev-${revision}/output.json`).then(async (v) => v ?? run.json('5-interactions/output.json')),
+    revisionInteractions(run, revision),
     run.json('0-input/output.json'),
   ]);
   const input = object(source);
@@ -132,7 +132,7 @@ export async function assembleInput(run: RunHandle, revision: number): Promise<I
         ? [{ requirementId: target.requirementId, criterionIndex: typeof target.criterionIndex === 'number' ? target.criterionIndex : null, status: String(m.status ?? 'unknown'), componentIds: strings(m.componentIds) }]
         : [];
     }),
-    scenarios: list(object(interactions).scenarios).map((s) => ({
+    scenarios: list(interactions.scenarios).map((s) => ({
       id: String(s.id), name: String(s.name ?? ''), kind: String(s.kind ?? 'unknown'), componentIds: strings(s.componentIds),
       relationshipIds: strings(s.relationshipIds), sourceRequirementIds: [...new Set(list(s.sources).map((x) => x.requirementId).filter((x): x is string => typeof x === 'string'))],
       walkthrough: String(s.walkthrough ?? ''), status: String(s.status ?? 'unknown'),

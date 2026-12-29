@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTrack } from './track';
-import { built, detail, ISSUE, row } from './track.fixtures';
-import { resolveView } from './views';
+import { built, detail, ISSUE, REVISE, revised, row } from './track.fixtures';
+import { EDITORS, resolveView } from './views';
 
 // The stages made of steps (4.2, 4.3) and where an address leads. 4.4-4.8: track-later.test.ts, later-stages.test.ts.
 
@@ -49,6 +49,29 @@ describe('buildTrack', () => {
     expect(running.next).toBe(-1);
   });
 
+  it('the loop is what the pipeline went through, not the revisions a person made after it', () => {
+    const t = buildTrack(revised, 'result', 5);
+    expect(t.loop?.label).toBe('↻ rev 0 → 1');
+    // The figure of a step is the one of the model that is drawn.
+    expect(t.stations.find((s) => s.id === '5-interactions')).toMatchObject({ status: 'done', sub: '4 rel' });
+    expect(t.stations.find((s) => s.id === '9-review')).toMatchObject({ status: 'waiting', sub: 'awaiting review' });
+  });
+
+  it('while a comment is made into a revision: the review station runs, and what was done stays done', () => {
+    const t = buildTrack({ ...revised, state: 'running', job: REVISE }, 'result', 5);
+    expect(t.stations.find((s) => s.id === '9-review')).toMatchObject({ status: 'running', sub: 'running', subTone: 'accent' });
+    expect(t.stations.find((s) => s.id === '8-render')).toMatchObject({ status: 'done' });
+  });
+
+  it('the model editor is part of the review it was opened from', () => {
+    const from = (view: 'edit-model' | 'stage-4.4-edit') => {
+      const t = buildTrack(built, view, 5);
+      return [t.bracket?.label.slice(0, 9), t.stations.filter((s) => s.selected).map((s) => s.id)];
+    };
+    expect(from('edit-model')).toEqual(['STAGE 4.3', ['9-review']]);
+    expect(from('stage-4.4-edit')).toEqual(['STAGE 4.4', ['stage-4.4-decision']]);
+  });
+
   it('says how much step 4 covers, not how much it linked', () => {
     const coverage = { targets: 51, covered: 50, byComponent: 26, systemWide: 24, partial: 0, notCovered: 1, linked: 51, criteria: null };
     const withRow = detail({ ...built, summary: { loop: null, rows: [...built.summary!.rows.filter((r) => r.step !== '4-mapping'), row('4-mapping', '51/51 mapped, AC 0/0 covered, 0 unmapped')] } });
@@ -64,6 +87,16 @@ describe('resolveView', () => {
     expect(resolveView('overview', built)).toBe('result');
     expect(resolveView('overview', detail({ state: 'running', summary: { loop: null, rows: [row('0-input'), row('1-clarify'), row('2-workflows')] } }))).toBe('3-components');
     expect(resolveView('overview', detail({ state: 'failed', summary: { loop: null, rows: [row('0-input'), row('1-clarify')] } }))).toBe('1-clarify');
+  });
+
+  it('stays on the result while a comment is made into a revision: the model on it is still the one to look at', () => {
+    const making = { ...revised, state: 'running' as const, job: REVISE, summary: { loop: null, rows: [...revised.summary!.rows, row('9-review@rev3')] } };
+    expect(resolveView('overview', making)).toBe('result');
+    expect(resolveView('5-interactions', making)).toBe('5-interactions');
+  });
+
+  it('knows the two addresses of the model editor, each with its way back', () => {
+    expect(EDITORS.map((e) => [resolveView(e.view, built), e.back.view])).toEqual([['edit-model', 'result'], ['stage-4.4-edit', 'stage-4.4-decision']]);
   });
 
   it('keeps a named screen, sends steps 8 and 9 to the result, and ignores unknown names', () => {

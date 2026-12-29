@@ -1,33 +1,39 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Hono, type Context } from 'hono';
+import { BadSetting } from '../llm/config.js';
 import { prepareCase, checkInput, writeCase, type AddCaseResult } from '../pipeline/add-case.js';
 import {
   computeDeployment, decideDeployment, DeploymentBadRequest, type DeploymentDeps, DeploymentLlmFailed, DeploymentRefused, deploymentDiagram, deploymentStatus,
   editPlacement, reviewFact,
 } from '../pipeline/deployment-run.js';
 import { reviewRun } from '../pipeline/review-run.js';
+import { checkComment, leaveComment, reviseByHand, type ReviseDeps, RevisionNotDrawn, RevisionRefused } from '../pipeline/revise.js';
+import { drawingOf } from '../pipeline/revision-artefacts.js';
 import { answerStyleCards, computeStyle, decideStyle, StyleProfileRefused, styleStatus } from '../pipeline/style-run.js';
 import {
   computeIntegration, decideIntegration, IntegrationBadRequest, IntegrationRefused, integrationStatus, resolveFinding, systemDiagram,
 } from '../pipeline/integration-run.js';
-import { LlmReviewBlocked, LlmReviewUnavailable, runLlmReview, type LlmReviewArtifact } from '../pipeline/llm-review.js';
+import { DEFAULT_REVIEW_ITERATIONS, LlmReviewBlocked, LlmReviewUnavailable, runLlmReview, type LlmReviewArtifact } from '../pipeline/llm-review.js';
 import {
   checkPartition, confirmPartition, QuantumBadRequest, QuantumLlmFailed, QuantumRefused, quantumStatus, recordRound, runCount, runPartitions, runSurfaces,
   startNextRound, type QuantumDeps,
 } from '../pipeline/quantum-run.js';
+import { closeRun, GONE } from '../store/run-end.js';
 import { runOf, type RunStore } from '../store/run-store.js';
 import type { PublicUser, UserStore } from '../store/user-store.js';
 import { authRoutes } from './auth-routes.js';
 import { githubRoutes, type GithubConfig } from './github.js';
 import { csrfGuard, requireUser } from './guard.js';
+import { Invitation } from './invitation.js';
 import type { JobRunner, JobSpec, ActiveJob } from './jobs.js';
+import { NO_LIMITS, RunQuota, type Limits, type Use } from './quota.js';
 import { LoginLimiter } from './rate-limit.js';
 import {
   AnswersLimits, bodySizeGuard, InFlight, IntegrationComputeRequest, IntegrationDecisionRequest, IntegrationResolutionRequest,
   LlmReviewRequest, parseBody, QuantumCallRequest, QuantumGuardRequest, QuantumNextRoundRequest, DeploymentComputeRequest,
   DeploymentDecisionRequest, DeploymentFactRequest, DeploymentPlacementRequest,
-  QuantumRoundRequest, QuantumSelectionRequest, ReviewLimits, StyleAnswersLimits, StyleDecisionLimits, StyleRequest,
+  QuantumRoundRequest, QuantumSelectionRequest, ReviewLimits, RevisionCommentRequest, RevisionEditsRequest, StyleAnswersLimits, StyleDecisionLimits, StyleRequest,
 } from './input-guard.js';
 import { RunLocks } from './run-lock.js';
 import type { CommandOf } from './run-process.js';
@@ -37,8 +43,8 @@ import { startSession, type AppEnv } from './session.js';
 // The HTTP API of the UI (README "UI"): the routes and what each may do. Cases are files
 // (cases/<case>/input.json); runs are in the run store and are shown through run-view.ts.
 // The pipeline itself runs in a child process (jobs.ts). This file writes three things only:
-// a new case (pipeline/add-case.ts), the Solution Architect's answers of a run, and step 9 decisions
-// (pipeline/review-run.ts).
+// a new case (pipeline/add-case.ts), the Solution Architect's answers of a run, and what the reviewer
+// decides or changes in step 9 (pipeline/review-run.ts, pipeline/revise.ts).
 // Every route but /api/auth/* and /api/health needs a session, and a user sees only their own
 // cases and runs plus the shipped example cases (docs/adr/0004-accounts-and-per-user-data.md);
 // anything else answers 404, as if it did not exist.
@@ -49,7 +55,7 @@ const SEGMENT = /^[\w-]+(\.[\w-]+)*$/;
 const REQUIREMENT_LISTS = ['functional_requirements', 'non_functional_requirements', 'constraints'];
 /** One talk with the provider at a time on the whole server; the message never names another user's case or run. */
 const BUSY = 'Another run is in progress. Try again when it has finished.';
-const HAS_MODEL = 'This run already has a model, and it stays as it is. Start a new run with its answers to build another one.';
+const HAS_MODEL = 'This run already has a model, and it is built once. Change the model in its review, or start a new run with its answers to build another one.';
 /** Failed sign-ins per address before it is blocked for 15 minutes (per email it is 5). */
 const IP_MAX_FAILURES = 50;
 const readJson = (path: string): any => JSON.parse(readFileSync(path, 'utf8'));
@@ -76,8 +82,9 @@ export function isLocalAppUrl(appUrl: string | undefined): boolean {
 }
 /** A case or run name that is not a plain name; answered with 400 before anything is read. */
 class BadName extends Error {}
-/** The answer when a stage's model call broke off (no key, no network, a fault of ours). */
-const callFailed = (c: Context, error: unknown) => {
+/** The answer when a stage's model call broke off (no key, no network, a fault of ours). Without a key the model was not asked. */
+const callFailed = async (c: Context, error: unknown, giveBack: () => Promise<void>) => {
+  if (error instanceof BadSetting) await giveBack();
   console.error(error);
   const message = error instanceof Error && error.message ? error.message : 'unknown error';
   return c.json({ error: `The model call could not be completed: ${message}`, status: 'UNAVAILABLE' }, 503);
@@ -86,10 +93,12 @@ const callFailed = (c: Context, error: unknown) => {
 export interface AuthOptions {
   /** Sign-in with GitHub; null or absent: only email and password. */
   github?: GithubConfig | null;
+  /** SIGNUP_CODE: the invitation code a new account needs (invitation.ts); null or absent: anyone may sign up. */
+  signupCode?: string | null;
   /**
    * LOCAL_DEMO_AUTH=1: GET /api/auth/demo signs anyone in as demo@local.test without a password.
    * Honoured only while APP_URL is unset or points at this machine (isLocalAppUrl), so a server
-   * with a public address never offers it, whatever the environment says.
+   * with a public address never offers it, whatever the environment says; nor does one that asks for an invitation code.
    */
   localDemoAuth?: boolean;
   /** APP_URL: the public address, for the GitHub callback and the Origin check. */
@@ -101,12 +110,16 @@ export interface AuthOptions {
 }
 
 export interface AppOptions extends AuthOptions {
+  /** MAX_RUNS_PER_DAY and MAX_RUNS_PER_DAY_TOTAL (quota.ts); absent: no limit. */
+  limits?: Limits;
   /** Test seam for the local advisory review. Production uses the configured Ollama-compatible provider. */
   runLlmReview?: (input: { root: string; run: ReturnType<typeof runOf>; revision: number; maxIterations?: number }) => Promise<LlmReviewArtifact>;
   /** Test seam for the two LLM calls of stage 4.5 (default: steps/11-quantum/step.ts). */
   quantumDeps?: Partial<QuantumDeps>;
   /** Test seam for stage 4.8: the facts call and the build (default: steps/14-deployment/step.ts). */
   deploymentDeps?: Partial<DeploymentDeps>;
+  /** Test seam for the reviewer's revisions: the renderer (default: steps/8-render/step.ts). */
+  reviseDeps?: Pick<ReviseDeps, 'render'>;
   /** Minimum gap between two model calls (4.4 review, 4.5 partitions or count) started by one user; default 5 s. */
   reviewGapMs?: number;
   /** Test seam: what process has this number (default: run-process.ts, which asks the system). */
@@ -140,6 +153,24 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   const locks = new RunLocks();
   const locked = <T,>(run: ReturnType<typeof runOf>, work: () => Promise<T>) => locks.run(`${run.caseName}/${run.runId}`, work);
 
+  const quota = new RunQuota(users, auth.limits ?? NO_LIMITS, now);
+  /**
+   * Counts what `work` asks of the model against the daily limits (quota.ts), or answers 429. What never reached the model is
+   * given back: `work` throws, or answers that it refused (4xx). A provider that gave nothing usable was asked.
+   */
+  const counted = async (c: Context<AppEnv>, use: Use, work: (giveBack: () => Promise<void>) => Promise<Response>): Promise<Response> => {
+    const taken = await quota.take(c.get('user').id, use);
+    if (taken.refused !== null) return c.json({ error: taken.refused }, 429);
+    try {
+      const res = await work(taken.giveBack);
+      if (res.status >= 400 && res.status < 500) await taken.giveBack();
+      return res;
+    } catch (error) {
+      if (!(error instanceof QuantumLlmFailed || error instanceof DeploymentLlmFailed)) await taken.giveBack();
+      throw error;
+    }
+  };
+
   /** Starts a job; `before` runs once the start is accepted, so one that is refused leaves nothing behind. */
   const startJob = async (c: Context<AppEnv>, spec: JobSpec, ok: (job: ActiveJob) => Response, before?: () => Promise<void>) => {
     const user = c.get('user');
@@ -148,23 +179,26 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     if (outside !== null || jobIsOn() || calls.busy) return c.json({ error: BUSY, job: await visibleJob(user) }, 409);
     starting = true;
     try {
-      // The run exists from here on, with its owner, so it is visible before run-case has stored anything.
-      await store.ensureRun(spec.caseName, spec.runId, user.id);
-      await before?.();
-      return ok(jobs.start(spec));
+      return await counted(c, { caseName: spec.caseName, runId: spec.runId, kind: spec.phase }, async (giveBack) => {
+        // The run exists from here on, with its owner, so it is visible before run-case has stored anything.
+        await store.ensureRun(spec.caseName, spec.runId, user.id);
+        await before?.();
+        return ok(jobs.start(spec, giveBack));
+      });
     } finally {
       starting = false;
     }
   };
 
-  /** Runs one of the stages' own model calls, and frees the provider when it is over. */
-  const modelCall = async (c: Context<AppEnv>, key: string, what: string, work: () => Promise<Response>): Promise<Response> => {
+  /** Runs one of the stages' own model calls (`most`: how many it may make of them), and frees the provider when it is over. */
+  const modelCall = async (c: Context<AppEnv>, key: string, what: string, work: (giveBack: () => Promise<void>) => Promise<Response>, most = 1): Promise<Response> => {
     const outside = await view.external();
     if (outside !== null || jobIsOn()) return c.json({ error: BUSY }, 409);
     const refused = calls.begin(key, c.get('user').id, what);
     if (refused) return c.json({ error: refused.error }, refused.status);
     try {
-      return await work();
+      const { caseName, runId } = runOf(c);
+      return await counted(c, { caseName, runId, kind: 'call', calls: most }, work);
     } finally {
       calls.end(key);
     }
@@ -176,8 +210,10 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   app.use('/api/*', csrfGuard(auth.appUrl));
   app.use('/api/*', requireUser(users, now));
   app.get('/api/health', (c) => c.json({ ok: true }));
+  const ipLimiter = auth.ipLimiter ?? new LoginLimiter(IP_MAX_FAILURES);
+  const invitation = new Invitation(auth.signupCode ?? null, ipLimiter);
   app.get('/api/auth/demo', async (c) => {
-    if (!auth.localDemoAuth || !isLocalAppUrl(auth.appUrl)) return c.json({ error: 'not found' }, 404);
+    if (!auth.localDemoAuth || !isLocalAppUrl(auth.appUrl) || invitation.needed) return c.json({ error: 'not found' }, 404);
     const email = 'demo@local.test';
     const existing = await users.userByEmail(email);
     const demoUser = existing ?? await users.createUser({
@@ -186,8 +222,8 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     await startSession(c, users, demoUser, now());
     return c.redirect('/');
   });
-  authRoutes(app, { users, limiter: auth.limiter ?? new LoginLimiter(), ipLimiter: auth.ipLimiter ?? new LoginLimiter(IP_MAX_FAILURES), now, githubEnabled: Boolean(auth.github) });
-  githubRoutes(app, { users, github: auth.github ?? null, appUrl: auth.appUrl, fetch: auth.fetch ?? fetch, now });
+  authRoutes(app, { users, limiter: auth.limiter ?? new LoginLimiter(), ipLimiter, now, githubEnabled: Boolean(auth.github), invitation });
+  githubRoutes(app, { users, github: auth.github ?? null, appUrl: auth.appUrl, fetch: auth.fetch ?? fetch, now, invitation });
 
   // ------------------------------------------------------------------ cases
 
@@ -310,6 +346,9 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
 
   // ------------------------------------------------------------------ runs: starting, answering, reviewing
 
+  // What the user has left of the runs of a day; null without a limit.
+  app.get('/api/quota', async (c) => c.json({ quota: await quota.left(c.get('user').id) }));
+
   // Stops the active job when it is the user's own run.
   app.post('/api/job/stop', async (c) => c.json({ stopped: (await visibleJob(c.get('user'))) !== null && jobs.stop() }));
 
@@ -367,6 +406,51 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     });
   });
 
+  // The reviewer changes the model, which makes the next revision of the run (pipeline/revise.ts, docs/adr/0023): by hand inside the
+  // request, without a model call, or with a comment, which starts a job like a build. 409 with the reason when there is no model or
+  // it is not the revision they looked at; 422 with a finding per edit that does not fit; 503 when it could not be drawn.
+  const revisionRoute = (handler: (run: ReturnType<typeof runOf>, c: Context<AppEnv>, actor: string) => Promise<Response>) => async (c: Context<AppEnv>) => {
+    const run = runOf(c);
+    if (!(await view.exists(run))) return c.json({ error: 'run not found' }, 404);
+    return locked(run, async () => {
+      if ((await view.state(run)) === 'running') return c.json({ error: 'run is still running' }, 409);
+      // It may still say so when its process went down unseen: the change starts from the run as it was.
+      await closeRun(run, { status: 'stopped', error: GONE, at: null });
+      const { id, email, name } = c.get('user');
+      try {
+        return await handler(run, c, name || email || id);
+      } catch (error) {
+        if (error instanceof RevisionRefused) return c.json({ error: error.message }, 409);
+        if (error instanceof RevisionNotDrawn) return c.json({ error: error.message }, 503);
+        throw error;
+      }
+    });
+  };
+
+  app.post('/api/cases/:case/runs/:run/revisions', revisionRoute(async (run, c, actor) => {
+    const body = await parseBody(c, RevisionEditsRequest);
+    if (!body.ok) return body.response;
+    const result = await reviseByHand(run, { ...body.data, actor }, now(), auth.reviseDeps);
+    if (!result.ok) return c.json({ error: result.error, findings: result.findings }, 422);
+    return c.json({ revision: result.revision, changes: result.changes, findings: result.findings }, 201);
+  }));
+
+  app.post('/api/cases/:case/runs/:run/revisions/comment', revisionRoute(async (run, c, actor) => {
+    const body = await parseBody(c, RevisionCommentRequest);
+    if (!body.ok) return body.response;
+    await checkComment(run, body.data.base);
+    // A comment replays or calls fresh as the run did.
+    const spec: JobSpec = { caseName: run.caseName, runId: run.runId, phase: 'revise', useCache: (await run.summary())?.useCache !== false };
+    return startJob(c, spec, (job) => c.json({ revision: body.data.base + 1, job }, 202), () => leaveComment(run, { ...body.data, actor }, now()));
+  }));
+
+  app.get('/api/cases/:case/runs/:run/revisions/:rev/diagram.svg', async (c) => {
+    const rev = c.req.param('rev');
+    const svg = /^\d{1,4}$/.test(rev) ? await drawingOf(runOf(c), Number(rev)) : null;
+    if (svg === null) return c.text('no diagram', 404);
+    return c.body(svg, 200, SVG_HEADERS);
+  });
+
   // Stage 4.4: the advisory review loop of LLM calls. Refused before any call when the body,
   // the revision or the input guard says no; never writes a Human Review decision.
   app.post('/api/cases/:case/runs/:run/llm-review', async (c) => {
@@ -378,7 +462,7 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
     const { revision, maxIterations } = body.data;
     const model = await run.json('model.json');
     if (!model || model.revision !== revision) return c.json({ error: 'revision is not the current component model' }, 409);
-    return modelCall(c, `${run.caseName}/${run.runId}`, 'model review', async () => {
+    return modelCall(c, `${run.caseName}/${run.runId}`, 'model review', async (giveBack) => {
       try {
         const artifact = await (auth.runLlmReview ?? runLlmReview)({ root, run, revision, ...(maxIterations ? { maxIterations } : {}) });
         const shown = `10-llm-review/rev-${revision}/output.json`;
@@ -395,10 +479,11 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
       } catch (error) {
         if (error instanceof LlmReviewBlocked) return c.json({ error: error.message, status: 'BLOCKED_BY_INPUT_GUARD', inputGuard: error.inputGuard }, 422);
         const message = error instanceof LlmReviewUnavailable ? error.message : 'The LLM review could not be completed.';
-        if (!(error instanceof LlmReviewUnavailable)) console.error(error);
+        if (error instanceof LlmReviewUnavailable) await giveBack();
+        else console.error(error);
         return c.json({ error: message, status: 'UNAVAILABLE', provenance: 'NONE' }, 503);
       }
-    });
+    }, maxIterations ?? DEFAULT_REVIEW_ITERATIONS);
   });
 
   // Stage 4.5: quantum identification on the accepted revision (pipeline/quantum-run.ts). A refusal (no accepted
@@ -423,13 +508,13 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   const quantumCall = (call: typeof runPartitions) => quantumRoute(async (run, c) => {
     const body = await parseBody(c, QuantumCallRequest);
     if (!body.ok) return body.response;
-    return modelCall(c, `${run.caseName}/${run.runId}/quantum`, 'quantum model call', async () => {
+    return modelCall(c, `${run.caseName}/${run.runId}/quantum`, 'quantum model call', async (giveBack) => {
       try {
         const useCache = (await run.summary())?.useCache !== false;
         return c.json(await locked(run, () => call(run, { useCache, deps: auth.quantumDeps })));
       } catch (error) {
         if (error instanceof QuantumRefused || error instanceof QuantumBadRequest || error instanceof QuantumLlmFailed) throw error;
-        return callFailed(c, error);
+        return callFailed(c, error, giveBack);
       }
     });
   }, false);
@@ -492,7 +577,7 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   app.post('/api/cases/:case/runs/:run/style', styleRoute(async (run, c) => {
     const body = await parseBody(c, StyleRequest);
     if (!body.ok) return body.response;
-    return c.json(await computeStyle(run, body.data.groups), 201);
+    return c.json(await computeStyle(run, body.data), 201);
   }));
 
   app.post('/api/cases/:case/runs/:run/style/answers', styleRoute(async (run, c) => {
@@ -599,13 +684,13 @@ export function createApp(root: string, jobs: JobRunner, store: RunStore, users:
   app.post('/api/cases/:case/runs/:run/deployment', deploymentRoute(async (run, c) => {
     const body = await parseBody(c, DeploymentComputeRequest);
     if (!body.ok) return body.response;
-    return modelCall(c, `${run.caseName}/${run.runId}/deployment`, 'deployment model call', async () => {
+    return modelCall(c, `${run.caseName}/${run.runId}/deployment`, 'deployment model call', async (giveBack) => {
       try {
         const useCache = (await run.summary())?.useCache !== false;
         return c.json(await locked(run, () => computeDeployment(run, { useCache, deps: auth.deploymentDeps })), 201);
       } catch (error) {
         if (error instanceof DeploymentRefused || error instanceof DeploymentBadRequest || error instanceof DeploymentLlmFailed) throw error;
-        return callFailed(c, error);
+        return callFailed(c, error, giveBack);
       }
     });
   }, false));

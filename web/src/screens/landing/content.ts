@@ -23,7 +23,7 @@ export const STEPS: Step[] = [
   { mark: '6', name: 'Characteristics', line: 'Quality needs, per action.', actor: 'llm' },
   { mark: '7', name: 'Restructure', line: 'Patched, never rewritten.', actor: 'llm' },
   { mark: '8', name: 'Diagram', line: 'PlantUML → SVG.', actor: 'code' },
-  { mark: '9', name: 'Review', line: 'You accept or reject.', actor: 'person' },
+  { mark: '9', name: 'Review', line: 'You accept it, or change it.', actor: 'person' },
 ];
 
 export const ACTOR_TEXT: Record<Actor, string> = { code: 'Code', llm: 'LLM, checked by code', person: 'A person' };

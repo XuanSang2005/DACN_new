@@ -13,6 +13,9 @@ export const REASONING_EFFORTS = ['none', 'low', 'high', 'max'] as const;
 // `top_p` are rejected with HTTP 400 ("`temperature` is deprecated for this model"); `seed` is
 // accepted but ignored (seed 7 three times gave three different outputs, as did no seed). Run-to-run
 // variation is handled by replaying the cache instead (run-case replays unless --fresh).
+// `reasoning_effort` is accepted there and ignored too, as Anthropic documents for that endpoint (read 29/12/2026:
+// platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk): a Claude model runs at its own default effort,
+// `medium` for Opus 5.5, Opus 5.6 and Sonnet 5.6, whatever is set here. Only the native Messages API takes an effort.
 // Kimi K3 was not probed (its key is revoked).
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
@@ -40,12 +43,16 @@ type Env = Record<string, string | undefined>;
 /** The smallest context window that leaves room for the stage 4.4 review (pipeline/llm-review.ts). */
 const MIN_CONTEXT_TOKENS = 2048;
 
-function integer(env: Env, name: string, fallback: number, min: number): number {
+/** A setting of the environment that is missing or cannot be used: found before anything is sent to the provider. */
+export class BadSetting extends Error {}
+
+/** A whole number of the environment; `fallback` when it is not set. The error names the variable, not its value. */
+export function integer(env: Env, name: string, fallback: number, min: number): number {
   const raw = env[name]?.trim();
   if (raw === undefined || raw === '') return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < min) {
-    throw new Error(`Environment variable ${name} must be an integer >= ${min}.`);
+    throw new BadSetting(`Environment variable ${name} must be an integer >= ${min}.`);
   }
   return value;
 }
@@ -55,11 +62,11 @@ export function loadConfig(env: Env): LlmConfig {
   const required = ['LLM_BASE_URL', 'LLM_API_KEY', 'LLM_MODEL'] as const;
   const missing = required.filter((name) => !env[name]?.trim());
   if (missing.length > 0) {
-    throw new Error(`Missing required environment variable(s): ${missing.join(', ')}. Copy .env.example to .env and fill them in.`);
+    throw new BadSetting(`Missing required environment variable(s): ${missing.join(', ')}. Copy .env.example to .env and fill them in.`);
   }
   const effort = env.LLM_REASONING_EFFORT?.trim() || null;
   if (effort !== null && !(REASONING_EFFORTS as readonly string[]).includes(effort)) {
-    throw new Error(`Environment variable LLM_REASONING_EFFORT must be one of ${REASONING_EFFORTS.join(', ')}.`);
+    throw new BadSetting(`Environment variable LLM_REASONING_EFFORT must be one of ${REASONING_EFFORTS.join(', ')}.`);
   }
   // Only stage 4.4 reads this one, and takes its default for a value it cannot use: `8k` is refused here, like the other numbers.
   integer(env, 'LLM_CONTEXT_TOKENS', MIN_CONTEXT_TOKENS, MIN_CONTEXT_TOKENS);

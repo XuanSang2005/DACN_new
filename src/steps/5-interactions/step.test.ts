@@ -6,7 +6,7 @@ import type { AnsweredClarification } from '../../contracts/clarification.js';
 import { ComponentsOutput } from '../../contracts/components.js';
 import { Finding } from '../../contracts/finding.js';
 import { SystemInput } from '../../contracts/input.js';
-import { ConcernKind, ConcernRecord, InteractionRecord, InteractionsOutput, ScenarioKind, ScenarioRecord, ScenarioStatus } from '../../contracts/interactions.js';
+import { BEFORE_EDIT, ConcernKind, ConcernRecord, InteractionRecord, InteractionsOutput, ScenarioKind, ScenarioRecord, ScenarioStatus } from '../../contracts/interactions.js';
 import { ASSUMED_ANSWERS_RULE, ASSUMED_ANSWERS_TITLE, definitions } from '../../contracts/glossary.js';
 import { MappingOutput } from '../../contracts/mapping.js';
 import type { ComponentKind } from '../../contracts/model.js';
@@ -827,10 +827,27 @@ describe('step.ts: a recheck judges only what the last pass touched (ADR 0018)',
       expect(touched(after(change('remove_component', ['C1'])), without, gold.relationships.filter((r) => r.id === 'REL1'))).toEqual(['S1', 'S2', 'S3', 'S4']);
     });
 
+    it('those that use a dependency said anew, or a component with a responsibility said anew: what they took from it may be gone', () => {
+      expect(touched(after(change('edit_relationship', ['REL2', 'C1', 'C2'])))).toEqual(['S3', 'S4']);
+      expect(touched(after(change('edit_responsibility', ['C3.R1', 'C3'])))).toEqual(['S5', 'S6']);
+    });
+
     it('none for what only adds or explains, also when the change gives the component more to do', () => {
       const adds = [change('add_component', ['C4']), change('add_responsibility', ['C1.R5', 'C1']), change('move_responsibility', ['C9.R1', 'C1', 'C9']), change('add_relationship', ['REL4', 'C2', 'C1']), change('update_rationale', ['C1'])];
       expect(touched(after(...adds))).toEqual([]);
     });
+  });
+
+  it('a concern about a record said anew on a comment is checked again, though no change claims to answer it', async () => {
+    const [cn1] = gold.concerns;
+    const about = { ...cn1!, id: 'CN9', responsibilityIds: ['C3.R1'], componentIds: ['C3'] };
+    const asked = async (changed: ReturnType<typeof change>) => {
+      const { calls } = await recheck({ ...after(changed), output: { ...gold, concerns: [about] } });
+      return enumOf(calls.find((c) => c.name === 'concerns')!, 'concerns', 'concernId');
+    };
+    expect(await asked(change('edit_responsibility', ['C3.R1', 'C3']))).toContain('CN9');
+    expect(await asked(change('edit_relationship', ['REL1', 'C3', 'C2']))).toContain('CN9');
+    expect(await asked(change('edit_responsibility', ['C1.R1', 'C1']))).not.toContain('CN9');
   });
 
   it('a scenario the change fixed is covered, one that is still open keeps its id and its situation, and the others are not asked', async () => {
@@ -982,6 +999,132 @@ describe('step.ts: a recheck judges only what the last pass touched (ADR 0018)',
     expect(readOut('output.json')).toEqual({ ...result.output, calls: 2 });
     expect(result.output.scenarios).toHaveLength(gold.scenarios.length);
     expect(result).toMatchObject({ usage: { totalTokens: 280 }, latencyMs: 10 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('step.ts: the reviewer changed the model by hand (ADR 0023)', () => {
+  type Components = (typeof components)['components'];
+  const change = (kind: ChangeRecord['kind'], ...subjectIds: string[]): ChangeRecord => ({ id: 'CHG1', kind, subjectIds, reason: 'bằng tay', issueIds: [] });
+  const with_ = (edit: (c: Components[number]) => Components[number]) => ({ components: components.components.map((c) => edit(clone(c))) });
+  /** The gold as the revision before, `now` after the edits. No answer is scripted: a call would be the fault. */
+  const byHand = (now: { components: Components }, o: { relationships?: InteractionRecord[]; changes?: ChangeRecord[]; output?: InteractionsOutput } = {}) => {
+    const output = o.output ?? gold;
+    const previous: PreviousInteractions = { output, concernCount: 1, changes: o.changes ?? [], applied: [], byHand: { components: components.components } };
+    const callStructured = () => { throw new Error('Nobody is asked about an edit by hand.'); };
+    return analyseInteractions(clinic, analysis, now, mapping, { answered, artefactDir: dir, relationships: o.relationships ?? gold.relationships, previous }, { callStructured });
+  };
+  const marks = (r: { output: InteractionsOutput }) => [...r.output.scenarios, ...r.output.concerns].filter((x) => x.judgedBeforeEdit).map((x) => x.id);
+  const statuses = (r: { output: InteractionsOutput }) => r.output.scenarios.map((s) => s.status);
+  const GOLD = gold.scenarios.map((s) => s.status);
+
+  it('asks nobody, keeps every id, and writes the same artefacts as a recheck', async () => {
+    const r = await byHand(with_((c) => (c.id === 'C1' ? { ...c, name: 'Lịch hẹn', purpose: 'Giữ lịch.' } : c)));
+    // A name and a purpose are nothing a judgement rests on.
+    expect(r).toMatchObject({ ok: true, calls: 0, judgedIds: [], concernCount: 1, output: gold });
+    expect(readOut('output.json')).toEqual({ ...gold, calls: 0 });
+    expect(readOut('normalized.json')).toEqual({ relationships: [], scenarios: [], concerns: [] });
+    expect(readOut('input.json').previous.byHand.components).toHaveLength(3);
+    expect(byRule(r.findings, RULES.UNUSED_RELATIONSHIP).map((f) => f.recordId)).toEqual(['REL3']);
+  });
+
+  it('a covered scenario of a component that lost something is not known to be covered any more, and says why', async () => {
+    const r = await byHand(with_((c) => (c.id === 'C3' ? { ...c, operationIds: ['OP3'] } : c.id === 'C1' ? { ...c, operationIds: [...c.operationIds, 'OP4'] } : c)));
+    // S5 and S6 have C3 in them. S3, S4 and CN1 are open and about C1, which holds more now.
+    expect(statuses(r)).toEqual(['covered', 'covered', 'partial', 'not_covered', 'unknown', 'unknown']);
+    expect(r.output.scenarios[4]).toEqual({ ...gold.scenarios[4], status: 'unknown', uncovered: BEFORE_EDIT, judgedBeforeEdit: true });
+    expect(r.output.scenarios[2]).toEqual({ ...gold.scenarios[2], judgedBeforeEdit: true });
+    expect(marks(r)).toEqual(['S3', 'S4', 'S5', 'S6', 'CN1']);
+    // A decision an earlier pass took on S5 or S6 was about something else.
+    expect(r.judgedIds).toEqual(['S5', 'S6']);
+    expect(InteractionsOutput.safeParse(r.output).success).toBe(true);
+  });
+
+  it('what moves between two components of a scenario is still in it: it stays covered, marked for the next walk', async () => {
+    // C2.R3 goes from C2 to C3. S5 and S6 have both in them.
+    const moved = components.components[1]!.responsibilities[2]!;
+    const r = await byHand(with_((c) => ({ ...c, responsibilities: c.id === 'C2' ? c.responsibilities.slice(0, 2) : c.id === 'C3' ? [...c.responsibilities, moved] : c.responsibilities })));
+    expect([statuses(r), marks(r), r.judgedIds]).toEqual([GOLD, ['S3', 'S4', 'S5', 'S6'], []]);
+  });
+
+  it('one that only gained is left alone, unless it is open: the reviewer may have answered it', async () => {
+    const r = await byHand(with_((c) => (c.id === 'C1' ? { ...c, responsibilities: [...c.responsibilities, { id: 'C1.R5', text: 'Chỉ bệnh nhân hủy.', sourceRequirementIds: ['R2'], basis: 'explicit' }] } : c)));
+    expect([statuses(r), marks(r), r.judgedIds]).toEqual([GOLD, ['S3', 'S4', 'CN1'], []]);
+    // A dependency added or changed counts for both of its ends.
+    const linked = await byHand(components, { relationships: [...gold.relationships, { ...gold.relationships[0]!, id: 'REL4', from: 'C1', to: 'C3' }] });
+    expect([statuses(linked), marks(linked)]).toEqual([GOLD, ['S3', 'S4', 'CN1']]);
+  });
+
+  it('other words for a responsibility leave a scenario covered on the reviewer\'s word, marked for the next walk', async () => {
+    const r = await byHand(with_((c) => (c.id === 'C3' ? { ...c, responsibilities: c.responsibilities.map((x) => (x.id === 'C3.R1' ? { ...x, text: 'Cho xem hồ sơ.' } : x)) } : c)));
+    expect([statuses(r), marks(r), r.judgedIds]).toEqual([GOLD, ['S5', 'S6'], []]);
+    // Its label is not what it says.
+    const labelled = await byHand(with_((c) => ({ ...c, responsibilities: c.responsibilities.map((x) => ({ ...x, basis: 'inferred' as const })) })));
+    expect(marks(labelled)).toEqual([]);
+  });
+
+  it('a dropped dependency takes back the scenarios that went through it', async () => {
+    const r = await byHand(components, { relationships: gold.relationships.filter((x) => x.id !== 'REL1') });
+    expect(statuses(r).slice(4)).toEqual(['unknown', 'unknown']);
+    expect(r.output.scenarios[4]).toMatchObject({ componentIds: ['C3', 'C2'], relationshipIds: [] });
+  });
+
+  it('a merge takes nothing away: its scenarios stay covered, name the component it went into, and are marked because their words are about another one', async () => {
+    const [c1, c2, c3] = components.components as [Components[number], Components[number], Components[number]];
+    const merged = { components: [{ ...c1, operationIds: [...c1.operationIds, ...c3.operationIds], responsibilities: [...c1.responsibilities, ...c3.responsibilities] }, c2] };
+    const concern = { ...gold.concerns[0]!, id: 'CN2', componentIds: ['C3', 'C1'], responsibilityIds: ['C3.R1'] };
+    const output = { ...gold, concerns: [...gold.concerns, concern] };
+    // C3 → C2 is dropped because C1 → C2 is there already, C3 → C1 because it is inside one component now.
+    const r = await byHand(merged, { output, relationships: [gold.relationships[1]!], changes: [change('merge_component', 'C3', 'C1'), change('drop_relationship', 'REL1', 'C3'), change('drop_relationship', 'REL3', 'C3')] });
+    expect([statuses(r), r.judgedIds]).toEqual([GOLD, []]);
+    expect(r.output.scenarios.slice(4).map((s) => [s.componentIds, s.relationshipIds, s.judgedBeforeEdit])).toEqual([[['C1', 'C2'], ['REL2'], true], [['C1', 'C2'], ['REL2'], true]]);
+    expect(r.output.scenarios[0]).toEqual(gold.scenarios[0]);
+    expect(r.output.concerns[1]).toEqual({ ...concern, componentIds: ['C1'], judgedBeforeEdit: true });
+
+    // Merged and then robbed of what it brought along: that is a loss.
+    const robbed = await byHand({ components: [{ ...merged.components[0]!, operationIds: c1.operationIds }, c2] }, { relationships: [gold.relationships[1]!], changes: [change('merge_component', 'C3', 'C1')] });
+    expect(statuses(robbed).slice(4)).toEqual(['unknown', 'unknown']);
+  });
+
+  it('records of a component that was removed name nothing of it', async () => {
+    const [c1, c2] = components.components as [Components[number], Components[number]];
+    const concern = { ...gold.concerns[0]!, id: 'CN2', componentIds: ['C3', 'C1'], responsibilityIds: ['C3.R1'] };
+    const r = await byHand({ components: [c1, c2] }, { output: { ...gold, concerns: [concern] }, relationships: [gold.relationships[1]!], changes: [change('remove_component', 'C3')] });
+    expect(r.output.scenarios[4]).toMatchObject({ componentIds: ['C2'], relationshipIds: [], status: 'unknown' });
+    expect(r.output.concerns[0]).toMatchObject({ componentIds: ['C1'], responsibilityIds: [], judgedBeforeEdit: true });
+  });
+
+  it.each([['edited', 'REL1'], ['dropped and stated again between the same two', 'REL4']])('a dependency %s is in other words, not gone', async (_how, id) => {
+    const [rel1, ...others] = gold.relationships as [InteractionRecord, ...InteractionRecord[]];
+    const r = await byHand(components, { relationships: [{ ...rel1, id, capability: 'hỏi quyền' }, ...others] });
+    // S3 and S4 are open and about C2, one of its ends.
+    expect([statuses(r), marks(r)]).toEqual([GOLD, ['S3', 'S4', 'S5', 'S6']]);
+    // Its mode is not what it says.
+    expect(marks(await byHand(components, { relationships: [{ ...rel1, mode: 'async' }, ...others] }))).toEqual([]);
+  });
+
+  it('the next recheck that asks the model walks the marked ones again, and its answer takes the mark away', async () => {
+    const marked = (await byHand(with_((c) => (c.id === 'C3' ? { ...c, operationIds: ['OP3'] } : c)))).output;
+    expect(marked.scenarios.filter((s) => s.judgedBeforeEdit).map((s) => s.id)).toEqual(['S5', 'S6']);
+    const concerns = [{ ...gold.concerns[0]!, judgedBeforeEdit: true }];
+    const previous: PreviousInteractions = { output: { ...marked, concerns }, concernCount: 1, changes: [change('update_rationale', 'C2')], applied: ['x'] };
+    const walked = { scenarioId: 'S5', componentIds: ['C3'], walkthrough: 'Đi lại.', status: 'covered', uncovered: null, assumptions: [] };
+    const fake = fakeLlm({ scenarios: scs(walked), concerns: cns({ concernId: 'CN1', ...cnRec() }) });
+    const r = await analyseInteractions(clinic, analysis, components, mapping, { answered, artefactDir: dir, relationships: gold.relationships, previous }, fake.deps);
+    expect(enumOf(fake.calls[0]!, 'scenarios', 'scenarioId')).toEqual(['S5', 'S6']);
+    expect(enumOf(fake.calls[1]!, 'concerns', 'concernId')).toEqual(['CN1', 'none']);
+    expect(r.output.scenarios[4]).not.toHaveProperty('judgedBeforeEdit');
+    // The answer left S6 out (NOT-REWALKED): it is as it was, mark included.
+    expect(r.output.scenarios[5]).toMatchObject({ status: 'unknown', judgedBeforeEdit: true });
+    expect(r.output.concerns[0]).not.toHaveProperty('judgedBeforeEdit');
+    // One the answer does not return is resolved, as for a concern a change claims.
+    const resolved = await analyseInteractions(clinic, analysis, components, mapping, { answered, artefactDir: dir, relationships: gold.relationships, previous }, fakeLlm({ scenarios: scs(walked), concerns: cns() }).deps);
+    expect(resolved.output.concerns).toEqual([]);
+  });
+
+  it('mutates none of what it was given', async () => {
+    const output = deepFreeze(clone(gold));
+    await expect(byHand(deepFreeze(with_((c) => (c.id === 'C3' ? { ...c, operationIds: [] } : c))), { output })).resolves.toMatchObject({ calls: 0 });
   });
 });
 

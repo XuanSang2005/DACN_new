@@ -24,7 +24,7 @@ export const STEPS: StepMeta[] = [
   { key: '6-characteristics', n: 6, title: 'Architectural characteristics', short: 'Characteristics', report: '4.3.5', llm: true, loop: true, what: 'Quality needs at action level: which NFRs really affect component boundaries; a split is proposed only with a source.' },
   { key: '7-restructure', n: 7, title: 'Restructure', short: 'Restructure', report: '4.3.5', llm: true, loop: true, what: 'The LLM proposes patch operations per issue; code applies them, assigns IDs, writes the change log and creates a new revision. Then back to steps 5–6.' },
   { key: '8-render', n: 8, title: 'Initial component diagram', short: 'Diagram', report: '4.3.6', llm: false, loop: false, what: 'Validates the model, converts it to PlantUML and renders the SVG in fixed code, without the LLM.' },
-  { key: '9-review', n: 9, title: 'Review', short: 'Review', report: '4.3.6', llm: false, loop: false, what: 'The user accepts or rejects the revision that is drawn. Records are only appended, never overwritten.' },
+  { key: '9-review', n: 9, title: 'Review', short: 'Review', report: '4.3.6', llm: false, loop: false, what: 'The user accepts the revision that is drawn, changes it into another one (by hand or with a comment), or rejects it. Records are only appended, never overwritten.' },
 ];
 
 export const stepMeta = (key: string) => STEPS.find((s) => s.key === key);

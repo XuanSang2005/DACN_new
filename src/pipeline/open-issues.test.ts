@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BEFORE_EDIT } from '../contracts/interactions.js';
 import { MemoryRunStore } from '../store/memory-run-store.js';
 import { runOf } from '../store/run-store.js';
 import { openIssues, settledIssues } from './open-issues.js';
@@ -65,6 +66,24 @@ describe('openIssues', () => {
     expect(await openIssues(r)).toEqual([{ id: 'P1', kind: 'split proposed', text: 'It scales alone. Less load.', componentIds: ['C1', 'C2'] }]);
   });
 
+  it('reads a revision of the reviewer from where it is kept, and says which records are older than an edit by hand (ADR 0023)', async () => {
+    const r = await run(2, ['CN1', 'S6', 'S7', 'M3', 'M4']);
+    const mapping = (await r.json('7-restructure/rev-1/output.json')).mapping;
+    await r.writeJson('9-review/revision-2/output.json', { mapping: { mappings: mapping.mappings.map((m: { id: string }) => (m.id === 'M4' ? { ...m, uncovered: 'No report.', judgedBeforeEdit: true } : m)) } });
+    await r.writeJson('7-restructure/rev-1/output.json', { mapping: { mappings: [] } });
+    const { concerns, scenarios } = (await r.json('5-interactions/rev-2/output.json'))!;
+    const [s6, s7] = scenarios;
+    await r.writeJson('5-interactions/rev-2/output.json', { concerns: [{ ...concerns[0], judgedBeforeEdit: true }], scenarios: [{ ...s6, judgedBeforeEdit: true }, { ...s7, status: 'unknown', uncovered: BEFORE_EDIT, judgedBeforeEdit: true }] });
+    expect((await openIssues(r)).map((i) => [i.id, i.kind, i.text])).toEqual([
+      ['CN1', 'missing responsibility', `Nobody expires a slot. ${BEFORE_EDIT}`],
+      ['S6', 'scenario partial', `Late cancel: No limit is stated. ${BEFORE_EDIT}`],
+      // The text of the record says it already.
+      ['S7', 'scenario unknown', `Book: ${BEFORE_EDIT}`],
+      ['M3', 'requirement not covered', 'R2 AC1: No history.'],
+      ['M4', 'requirement partial', `R3: No report. ${BEFORE_EDIT}`],
+    ]);
+  });
+
   it('keeps an id it cannot find, and has nothing to say without a model or open issues', async () => {
     expect(await openIssues(await run(1, ['CN9']))).toEqual([{ id: 'CN9', kind: '', text: '', componentIds: [] }]);
     expect(await openIssues(await run(1, []))).toEqual([]);
@@ -85,16 +104,31 @@ describe('settledIssues', () => {
   };
 
   it('says what the passes declined or asked about, the last word of each issue, and nothing of an issue that is open again', async () => {
+    const asked = { changes: [change('decline', 'CN1', 'Not needed.'), change('ask_ba', 'S3', 'Not stated.'), change('decline', 'CN2')], questions: [{ issueId: 'S3', question: 'Who decides?' }] };
     const passes = {
-      0: { changes: [change('decline', 'CN1', 'Not needed.'), change('ask_ba', 'S3', 'Not stated.'), change('decline', 'CN2'), change('add_responsibility', 'C1.R5')], questions: [{ issueId: 'S3', question: 'Who decides?' }] },
-      1: { changes: [change('decline', 'S3', 'Answered since.')], questions: [] },
+      0: { model: { revision: 1 }, ...asked, changes: [...asked.changes, change('add_responsibility', 'C1.R5')] },
+      1: { model: { revision: 1 }, changes: [change('decline', 'S3', 'Answered since.')], questions: [] },
     };
     // Revision 1 is the last: its own pass, which changed nothing, counts as well.
     expect(await settled({ revision: 1, openIssueIds: ['CN2'] }, passes)).toEqual({
       CN1: { decision: 'declined', reason: 'Not needed.', question: null },
       S3: { decision: 'declined', reason: 'Answered since.', question: null },
     });
-    expect(await settled({ revision: 0, openIssueIds: [] }, passes)).toMatchObject({ S3: { decision: 'asked', reason: 'Not stated.', question: 'Who decides?' } });
+    expect(await settled({ revision: 0, openIssueIds: [] }, { 0: { model: { revision: 0 }, ...asked } })).toMatchObject({ S3: { decision: 'asked', reason: 'Not stated.', question: 'Who decides?' } });
+    // A pass that changed something, but made no revision: the loop dropped it, and what it decided with it.
+    expect(await settled({ revision: 0, openIssueIds: [] }, passes)).toEqual({});
+  });
+
+  it('counts what the last pass of the loop and the passes of the reviewer decided (ADR 0023)', async () => {
+    const r = runOf(new MemoryRunStore(), 'clinic', 'r1');
+    await r.ensure();
+    await r.writeJson('model.json', { revision: 2, openIssueIds: ['S3'] });
+    // The loop ended on revision 1 with a pass that changed nothing; then the reviewer made revision 2 from a comment.
+    await r.writeJson('7-restructure/rev-1/output.json', { model: { revision: 1 }, changes: [change('decline', 'CN1', 'Not needed.'), change('decline', 'S3')], questions: [] });
+    await r.writeJson('9-review/revision-2/output.json', { model: { revision: 2 }, changes: [change('ask_ba', 'SA1', 'Not stated.'), change('add_responsibility', 'C1.R5')], questions: [{ issueId: 'SA1', question: 'Which limit?' }] });
+    expect(Object.fromEntries(await settledIssues(r))).toEqual({
+      CN1: { decision: 'declined', reason: 'Not needed.', question: null }, SA1: { decision: 'asked', reason: 'Not stated.', question: 'Which limit?' },
+    });
   });
 
   it('has nothing to say of a run without a model or without a pass', async () => {

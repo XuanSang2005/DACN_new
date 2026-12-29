@@ -31,6 +31,10 @@ export interface RestructureOptions {
   earlier?: readonly string[];
   /** The ids of the components, responsibilities and dependencies earlier passes took out of the model: no new record gets one. */
   retired?: readonly string[];
+  /** The issues of this pass; without them, what steps 4-6 left open and the cycles of the model. A comment of the reviewer is given here (ADR 0023). */
+  issues?: readonly IssueRecord[];
+  /** Mappings to judge again although they are covered: those the comment names. */
+  named?: readonly string[];
   /** Where this step's artefacts go; every call gets its own sub-directory. */
   artefactDir: string;
   /** Distinguishes repeated runs of the same prompt in the cache. */
@@ -133,7 +137,7 @@ export function collectIssues(analysis: WorkflowAnalysis, model: RestructuredMod
   return [...all.filter((i) => !isSettled(i)), ...openCycles.map((c) => c.issue)];
 }
 
-/** What an issue is about, read from its record. A proposal and a cycle cite no requirement. */
+/** What an issue is about, read from its record. A proposal and a cycle cite no requirement; a comment of the reviewer has no record at all. */
 function aboutIssue(issue: IssueRecord, model: RestructuredModel, mapping: MappingOutput, interactions: InteractionsOutput, characteristics: CharacteristicsOutput): { componentIds: string[]; requirementIds: string[] } {
   const recordIn = <T extends { id: string }>(records: readonly T[]): T => records.find((r) => r.id === issue.id)!;
   switch (issue.source) {
@@ -155,6 +159,8 @@ function aboutIssue(issue: IssueRecord, model: RestructuredModel, mapping: Mappi
     }
     case 'cycle':
       return { componentIds: cycleIssues(model).find((c) => c.issue.id === issue.id)!.componentIds, requirementIds: [] };
+    case 'reviewer':
+      return { componentIds: [], requirementIds: [] };
   }
 }
 
@@ -181,8 +187,8 @@ function followMerges(mappings: readonly MappingRecord[], changes: readonly Chan
   });
 }
 
-/** componentIds, unmapped and coverage of the mapping, derived again for the revised model. */
-function rederive(mappings: readonly MappingRecord[], table: TargetTable, model: RestructuredModel): MappingOutput {
+/** componentIds, unmapped and coverage of the mapping, derived again for the revised model. Also for a model the reviewer changed by hand. */
+export function rederive(mappings: readonly MappingRecord[], table: TargetTable, model: RestructuredModel): MappingOutput {
   const owner = new Map<string, string>();
   for (const c of model.components) for (const r of c.responsibilities) if (!owner.has(r.id)) owner.set(r.id, c.id);
   const out = mappings.map((m) => ({
@@ -208,7 +214,7 @@ function rederive(mappings: readonly MappingRecord[], table: TargetTable, model:
 
 /**
  * Step 7 (report 4.3.5): one restructure pass. Collects the issues earlier
- * steps left open; one call proposes changes for them, code checks and applies
+ * steps left open, unless it is given its issues; one call proposes changes for them, code checks and applies
  * them (core/patch.ts), records each with its reason and issues, and raises the
  * revision; when something changed, a second call maps again the targets that
  * were open or that a new responsibility rests on. Running steps 5-6 again and
@@ -230,11 +236,11 @@ export async function restructure(
   const answers = { answered, assumed };
   const requirementIds = [...input.functional_requirements, ...input.non_functional_requirements, ...input.constraints].map((r) => r.id);
   const table = buildTargetTable(input);
-  const issues = collectIssues(analysis, model, mapping, interactions, characteristics, options.settled ?? []);
+  const issues = options.issues === undefined ? collectIssues(analysis, model, mapping, interactions, characteristics, options.settled ?? []) : [...options.issues];
   const settled = options.settled ?? [];
   const earlier = options.earlier ?? [];
   const retired = options.retired ?? [];
-  writeArtefact(artefactDir, 'input.json', { input, answered, assumed, settled, earlier, retired, analysis, model, mapping, interactions, characteristics });
+  writeArtefact(artefactDir, 'input.json', { input, answered, assumed, settled, earlier, retired, ...(options.issues === undefined ? {} : { issues }), analysis, model, mapping, interactions, characteristics });
 
   const call = deps.callStructured ?? callStructured;
   let usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, reasoningTokens: null, cachedTokens: null };
@@ -284,7 +290,7 @@ export async function restructure(
       requirementIds,
       issueIds: issues.map((i) => i.id),
     };
-    const first = await ask('patch', buildPatchSchema(ids), buildPatchMessages(input, answers, analysis, model, issues, settled, earlier));
+    const first = await ask('patch', buildPatchSchema(ids, issues.some((i) => i.source === 'reviewer')), buildPatchMessages(input, answers, analysis, model, issues, settled, earlier));
     findings.push(...first.findings);
     if (first.ok) {
       const lists = normalizePatch(first.data, { ...ids, componentIds: [...ids.componentIds, ...NEW_KEYS] });
@@ -301,9 +307,10 @@ export async function restructure(
           operationIds: new Set(ids.operationIds),
           responsibilities: new Map(model.components.flatMap((c) => c.responsibilities.map((r) => [r.id, r]))),
           requirementIds: new Set(requirementIds),
-          relationshipIds: new Set(ids.relationshipIds),
+          relationships: model.relationships,
           issueIds: new Set(ids.issueIds),
           cycleIds: new Set(issues.filter((i) => i.source === 'cycle').map((i) => i.id)),
+          reviewerIds: new Set(issues.filter((i) => i.source === 'reviewer').map((i) => i.id)),
           nextComponent: Math.max(0, ...numbers) + 1,
         });
         const ops = checked.planned.filter((p) => p.op !== null);
@@ -364,11 +371,14 @@ export async function restructure(
     }
 
     if (changed) {
-      const cited = new Set(
-        changes.filter((c) => c.kind === 'add_responsibility').flatMap((c) => revised.components.flatMap((comp) => comp.responsibilities.filter((r) => r.id === c.subjectIds[0]).flatMap((r) => r.sourceRequirementIds))),
-      );
+      const said = (kinds: ChangeRecord['kind'][]) => new Set(changes.filter((c) => kinds.includes(c.kind)).map((c) => c.subjectIds[0]!));
+      const [stated, reworded] = [said(['add_responsibility', 'edit_responsibility']), said(['edit_responsibility'])];
+      const cited = new Set(revised.components.flatMap((c) => c.responsibilities.filter((r) => stated.has(r.id)).flatMap((r) => r.sourceRequirementIds)));
       const mappedKeys = new Set(mappings.map((m) => targetKey(m.target.requirementId, m.target.criterionIndex)));
-      const openKeys = new Set(mappings.filter((m) => OPEN.has(m.status)).map((m) => targetKey(m.target.requirementId, m.target.criterionIndex)));
+      // Nobody has judged a mapping since the reviewer changed by hand what it rests on (ADR 0023), also one that is covered.
+      // What rests on a responsibility that is said anew is judged again too.
+      const rests = (m: MappingRecord) => [...m.primaryResponsibilityIds, ...m.supportingResponsibilityIds].some((id) => reworded.has(id));
+      const openKeys = new Set(mappings.filter((m) => OPEN.has(m.status) || m.judgedBeforeEdit === true || options.named?.includes(m.id) || rests(m)).map((m) => targetKey(m.target.requirementId, m.target.criterionIndex)));
       const targets = table.keys.filter((key) => openKeys.has(key) || !mappedKeys.has(key) || cited.has(table.refs.get(key)!.requirementId));
       const responsibilityIds = revised.components.flatMap((c) => c.responsibilities.map((r) => r.id));
       if (targets.length > 0 && responsibilityIds.length > 0) {

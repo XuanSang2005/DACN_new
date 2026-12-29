@@ -4,6 +4,7 @@ import { checkPartition, confirmPartition, recordRound } from './quantum-run.js'
 import { describe, expect, it } from 'vitest';
 import { buildDeployment, type DeploymentFact, type FactsResult } from '../steps/14-deployment/step.js';
 import { MemoryRunStore } from '../store/memory-run-store.js';
+import { deploymentInput } from './deployment-input.js';
 import { runOf, type RunHandle } from '../store/run-store.js';
 import {
   computeDeployment, decideDeployment, DeploymentBadRequest, type DeploymentDeps, DeploymentLlmFailed, DeploymentRefused, deploymentDiagram, deploymentStatus,
@@ -96,6 +97,21 @@ describe('stage 4.8 on a run', () => {
     expect(await run.text('14-deployment/rev-0/deployment.puml')).toContain('<<environment.local>>');
     expect(await run.json('14-deployment/rev-0/input.json')).toMatchObject({ quanta: INTEGRATION.quanta });
     expect(await deploymentDiagram(run, 'svg')).toBeNull();
+  });
+
+  it('a question a comment of the reviewer has answered is one of the Solution Architect here too (ADR 0023)', async () => {
+    const run = await clinicRun();
+    const [question, requirementIds] = ['Tải dự kiến khi vận hành là bao nhiêu?', ['R3']];
+    // Revision 1, from a comment that names I7. Everything else of it is as on revision 0.
+    await run.writeJson('model.json', { ...(await run.json('model.json')), revision: 1 });
+    await run.writeJson('9-review/revision-1/output.json', { model: { revision: 1, components: gold('3-components').output.components }, mapping: gold('4-mapping').output, changes: [], questions: [] });
+    await run.writeJson('9-review/revision-1/request.json', { kind: 'comment', answers: [{ question, requirementIds, answer: 'I7: 200 người dùng mỗi ngày.' }, { question: 'What did he say?', requirementIds: [], answer: 'x' }] });
+    await run.writeJson('13-integration/rev-1/output.json', await run.json('13-integration/rev-0/output.json'));
+    const later = async () => (await deploymentInput(run, 1)).laterQuestions;
+    expect(await later()).toEqual([{ id: 'I7', requirementIds, question, answer: 'I7: 200 người dùng mỗi ngày.', assumedAnswer: null }]);
+    // Answered before the build as well: both, in order, since the comment may only add to it.
+    await run.writeJson('answers.json', { answers: [{ question, requirementIds, answer: '100 người dùng.' }] });
+    expect(await later()).toEqual([{ id: 'I7', requirementIds, question, answer: '100 người dùng. I7: 200 người dùng mỗi ngày.', assumedAnswer: null }]);
   });
 
   it('hands on what each component rests on and cites, without making models computed before that STALE', async () => {

@@ -21,7 +21,7 @@ const REJECTED = /HTTP 401|Invalid Authentication/;
 const REJECTED_HINT = 'Check LLM_API_KEY and LLM_BASE_URL in .env.';
 const NEXT: Record<Failure['recovery'], string> = {
   rebuild: 'This run keeps its step 1 answers: open step 1 and run steps 2–9 again from the bar at the bottom, on the same run.',
-  'start-again': 'This run already has a model, and it stays as it is: to build another one, open step 1 and start a new run with its answers from the bar at the bottom.',
+  'start-again': 'This run already has a model, and it stays as it is until you change it in the review. To build another one, open step 1 and start a new run with its answers from the bar at the bottom.',
   'new-run': 'This run cannot be continued: start a new run of the case to try again.',
 };
 
@@ -61,9 +61,13 @@ function loggedError(log: string): string | null {
   return lines.slice(start + 1).filter((line) => ERROR_LINE.test(line)).at(-1)?.trim() ?? null;
 }
 
+/** What ended without a result was only another revision of a model that is drawn (`revisionFailed`, shown by the review card): the run itself is fine. */
+const onlyRevision = ({ model, hasSvg, phase, revisionFailed }: RunDetail) =>
+  model !== null && hasSvg && model.stopped !== 'blocked' && (phase === 'revise' || !!revisionFailed);
+
 /** Why a run stopped without finishing. Null for a run that is fine. */
 export function failureOf(detail: RunDetail): Failure | null {
-  if (detail.state !== 'failed' && detail.state !== 'interrupted') return null;
+  if ((detail.state !== 'failed' && detail.state !== 'interrupted') || onlyRevision(detail)) return null;
   // A build that ended without a model takes its answers again (screens/1-clarify/useAnswers.ts `editable`); a clarify phase does not.
   const recovery = detail.model ? 'start-again' : detail.phase === 'build' ? 'rebuild' : 'new-run';
   const rows = detail.summary?.rows ?? [];

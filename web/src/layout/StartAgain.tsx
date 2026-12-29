@@ -6,11 +6,13 @@ import { Button, Spinner } from '../ui';
 interface StartAgainProps {
   /** What the button says. */
   children: ReactNode;
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
+  /** Quiet beside a nearer way on (another revision of this run). */
+  variant?: 'accent' | 'quiet';
 }
 
 /** Starts a new run that opens with this run's answers filled in, and goes to it (run/start-again.ts). */
-export function StartAgain({ children, size = 'md' }: StartAgainProps) {
+export function StartAgain({ children, size = 'md', variant = 'accent' }: StartAgainProps) {
   const { detail, caseName } = useRun();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +30,7 @@ export function StartAgain({ children, size = 'md' }: StartAgainProps) {
   };
   return (
     <>
-      <Button variant="accent" size={size} disabled={starting || detail.job !== null} onClick={() => void start()}>
+      <Button variant={variant} size={size} disabled={starting || detail.job !== null} onClick={() => void start()}>
         {starting && <Spinner />}{children} <span aria-hidden>→</span>
       </Button>
       {error && <p role="alert" className="m-0 text-meta text-bad">{error}</p>}

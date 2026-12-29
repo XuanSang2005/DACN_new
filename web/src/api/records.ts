@@ -31,6 +31,9 @@ export interface SystemInput {
   non_functional_requirements: Requirement[];
   constraints: Requirement[];
   design_preferences?: { metric_priorities?: string[] };
+  /** Null: not given. */
+  operating_conditions?: Record<string, string | null>;
+  project_details?: Record<string, string | null> | null;
 }
 
 // ------------------------------------------------------------------ step 1: clarify
@@ -118,6 +121,8 @@ export interface Relationship {
   operationIds?: string[];
   workflowIds?: string[];
 }
+/** The components and the dependencies of one revision of the model. */
+export interface ModelRecords { components: Component[]; relationships: Relationship[] }
 export interface Mapping {
   id: string;
   target: Source;

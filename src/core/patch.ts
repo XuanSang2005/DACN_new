@@ -2,6 +2,7 @@ import type { ComponentCandidate } from '../contracts/components.js';
 import type { InteractionRecord } from '../contracts/interactions.js';
 import type { Basis } from '../contracts/model.js';
 import type { PatchOp, PatchOutcome } from '../contracts/patch.js';
+import type { ChangeRecord } from '../contracts/restructure.js';
 
 // Applies patch operations to a component model, one after the other. Pure:
 // returns a new model and one outcome per op; an op that does not fit the model
@@ -35,6 +36,24 @@ function mergedBasis(a: Basis, b: Basis): Basis {
   return a === 'explicit' || b === 'explicit' ? 'explicit' : 'inferred';
 }
 
+/** Follows a component through the merges of a change log (only the reviewer merges components): the one it is part of afterwards. */
+export function mergedInto(changes: readonly ChangeRecord[]): (id: string) => string {
+  const into = new Map(changes.filter((c) => c.kind === 'merge_component').map((c) => [c.subjectIds[0]!, c.subjectIds[1]!]));
+  const now = (id: string): string => (into.has(id) ? now(into.get(id)!) : id);
+  return now;
+}
+
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+/** `record` with the fields of `given` that are not null; null when that changes nothing. */
+function changed<T extends object>(record: T, given: { [K in keyof T]?: T[K] | null }): T | null {
+  const fields = Object.entries(given).filter(([key, value]) => {
+    const before = record[key as keyof T];
+    return value !== null && !(Array.isArray(value) && Array.isArray(before) ? sameIds(value, before) : value === before);
+  });
+  return fields.length === 0 ? null : { ...record, ...Object.fromEntries(fields) };
+}
+
 /** `retired`: the ids that earlier patches of the same model took out of it. The applier cannot see them, and none may come back. */
 export function applyPatch(model: PatchModel, ops: readonly PatchOp[], retired: readonly string[] = []): { model: PatchModel; outcomes: PatchOutcome[] } {
   const components: ComponentCandidate[] = model.components.map((c) => ({ ...c, responsibilities: [...c.responsibilities], operationIds: [...c.operationIds] }));
@@ -59,10 +78,10 @@ export function applyPatch(model: PatchModel, ops: readonly PatchOp[], retired: 
       case 'move_operation': {
         const to = find(op.to);
         if (!to) return rejected('unknown_component');
-        const from = components.find((c) => c.operationIds.includes(op.operationId));
+        const from = components.find((c) => (op.from === undefined || c.id === op.from) && c.operationIds.includes(op.operationId));
         if (from === to) return rejected('already_there');
         if (from) from.operationIds = from.operationIds.filter((id) => id !== op.operationId);
-        to.operationIds.push(op.operationId);
+        if (!to.operationIds.includes(op.operationId)) to.operationIds.push(op.operationId);
         return applied([op.operationId, to.id, ...(from ? [from.id] : [])]);
       }
       case 'move_responsibility': {
@@ -124,6 +143,58 @@ export function applyPatch(model: PatchModel, ops: readonly PatchOp[], retired: 
         const id = newId('REL');
         relationships.push({ id, from: op.from, to: op.to, capability: op.capability, sourceRequirementIds: op.sourceRequirementIds, basis: op.basis, mode: op.mode, rationale: op.rationale, operationIds: [], workflowIds: [] });
         return applied([id, op.from, op.to]);
+      }
+      case 'edit_component': {
+        const target = find(op.componentId);
+        if (!target) return rejected('unknown_component');
+        const edited = changed(target, { name: op.name, purpose: op.purpose });
+        if (!edited) return rejected('no_change');
+        components[components.indexOf(target)] = edited;
+        return applied([target.id]);
+      }
+      case 'merge_component': {
+        if (op.componentId === op.into) return rejected('same_component');
+        const gone = find(op.componentId);
+        const into = find(op.into);
+        if (!gone || !into) return rejected('unknown_component');
+        into.operationIds.push(...gone.operationIds.filter((id) => !into.operationIds.includes(id)));
+        into.responsibilities.push(...gone.responsibilities);
+        components.splice(components.indexOf(gone), 1);
+        const pair = (r: { from: string; to: string }) => `${r.from} ${r.to}`;
+        const isOf = (r: { from: string; to: string }) => r.from === gone.id || r.to === gone.id;
+        const taken = new Set(relationships.filter((r) => !isOf(r)).map(pair));
+        const dropped: string[] = [];
+        relationships = relationships.flatMap((r) => {
+          if (!isOf(r)) return [r];
+          const moved = { ...r, from: r.from === gone.id ? into.id : r.from, to: r.to === gone.id ? into.id : r.to };
+          if (moved.from !== moved.to && !taken.has(pair(moved))) {
+            taken.add(pair(moved));
+            return [moved];
+          }
+          dropped.push(r.id);
+          return [];
+        });
+        return applied([gone.id, into.id], dropped);
+      }
+      case 'edit_responsibility':
+      case 'remove_responsibility': {
+        const owner = components.find((c) => c.responsibilities.some((r) => r.id === op.responsibilityId));
+        if (!owner) return rejected('unknown_responsibility');
+        if (op.op === 'remove_responsibility') owner.responsibilities = owner.responsibilities.filter((r) => r.id !== op.responsibilityId);
+        else {
+          const edited = changed(owner.responsibilities.find((r) => r.id === op.responsibilityId)!, { text: op.text, sourceRequirementIds: op.sourceRequirementIds, basis: op.basis });
+          if (!edited) return rejected('no_change');
+          owner.responsibilities = owner.responsibilities.map((r) => (r.id === edited.id ? edited : r));
+        }
+        return applied([op.responsibilityId, owner.id]);
+      }
+      case 'edit_relationship': {
+        const target = relationships.find((r) => r.id === op.relationshipId);
+        if (!target) return rejected('unknown_relationship');
+        const edited = changed(target, { capability: op.capability, mode: op.mode, sourceRequirementIds: op.sourceRequirementIds, basis: op.basis });
+        if (!edited) return rejected('no_change');
+        relationships = relationships.map((r) => (r.id === edited.id ? { ...edited, rationale: op.rationale ?? edited.rationale } : r));
+        return applied([target.id, target.from, target.to]);
       }
     }
   });

@@ -35,17 +35,31 @@ export function ComponentsBrowser({ components, picked, onPick, counts }: Compon
   );
 }
 
-function ComponentRow({ component: c, on, open, onPick }: { component: Component; on: boolean; open: number; onPick: () => void }) {
+interface ComponentRowProps {
+  component: Component;
+  on: boolean;
+  /** Open questions on it. */
+  open?: number;
+  /** Shown for its id; the id itself by default. */
+  shownId?: string;
+  /** What a draft did with it, after its labels. */
+  mark?: string | undefined;
+  onPick: () => void;
+}
+
+/** A component in a list of them: its id, its name, the labels of its responsibilities. */
+export function ComponentRow({ component: c, on, open = 0, shownId = c.id, mark, onPick }: ComponentRowProps) {
   return (
     <button type="button" aria-current={on} onClick={onPick}
       className={cx('grid w-full grid-cols-[36px_minmax(0,1fr)_auto] items-start gap-2.5 border-0 px-[18px] py-2 text-left', on ? 'bg-accent-soft' : 'bg-sheet hover:bg-wash')}>
       {/* On the name's line: the id's smaller mono text sits 2 px lower to share its baseline. */}
-      <span className={cx('pt-0.5 font-mono text-meta font-semibold', on && 'text-accent')}>{c.id}</span>
+      <span className={cx('pt-0.5 font-mono text-meta font-semibold', on && 'text-accent')}>{shownId}</span>
       <span className="min-w-0">
-        <span className={cx('block truncate', on && 'font-semibold')}>{c.name}</span>
+        <span className={cx('line-clamp-2', on && 'font-semibold')}>{c.name}</span>
         <span className="flex min-h-4 flex-wrap items-center gap-1">
           {c.responsibilities.map((r) => <BasisMark key={r.id} basis={r.basis} />)}
           {c.kind === 'external_system' && <span className="ml-1 font-mono text-tag text-muted">external</span>}
+          {mark && <span className="ml-1 font-mono text-tag text-accent">{mark}</span>}
         </span>
       </span>
       {open > 0 && (

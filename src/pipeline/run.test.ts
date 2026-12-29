@@ -18,8 +18,9 @@ import { renderModel } from '../steps/8-render/step.js';
 import { MemoryRunStore } from '../store/memory-run-store.js';
 import { runOf, type RunHandle } from '../store/run-store.js';
 import { Scratch } from '../store/scratch.js';
+import { drawnSummary } from './draw.js';
 import { refine } from './refine.js';
-import { drawnSummary, runCase, type RunCaseOptions } from './run.js';
+import { runCase, type RunCaseOptions } from './run.js';
 
 // What run.ts itself does: what a run needs to start, and which output goes where. The steps that call the LLM, the loop and the
 // renderer are stand-ins, and so are the settings: no test reads `.env`.

@@ -25,11 +25,13 @@ const PRIORITY_ORDER: readonly Priority[] = ['must', 'should', 'could'];
  * some component holds other operations than before (ADR 0012).
  */
 export interface PreviousCharacteristics {
-  /** The components that run saw. */
+  /** The components that run saw; when the reviewer changed the model by hand since, those of the last run before that. */
   components: readonly ComponentCandidate[];
   output: CharacteristicsOutput;
   /** Ids of its proposals that step 7 left open since. */
   openProposalIds: readonly string[];
+  /** The reviewer changed the model by hand (ADR 0023): nobody is asked for proposals, also when an operation moved. */
+  byHand?: boolean;
 }
 
 export interface CharacteristicsOptions {
@@ -98,8 +100,8 @@ export function sameHolding(before: readonly ComponentCandidate[], after: readon
  * every reference per record, derives the priority and the components of each
  * need, and lists the non-functional requirements and constraints no need cites.
  * On a recheck (`options.previous`) the characteristics are kept and the
- * proposals call runs only when an operation moved. Proposes only: step 7
- * applies. Does not mutate its arguments.
+ * proposals call runs only when an operation moved, never after an edit by
+ * hand. Proposes only: step 7 applies. Does not mutate its arguments.
  */
 export async function analyseCharacteristics(
   input: SystemInput,
@@ -241,11 +243,14 @@ export async function analyseCharacteristics(
 
       const architectural = characteristics.filter((c) => c.architectural);
       const holding = components.components.filter((c) => c.operationIds.length > 0);
-      if (previous !== undefined && sameHolding(previous.components, components.components)) {
-        // Nothing moved, so the earlier answer still holds: keep the proposals step 7 left open whose components are still there.
+      if (previous !== undefined && (previous.byHand === true || sameHolding(previous.components, components.components))) {
+        // Nothing moved, so the earlier answer still holds: keep the proposals step 7 left open whose components are still there. After an
+        // edit by hand something may have moved: a proposal then holds while its component still has the operations it would move.
         const open = new Set(previous.openProposalIds);
         const present = new Set(componentIds);
-        proposals.push(...previous.output.proposals.filter((p) => open.has(p.id) && present.has(p.componentId) && (p.targetComponentId === null || present.has(p.targetComponentId))));
+        const holds = new Map(components.components.map((c) => [c.id, c.operationIds]));
+        proposals.push(...previous.output.proposals.filter((p) => open.has(p.id) && present.has(p.componentId) && (p.targetComponentId === null || present.has(p.targetComponentId))
+          && (previous.byHand !== true || p.operationIds.every((id) => holds.get(p.componentId)!.includes(id)))));
       } else if (architectural.length > 0 && holding.length > 0) {
         // No architectural need, or no component holding an operation: nothing a proposal could rest on.
         await proposeBoundaries(architectural);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, problemOf } from '../api/client';
 import type { QuantumStatus } from '../api/types';
+import { revising } from '../pipeline/status';
 import { useLatest } from '../ui/latest';
 import { usePolling } from '../ui/usePolling';
 import { useRun } from './context';
@@ -30,7 +31,8 @@ export function useQuantumStatus(): QuantumData {
   const [loadError, setLoadError] = useState<string | null>(null);
   const revision = detail.model?.revision ?? null;
   const reviews = detail.reviews.length;
-  const ready = revision !== null && detail.state !== 'running';
+  // While a comment is made into another revision, what was confirmed on this one still stands.
+  const ready = revision !== null && (detail.state !== 'running' || revising(detail));
 
   const refresh = useCallback(async () => {
     const apply = latest.begin();

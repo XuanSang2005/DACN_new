@@ -91,7 +91,7 @@ export function stepStation(key: StepKey, detail: RunDetail | null, view: ViewId
     return { ...base, view: 'new', sub, subTone: 'muted', status: 'idle', selected: key === '0-input' };
   }
   const fig = figure(detail, key, totalReq, coverage);
-  // Steps 8 and 9 share the result screen; the diagram's station is the one marked.
-  const selected = target === view && !(key === '9-review' && view === 'result');
+  // Steps 8 and 9 share the result screen; the diagram's station is the one marked. The model editor is part of the review.
+  const selected = key === '9-review' ? view === 'edit-model' : target === view;
   return { ...base, view: target, sub: fig.sub, subTone: fig.tone, status: statusOf(detail, key), selected };
 }

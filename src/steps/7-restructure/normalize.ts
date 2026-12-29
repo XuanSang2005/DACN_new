@@ -40,7 +40,7 @@ export interface KnownIds {
   issueIds: readonly string[];
 }
 
-type Kind = 'component' | 'movable' | 'responsibility' | 'relationship' | 'issue';
+type Kind = 'component' | 'holder' | 'movable' | 'responsibility' | 'relationship' | 'issue';
 interface Spec {
   /** Single id fields and the catalog they are spelled against. */
   ids: Partial<Record<string, Kind>>;
@@ -56,7 +56,7 @@ const SPECS: Record<PatchList, Spec> = {
   newComponents: { ids: { key: 'component' }, enums: { kind: { values: ['component', 'external_system'], fallback: null } }, texts: ['name', 'purpose', 'boundaryRationale', 'reason'], requirementLists: false },
   moves: { ids: { id: 'movable', toComponentId: 'component' }, enums: {}, texts: ['reason'], requirementLists: false },
   mergeResponsibilities: { ids: { responsibilityId: 'responsibility', intoResponsibilityId: 'responsibility' }, enums: {}, texts: ['text'], requirementLists: false },
-  addResponsibilities: { ids: { componentId: 'component' }, enums: { basis: BASIS }, texts: ['text', 'reason'], requirementLists: true },
+  addResponsibilities: { ids: { componentId: 'holder' }, enums: { basis: BASIS }, texts: ['text', 'reason'], requirementLists: true },
   updateRationales: { ids: { componentId: 'component' }, enums: {}, texts: ['boundaryRationale', 'reason'], requirementLists: false },
   addRelationships: { ids: { from: 'component', to: 'component' }, enums: { basis: BASIS, mode: MODE }, texts: ['capability', 'rationale'], requirementLists: true },
   dropRelationships: { ids: { relationshipId: 'relationship' }, enums: {}, texts: ['reason'], requirementLists: false },
@@ -65,6 +65,8 @@ const SPECS: Record<PatchList, Spec> = {
 
 function catalog(kind: Kind, known: KnownIds): readonly string[] {
   if (kind === 'component') return known.componentIds;
+  // On a comment of the reviewer a responsibility to say anew (contract.ts buildPatchSchema).
+  if (kind === 'holder') return [...known.componentIds, ...known.responsibilityIds];
   if (kind === 'movable') return [...known.operationIds, ...known.responsibilityIds];
   if (kind === 'responsibility') return known.responsibilityIds;
   if (kind === 'relationship') return known.relationshipIds;

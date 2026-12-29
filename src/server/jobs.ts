@@ -11,7 +11,8 @@ import { runOf, type RunStore } from '../store/run-store.js';
 // is over, so nobody reads a run that says `running` without a process (store/run-end.ts).
 // The child inherits the environment, so `.env` is read again first: a run started after an edit has the new LLM settings.
 
-export type JobPhase = 'clarify' | 'build';
+/** `revise`: a comment of the reviewer on the model of a finished run (pipeline/revise.ts, ADR 0023). */
+export type JobPhase = 'clarify' | 'build' | 'revise';
 
 export interface JobSpec {
   caseName: string;
@@ -27,8 +28,11 @@ export interface ActiveJob extends JobSpec {
 
 export interface JobRunner {
   active(): ActiveJob | null;
-  /** Throws BusyError when a job is already running. */
-  start(spec: JobSpec): ActiveJob;
+  /**
+   * Throws BusyError when a job is already running. `notBegun` is called when the process ends without having recorded its phase,
+   * which it does before it asks the model anything: it could not be started, or run-case refused to go on.
+   */
+  start(spec: JobSpec, notBegun?: () => Promise<void>): ActiveJob;
   /** Kills the active job; false when there is none. */
   stop(): boolean;
 }
@@ -71,7 +75,7 @@ export function createJobRunner(root: string, store: RunStore, readEnv: () => vo
 
   return {
     active: () => current?.job ?? null,
-    start(spec) {
+    start(spec, notBegun) {
       if (current) throw new BusyError(current.job);
       const name = `${spec.caseName}/${spec.runId}`;
       // Output is gathered for a moment and appended in order: one write per burst, not per chunk.
@@ -114,8 +118,14 @@ export function createJobRunner(root: string, store: RunStore, readEnv: () => vo
         flush();
         await writing;
         const started = { phase: spec.phase, pid: mine.child?.pid ?? null, startedAt: job.startedAt, useCache: spec.useCache };
+        const run = runOf(store, spec.caseName, spec.runId);
         try {
-          await closePhase(runOf(store, spec.caseName, spec.runId), started, endOf(code, signal));
+          // A comment marks its run before its process starts; the process then records its number (pipeline/revise.ts).
+          const marked = spec.phase === 'revise' ? await run.summary() : null;
+          await closePhase(run, started, endOf(code, signal));
+          // For the other phases closePhase writes this start, but only when the process never recorded one of its own.
+          const begun = spec.phase === 'revise' ? marked?.status !== 'running' || marked.pid !== null : (await run.summary())?.startedAt !== job.startedAt;
+          if (notBegun && !begun) await notBegun();
         } catch (error) {
           console.error(`end of ${name} not recorded: ${describeError(error)}`);
         }

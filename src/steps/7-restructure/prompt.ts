@@ -44,6 +44,18 @@ Rules:
 
 Answer with JSON only, following the given schema.`;
 
+/**
+ * How step 7 treats a comment of the reviewer (ADR 0023). Only a pass that has one is told: every other pass sends the prompt it
+ * always sent, so its stored replies still replay. The last sentences name what the lists cannot say; one list or field more and
+ * the provider refuses the schema (contract.ts PATCH_LISTS).
+ */
+const REVIEWER_RULES = `- An issue marked \`reviewer\` is an instruction of the Solution Architect, who has reviewed this model and decides on it. Carry it out: make every change it asks for, and no change it does not ask for. It comes before the component boundaries above, before the decisions under \`Settled in earlier passes\`, before the rule not to undo what is under \`Changed in earlier passes\`, and before the rule never to merge a responsibility whose basis is \`unknown\` with one whose basis is not: when it asks for such a merge, make it, and code keeps the merged one \`unknown\`. A fact it states counts as an answer of the Solution Architect, and holds where an earlier answer says otherwise.
+- For an issue marked \`reviewer\`, two lists may also name a listed record: this says it anew, in place of what it said. Do so for every listed responsibility and dependency that the instruction, or a change you make for it, leaves wrong or incomplete, and leave none that contradicts the instruction. In \`addResponsibilities\`, \`componentId\` is then the id of the responsibility, and \`text\` states everything it states from then on, what still holds included. In \`addRelationships\`, \`from\` and \`to\` are then a pair that is linked already, and \`capability\` says everything \`from\` needs of \`to\` from then on, what still holds included. In both, \`requirementIds\` lists every requirement the new words rest on, and \`basis\` is judged on the new words. Leave such a dependency out of \`dropRelationships\`.
+- Decline an issue marked \`reviewer\` only when it contradicts a requirement or an acceptance criterion; say which one, by its id, and what it states. Ask a question only when the instruction cannot be carried out without a business fact that the input, the answers and the instruction itself do not give. When no list can express a part of it (another name or purpose for a component, the mode of a dependency, removing a responsibility), decline that part and say in \`reason\` that it has to be edited by hand. Make the changes for the other parts all the same.`;
+
+const patchSystem = (issues: readonly IssueRecord[]) =>
+  (issues.some((i) => i.source === 'reviewer') ? PATCH_SYSTEM.replace('\nRules:\n', () => `\nRules:\n${REVIEWER_RULES}\n`) : PATCH_SYSTEM);
+
 const REMAP_SYSTEM = `You check how well the revised logical component model of a software system represents its structured Solution Architect requirements. The components and their responsibilities are listed in the user message with their ids. Return exactly one record for each target in \`Targets to map now\` (a requirement as a whole, or one of its acceptance criteria).
 
 ${definitions('responsibility', 'systemWide')}
@@ -162,7 +174,7 @@ export function buildPatchMessages(
   settled: readonly SettledIssue[] = [],
   earlier: readonly string[] = [],
 ): ChatMessage[] {
-  return messages(PATCH_SYSTEM, [
+  return messages(patchSystem(issues), [
     ...inputSections(input, answers),
     operationSection(analysis),
     componentSection(model, analysis),
@@ -202,6 +214,14 @@ export function changeLines(changes: readonly ChangeRecord[], before: Restructur
       case 'remove_component': return [`removed the component ${name(subject)}, left empty`];
       case 'add_relationship': return [`added ${dependency(subject)}${why}`];
       case 'drop_relationship': return [`dropped ${dependency(subject)}${why}`];
+      case 'edit_responsibility': {
+        const [was, is] = [before, after].map((model) => model.components.flatMap((x) => x.responsibilities).find((r) => r.id === subject));
+        return was && is ? [`reworded "${was.text}" of ${name(other)}: it now says "${is.text}"${why}`] : [];
+      }
+      case 'edit_relationship': {
+        const [was, is] = [before, after].map((model) => model.relationships.find((r) => r.id === subject));
+        return was && is ? [`reworded the dependency of ${name(was.from)} on ${name(was.to)} for "${was.capability}": it is now for "${is.capability}"${why}`] : [];
+      }
       default: return [];
     }
   });

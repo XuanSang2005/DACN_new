@@ -258,6 +258,20 @@ describe('review of a later revision', () => {
   });
 });
 
+describe('review of a revision the reviewer made (ADR 0023)', () => {
+  it('reads the mapping of that revision, not the one the loop left on the revision before', async () => {
+    const run = await setup(undefined, 2);
+    const mappingOf = (id: string) => ({ mappings: [{ id, target: { requirementId: 'R1', criterionIndex: null }, status: 'covered', componentIds: ['C1'] }] });
+    await run.writeJson('7-restructure/rev-1/output.json', { mapping: mappingOf('M-LOOP'), changes: [], questions: [] });
+    await run.writeJson('9-review/revision-2/output.json', { mapping: mappingOf('M-REVIEWER'), changes: [], questions: [] });
+    const model = scripted(reply(fixed));
+    await runLlmReview({ root, run, revision: 2, config, callStructured: model.fn });
+    const prompt = model.calls[0]!.messages[1]!.content;
+    expect(prompt).toContain('M-REVIEWER');
+    expect(prompt).not.toContain('M-LOOP');
+  });
+});
+
 describe('gaps the restructure loop settled (ADR 0018)', () => {
   /** Revision 1 after a pass that declined CN1, P1 and M2 and asked about S2; CN2 is what the loop left open, and S1 is covered since. */
   async function loopRun() {
@@ -333,6 +347,19 @@ describe('clarification context', () => {
     const system = model.calls[0]!.messages[0]!.content;
     expect(system).toContain('clarifications.answered');
     expect(system).toContain('assumedAnswer');
+  });
+
+  it('sends what the comments of the reviewer say as answers too, after those of the build (ADR 0023)', async () => {
+    const run = await setup(undefined, 2);
+    const [given, said, late] = ['Only the patient.', 'I2: at once, but only for a free slot.', 'Nobody reads this one.'].map((answer) => ({ question: `About "${answer}"?`, requirementIds: ['R1'], answer })) as [object, object, object];
+    await run.writeJson('2-workflows/input.json', { input: {}, assumed: [], answered: [given] });
+    for (const [n, kind, answers] of [[1, 'comment', [said]], [2, 'edits', []], [3, 'comment', [late]]] as const) {
+      await run.writeJson(`9-review/revision-${n}/request.json`, { kind, answers });
+      await run.writeJson(`9-review/revision-${n}/output.json`, { model: { revision: n }, mapping: { mappings: [] }, changes: [], questions: [] });
+    }
+    const model = scripted(reply(fixed));
+    await runLlmReview({ root, run, revision: 2, config, callStructured: model.fn });
+    expect(JSON.parse(model.calls[0]!.messages[1]!.content).clarifications.answered).toEqual([given, said]);
   });
 
   it('sends empty clarification lists when the run has neither answers nor open questions', async () => {

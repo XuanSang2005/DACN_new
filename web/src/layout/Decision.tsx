@@ -26,9 +26,10 @@ export function DecisionState({ text, state, at, comment }: DecisionStateProps) 
   );
 }
 
-export const ChangeDecision = ({ children }: { children: ReactNode }) => (
-  <details className="border-t border-line-2 pt-2">
-    <summary className="cursor-pointer text-meta font-semibold text-ink-2">Change decision</summary>
+/** `label`: what else can be changed there, when it is more than the decision (the review of the model). `open`: something in it has to be seen. */
+export const ChangeDecision = ({ label = 'Change decision', open = false, children }: { label?: string; open?: boolean; children: ReactNode }) => (
+  <details open={open} className="border-t border-line-2 pt-2">
+    <summary className="cursor-pointer text-meta font-semibold text-ink-2">{label}</summary>
     <div className="mt-2 grid gap-2.5">{children}</div>
   </details>
 );

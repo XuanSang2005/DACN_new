@@ -4,6 +4,7 @@ import { MAX_REVIEW_ITERATIONS } from '../pipeline/llm-review.js';
 import { FactReviewRequest, PlacementRequest } from '../pipeline/deployment-run.js';
 import { MAX_FEEDBACK_CHARS, RoundReview } from '../pipeline/quantum-run.js';
 import { IntegrationDecisionBody, IntegrationResolutionBody } from '../pipeline/integration-run.js';
+import { RevisionCommentBody, RevisionEditsBody } from '../pipeline/revise.js';
 
 // Shapes and limits of the request bodies the API accepts. A body that does not fit is answered
 // with 400 (or 413 when too large) and the field it fails on, before a route reads or writes anything.
@@ -34,8 +35,14 @@ export const QuantumSelectionRequest = z.strictObject({
 });
 export const QuantumNextRoundRequest = z.strictObject({ feedback: z.string().trim().min(1).max(MAX_FEEDBACK_CHARS) });
 
-/** Stage 4.6: quanta by hand (component ids), or none to take the confirmed stage 4.5 selection. */
-export const StyleRequest = z.strictObject({ groups: z.array(z.array(z.string().max(80)).min(1).max(60)).min(1).max(60).optional() });
+/**
+ * Stage 4.6: quanta by hand (component ids), or none to take the confirmed stage 4.5 selection; and the architect's reason
+ * to rank the distributed styles although there is one quantum (ADR 0021).
+ */
+export const StyleRequest = z.strictObject({
+  groups: z.array(z.array(z.string().max(80)).min(1).max(60)).min(1).max(60).optional(),
+  distributed: z.strictObject({ reason: z.string().trim().min(1).max(1000) }).optional(),
+});
 
 /** Only the size limits; the shape of each answer and of the decision is checked by step 12, which reports findings. */
 export const StyleAnswersLimits = z.object({ answers: z.array(z.unknown()).max(MAX_ANSWERS) });
@@ -56,6 +63,10 @@ export const DeploymentDecisionRequest = z.strictObject({
   decision: z.enum(['HUMAN_APPROVED', 'HUMAN_REJECTED']),
   comment: z.string().max(MAX_COMMENT_CHARS).default(''),
 });
+
+/** The reviewer changes the model: a list of edits, or a comment. Whether an edit fits the model is for step 9 to say, with a finding. */
+export const RevisionEditsRequest = RevisionEditsBody;
+export const RevisionCommentRequest = RevisionCommentBody;
 
 /** Only the size limits; the shape of a review is checked by step 9, which records refused submissions. */
 export const ReviewLimits = z.object({

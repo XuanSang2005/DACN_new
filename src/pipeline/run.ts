@@ -1,8 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { AnsweredClarification, ClarificationRecord } from '../contracts/clarification.js';
-import type { SystemInput } from '../contracts/input.js';
 import { writeArtefact } from '../core/artefacts.js';
 import { loadConfigFromProcess, type ReasoningEffort } from '../llm/config.js';
 import { validateInput } from '../steps/0-input/step.js';
@@ -10,15 +8,12 @@ import { clarify } from '../steps/1-clarify/step.js';
 import { analyseWorkflows } from '../steps/2-workflows/step.js';
 import { identifyComponents } from '../steps/3-components/step.js';
 import { mapRequirements } from '../steps/4-mapping/step.js';
-import type { Displayed } from '../steps/8-render/rules.js';
-import { renderModel } from '../steps/8-render/step.js';
 import type { RunHandle } from '../store/run-store.js';
 import type { Scratch } from '../store/scratch.js';
 import { resolveAnswers } from './answers.js';
-import { openQuestions } from './open-questions.js';
-import { RunProgress, type Phase } from './progress.js';
+import { drawRevision } from './draw.js';
+import { type Phase, RunProgress, type StepOutcome } from './progress.js';
 import { refine, type StepRun } from './refine.js';
-import { toComponentModel } from './to-model.js';
 
 // One run of a case: steps 0-8 chained on live outputs. Every step reads what the previous step
 // produced in this run, not the gold fixture. This file is the order of the steps; nothing else is.
@@ -39,7 +34,7 @@ import { toComponentModel } from './to-model.js';
 // step looked at). model.json, diagram.puml and diagram.svg sit at the top of the run.
 
 /** What steps 1-7 use when LLM_REASONING_EFFORT is not set. */
-const DEFAULT_REASONING_EFFORT = 'low' as const;
+export const DEFAULT_REASONING_EFFORT = 'low' as const;
 
 export interface RunCaseOptions {
   caseName: string;
@@ -129,24 +124,21 @@ export async function runCase(options: RunCaseOptions, run: RunHandle, scratch: 
     ...answers,
     unanswered,
     ...common,
-    onRun: (stepRun) => progress.add({ step: `${stepRun.step}@rev${stepRun.revision}`, ok: stepRun.result.ok, summary: loopSummary(stepRun), findings: stepRun.result.findings, llm: stepRun.result }),
+    onRun: (stepRun) => progress.add(loopOutcome(stepRun)),
   });
   await progress.endLoop({ stopped: loop.stopped, revision: loop.model.revision, openIssueIds: loop.openIssueIds });
   console.log(`  loop stopped: ${loop.stopped} at revision ${loop.model.revision}; open issues: ${loop.openIssueIds.join(', ') || '-'}`);
   for (const q of loop.questions) console.log(`  question for the Solution Architect (${q.issueId}): ${q.question}`);
 
   // Step 8: no LLM.
-  const model = toComponentModel(loop.model);
-  const open = openQuestions(issues, fromBa, model, loop.questions, assumed, loop.characteristics);
+  const { open, rendered, outcome } = await drawRevision({ input, issues, fromBa, assumed, model: loop.model, stopped: loop.stopped, openIssueIds: loop.openIssueIds, questions: loop.questions, characteristics: loop.characteristics }, scratch);
   console.log(`  open questions for the Solution Architect: ${open.map((q) => (q.assumedAnswer === null ? q.id : `${q.id} (assumed)`)).join(', ') || '-'}`);
-  writeArtefact(scratch.root, 'model.json', { revision: loop.model.revision, stopped: loop.stopped, openIssueIds: loop.openIssueIds, questions: loop.questions, openQuestions: open, ...model });
-  const step8 = await draw(input, model, { revision: loop.model.revision, openQuestions: open.length }, scratch);
-  await progress.add({ step: '8-render', ok: step8.ok, summary: drawnSummary(step8.displayed, model.relationships.length), findings: step8.findings });
+  await progress.add(outcome);
 
   const total = progress.totals();
   console.log(`total: ${total.calls} calls, ${Math.round(total.ms / 1000)} s of LLM time, ${total.tokens} tokens`);
   // A blocked loop still draws its latest revision, but the run is not a success.
-  return progress.finish(step8.ok && loop.stopped !== 'blocked' ? 0 : 1);
+  return progress.finish(rendered.ok && loop.stopped !== 'blocked' ? 0 : 1);
 }
 
 /** Why a phase cannot start, in one line for the person who asked for it. */
@@ -218,7 +210,10 @@ async function readStart({ caseName, phase, answersFile, root }: RunCaseOptions,
   }
 }
 
-/** What a step of the loop did, for its row in the progress table. */
+/** A step of the loop, or of a revision of the reviewer, for its row in the progress table. */
+export const loopOutcome = (stepRun: StepRun): StepOutcome =>
+  ({ step: `${stepRun.step}@rev${stepRun.revision}`, ok: stepRun.result.ok, summary: loopSummary(stepRun), findings: stepRun.result.findings, llm: stepRun.result });
+
 function loopSummary(stepRun: StepRun): string {
   if (stepRun.step === '5-interactions') {
     const o = stepRun.result.output;
@@ -230,23 +225,4 @@ function loopSummary(stepRun: StepRun): string {
   }
   const o = stepRun.result.output;
   return `-> rev ${o.model.revision}, ${o.changes.length} changes, ${o.issues.length - o.openIssueIds.length}/${o.issues.length} issues answered, ${o.model.components.length} comps`;
-}
-
-/**
- * What step 8 drew, for its row in the progress table. A dependency on a component most others need is folded: it is in the
- * model and in the diagram's table, without a line of its own.
- */
-export function drawnSummary({ componentIds, relationshipIds, foldedRelationshipIds }: Displayed, relationships: number): string {
-  const lines = relationshipIds.length === relationships ? `${relationships} rel drawn` : `${relationshipIds.length} of ${relationships} rel drawn`;
-  return `${componentIds.length} comps, ${lines}${foldedRelationshipIds.length === 0 ? '' : `, ${foldedRelationshipIds.length} folded`}`;
-}
-
-/** Step 8 on the final model: its input and findings under 8-render/, the diagram at the top of the run. */
-async function draw(input: SystemInput, model: ReturnType<typeof toComponentModel>, shown: { revision: number; openQuestions: number }, scratch: Scratch) {
-  writeArtefact(scratch.dir('8-render'), 'input.json', model);
-  const step8 = await renderModel(model, { title: input.title, ...shown });
-  writeArtefact(scratch.dir('8-render'), 'findings.json', step8.findings);
-  if (step8.puml !== undefined) writeFileSync(join(scratch.root, 'diagram.puml'), step8.puml);
-  if (step8.svg !== undefined) writeFileSync(join(scratch.root, 'diagram.svg'), step8.svg);
-  return step8;
 }

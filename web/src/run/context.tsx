@@ -6,15 +6,17 @@ import { useSavedDraft } from './saved-draft';
 
 // What every screen of one run needs: the run detail, the requirements it took (step 0), a cached
 // loader for its artefacts, and what the user typed but has not sent (saved-draft.ts). The cache is dropped
-// whenever the run gains a row or changes state; a request that fails is sent again (artefact-cache.ts).
+// whenever the run gains a row, a revision or another state; a request that fails is sent again (artefact-cache.ts).
 
 export interface CarriedAnswer { question: string; answer: string }
 
 export interface Drafts {
   /** Solution Architect answers by step 1 issue id. */
   answers: Record<string, string>;
-  /** Step 9 review comment. */
+  /** The comment that goes with accepting a revision (step 9). */
   comment: string;
+  /** What must change, typed on revision `base`: sent for the platform to carry out, or with a rejection. Of no use once a comment made another revision. */
+  change?: { base: number; text: string };
   /** Set on a run started from another one (start-again.ts): that run, why, what a rejection said must change, and its answers. */
   carried?: { run: string; after: 'rejected' | 'failed' | 'done'; change: string; answers: CarriedAnswer[] };
 }
@@ -64,7 +66,7 @@ export function useRun(): RunCtx {
 }
 
 export function RunProvider({ caseName, run, detail, reload, go, redirect, onTrouble, children }: ProviderProps) {
-  const version = `${detail.summary?.rows.length ?? 0}-${detail.state}`;
+  const version = `${detail.summary?.rows.length ?? 0}-${detail.state}-${detail.model?.revision ?? ''}`;
   const [read, setInput] = useState<SystemInput | null | undefined>(undefined);
   const input = read ?? null;
   const [drafts, setDrafts] = useSavedDraft<Drafts>(draftsOf(caseName, run), DRAFTS_VERSION, () => ({ answers: {}, comment: '' }));

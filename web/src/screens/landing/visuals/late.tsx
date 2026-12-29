@@ -65,7 +65,7 @@ export function ReviewVisual() {
         <rect x={430} y={110} width={176} height={44} rx={2} fill={C.accent} />
         <text x={518} y={137} fontSize={14} fontWeight={600} fill={C.sheet} textAnchor="middle">Accept rev 1</text>
         <rect x={430} y={166} width={176} height={44} rx={2} fill={C.sheet} stroke={C.ink} strokeWidth={1.5} />
-        <text x={518} y={193} fontSize={14} fontWeight={600} fill={C.ink} textAnchor="middle">Reject</text>
+        <text x={518} y={193} fontSize={14} fontWeight={600} fill={C.ink} textAnchor="middle">Edit the model</text>
       </Rise>
       <Pop delay={1000}><rect x={425} y={105} width={186} height={54} rx={3} fill="none" stroke={C.halo} strokeWidth={4} /></Pop>
       <Pop delay={1300}>

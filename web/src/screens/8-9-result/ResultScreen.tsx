@@ -1,21 +1,25 @@
 import { useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { InteractionsOutput, MappingOutput, RestructureOutput } from '../../api/types';
+import { OneLine } from '../../layout/OneLine';
 import { Scroll } from '../../layout/Page';
 import { coverageHeadline, coverageOf } from '../../pipeline/coverage';
 import { fmtMs, fmtNum, plural } from '../../pipeline/format';
-import { STOP_LABEL, totals } from '../../pipeline/status';
+import { modelPath, revisionLine } from '../../pipeline/revisions';
+import { totals } from '../../pipeline/status';
 import { useRun } from '../../run/context';
 import { useFile } from '../../run/files';
-import { Cells, Empty, PageHead, Spinner } from '../../ui';
+import { Button, Cells, Empty, PageHead, Spinner } from '../../ui';
 import { Canvas } from '../../records/diagram/Canvas';
+import { OldDrawing } from './OldDrawing';
 import { RecordsDrawer, type RecordTab } from './RecordsDrawer';
 import { OpenQuestions } from '../../layout/OpenQuestions';
 import { ReviewCard } from '../../layout/ReviewCard';
 import { questionCounts } from '../../records/questions';
 
 // Steps 8-9 on one screen: the drawn diagram of the last revision, beside it the review decision
-// and the open questions, and under it a drawer with the model's records.
+// and the open questions, and under it a drawer with the model's records and its earlier revisions,
+// whose drawing can take the place of the current one to look back at.
 
 const TAG = 'Step 8 · Initial component diagram · report 4.3.6';
 
@@ -24,12 +28,15 @@ export function ResultScreen() {
   const model = detail.model;
   const [focus, setFocus] = useState<string | null>(null);
   const [tab, setTab] = useState<RecordTab | null>(null);
+  /** An earlier revision whose drawing the user looks at. */
+  const [picked, setPicked] = useState<number | null>(null);
   const rev = model?.revision ?? 0;
-  // The mapping of the drawn revision: step 4's at revision 0, the last restructure pass's after that.
+  const older = picked !== null && picked < rev ? picked : null;
+  // The mapping of the drawn revision: step 4's at revision 0, after that the one of the output that made it.
   const mapping4 = useFile<MappingOutput>(model && rev === 0 ? '4-mapping/output.json' : null);
-  const step7 = useFile<RestructureOutput>(model && rev > 0 ? `7-restructure/rev-${rev - 1}/output.json` : null);
+  const made = useFile<RestructureOutput>(model ? modelPath(detail, rev) : null);
   const interactions = useFile<InteractionsOutput>(model ? `5-interactions/rev-${rev}/output.json` : null);
-  const mapping = rev === 0 ? mapping4 : step7 === undefined ? undefined : step7?.mapping ?? null;
+  const mapping = rev === 0 ? mapping4 : made === undefined ? undefined : made?.mapping ?? null;
 
   const counts = useMemo(() => questionCounts(model?.openQuestions), [model]);
 
@@ -39,7 +46,7 @@ export function ResultScreen() {
   }
 
   const names = new Map(model.components.map((c) => [c.id, c.name]));
-  const svg = api.svgUrl(caseName, run, `${rev}-${detail.summary?.rows.length ?? 0}`);
+  const svg = api.svgUrl(caseName, run, String(rev));
   const cost = totals(detail);
   const coverage = !mapping ? '…' : coverageHeadline(coverageOf(mapping.coverage, mapping.mappings));
 
@@ -51,23 +58,23 @@ export function ResultScreen() {
           <PageHead tag={TAG} title={`${plural(model.components.length, 'component')}, ${plural(model.relationships.length, 'dependency', 'dependencies')}`}
             right={<Exports rev={rev} svg={svg} puml={api.pumlUrl(caseName, run)} model={`/api/cases/${caseName}/runs/${run}/files/model.json`}
               onQuantum={() => go('stage-4.4')} />} />
-          {detail.hasSvg
-            ? <Canvas src={svg} components={model.components} relationships={model.relationships} counts={counts} focus={focus} onFocus={setFocus} />
-            : <Empty>Step 8 could not draw a diagram.</Empty>}
+          {older !== null ? <OldDrawing revision={older} onClose={() => setPicked(null)} />
+            : detail.hasSvg ? <Canvas src={svg} components={model.components} relationships={model.relationships} counts={counts} focus={focus} onFocus={setFocus} />
+            : <Empty>Step 8 could not draw this model. <Button size="sm" onClick={() => go('edit-model')}>Edit the model</Button></Empty>}
           <Cells cols="grid-cols-2 xl:grid-cols-4" items={[
-            { label: 'REVISION', value: <OneLine text={`${rev} · stopped: ${STOP_LABEL[model.stopped] ?? model.stopped}`} /> },
+            { label: 'REVISION', value: <OneLine text={revisionLine(detail)} /> },
             { label: 'COVERAGE', value: <OneLine text={coverage} /> },
             { label: 'COST', value: <OneLine text={`${plural(cost.calls, 'call')} · ${fmtNum(cost.tokens)} tokens${cost.ms > 1000 ? ` · ${fmtMs(cost.ms)}` : ''}`} /> },
             { label: 'NEXT STAGE', tone: 'muted', value: <NextStage onOpen={() => go('stage-4.4')} /> },
           ]} />
         </div>
         <aside aria-label="Review and open questions" className="flex min-h-0 min-w-0 flex-col gap-3.5 lg:grid lg:grid-cols-2 lg:items-start xl:flex xl:overflow-y-auto">
-          <ReviewCard />
+          <ReviewCard editor="edit-model" />
           <OpenQuestions names={names} focus={focus} onFocus={setFocus} />
         </aside>
       </Scroll>
       <RecordsDrawer model={model} mapping={mapping} interactions={interactions} counts={counts}
-        tab={tab} onTab={setTab} focus={focus} onFocus={setFocus} />
+        tab={tab} onTab={setTab} focus={focus} onFocus={setFocus} shown={older} onShow={setPicked} />
     </div>
   );
 }
@@ -89,9 +96,6 @@ const Exports = ({ rev, svg, puml, model, onQuantum }: {
     </button>
   </span>
 );
-
-/** A cell value kept on one line, so the stat row is as tall whatever the case; the whole text is in the tooltip. */
-const OneLine = ({ text }: { text: string }) => <span className="block truncate" title={text}>{text}</span>;
 
 /** The stage after the initial component diagram (the track marks what needs you next). */
 const NextStage = ({ onOpen }: { onOpen: () => void }) => (
