@@ -1,9 +1,11 @@
+import type { ReactNode } from 'react';
 import type { SystemInput } from '../api/types';
 import { Cells, cx, Sheet, TAG, useMore } from '../ui';
+import { CONDITION_NAME, givenOf, METRIC_NAME, PROJECT_NAME } from './input';
 import { HEAD, ROW } from './table';
 
-// Structured Solution Architect requirements as a sheet: who, what is measured, and every requirement with its
-// acceptance criteria count. Shown before a run starts (the candidate input) and as step 0 of a run.
+// Structured Solution Architect requirements as a sheet: who, what is measured, what is known about the operation, and
+// every requirement with its acceptance criteria count. Shown before a run starts (the candidate input) and as step 0 of a run.
 
 const COLS = 'grid-cols-[64px_128px_minmax(0,1fr)_40px]';
 
@@ -21,7 +23,7 @@ export function InputPreview({ input, origin }: InputPreviewProps) {
   ];
   const { shown, more } = useMore(rows, 12);
   const criteria = rows.reduce((n, x) => n + x.r.acceptance_criteria.length, 0);
-  const metrics = input.design_preferences?.metric_priorities ?? [];
+  const metrics = (input.design_preferences?.metric_priorities ?? []).map((m, i) => `${i + 1}\u00a0${METRIC_NAME[m as keyof typeof METRIC_NAME] ?? m}`);
   const kinds = `${input.functional_requirements.length} FR, ${input.non_functional_requirements.length} NFR, ${input.constraints.length} constraint`;
 
   return (
@@ -32,15 +34,11 @@ export function InputPreview({ input, origin }: InputPreviewProps) {
         {input.context && <p className="m-0 mt-1 text-ink-2">{input.context}</p>}
       </div>
 
-      <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] gap-px border-b border-line bg-line">
-        <div className="bg-sheet px-[18px] pb-2.5 pt-2">
-          <dt className={TAG}>ACTORS</dt>
-          <dd className="m-0 font-medium">{(input.actors ?? []).join(' · ') || '–'}</dd>
-        </div>
-        <div className="bg-sheet px-[18px] pb-2.5 pt-2">
-          <dt className={TAG}>METRIC PRIORITIES</dt>
-          <dd className="m-0 font-mono text-meta">{metrics.map((m, i) => `${i + 1} ${m}`).join(' · ') || '–'}</dd>
-        </div>
+      <dl className="m-0 grid gap-px border-b border-line bg-line sm:grid-cols-2">
+        <Fact name="ACTORS">{(input.actors ?? []).join(' · ') || '–'}</Fact>
+        <Fact name="METRIC PRIORITIES">{metrics.join(' · ') || '–'}</Fact>
+        <Fact name="OPERATING CONDITIONS"><Texts texts={input.operating_conditions} names={CONDITION_NAME} /></Fact>
+        <Fact name="PROJECT DETAILS"><Texts texts={input.project_details} names={PROJECT_NAME} /></Fact>
       </dl>
 
       <div className="overflow-x-auto">
@@ -72,5 +70,24 @@ export function InputPreview({ input, origin }: InputPreviewProps) {
         { label: 'ACTOR', value: input.actors?.length ?? 0 },
       ]} />
     </Sheet>
+  );
+}
+
+const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div className="bg-sheet px-[18px] pb-2.5 pt-2">
+    <dt className={TAG}>{name}</dt>
+    <dd className="m-0">{children}</dd>
+  </div>
+);
+
+/** The fields that hold a text, one a line, then the names of those that hold none. */
+function Texts({ texts, names }: { texts: Record<string, string | null> | null | undefined; names: Record<string, string> }) {
+  const { given, missing } = givenOf(texts, Object.keys(names));
+  if (given.length === 0) return <span className="text-ink-2">none given</span>;
+  return (
+    <>
+      {given.map((f) => <div key={f}><span className="text-ink-2">{names[f]}:</span> {texts![f]}</div>)}
+      {missing.length > 0 && <div className="text-ink-2">Not given: {missing.map((f) => names[f]!.toLowerCase()).join(', ')}</div>}
+    </>
   );
 }
