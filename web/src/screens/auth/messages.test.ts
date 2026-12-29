@@ -9,6 +9,9 @@ describe('queryMessage', () => {
   it('sends the owner of a password account to the form below', () => {
     expect(queryMessage('github-email')).toBe('An account with the email of your GitHub account already exists. Sign in with its email and password.');
   });
+  it('asks somebody without an account for the code before they go to GitHub again', () => {
+    expect(queryMessage('github-invitation')).toBe('There is no account for your GitHub user yet. Enter the invitation code below, then continue with GitHub.');
+  });
   it('says nothing without an error, and something general for an unknown one', () => {
     expect(queryMessage(null)).toBeNull();
     expect(queryMessage('')).toBeNull();
@@ -19,6 +22,10 @@ describe('queryMessage', () => {
 describe('refusalOf', () => {
   it('puts a 400 under the field the server blamed', () => {
     expect(refusalOf(new ApiError('Password too short', 400, 'password'))).toEqual({ field: 'password', message: 'Password too short' });
+  });
+  it('puts a wrong invitation code under its field, and too many of them on the form', () => {
+    expect(refusalOf(new ApiError('This is not the invitation code of this server.', 400, 'code'))).toEqual({ field: 'code', message: 'This is not the invitation code of this server.' });
+    expect(refusalOf(new ApiError('Too many wrong invitation codes. Try again in 15 minutes.', 429))).toEqual({ field: null, message: 'Too many wrong invitation codes. Try again in 15 minutes.' });
   });
   it('keeps a 400 on the form when the field is missing or unknown', () => {
     expect(refusalOf(new ApiError('Bad request', 400))).toEqual({ field: null, message: 'Bad request' });
@@ -45,5 +52,10 @@ describe('missing', () => {
     expect(missing('login', { email: 'a@b.c', password: '' })).toEqual({ field: 'password', message: 'Enter your password.' });
     expect(missing('signup', { email: 'a@b.c', password: '' })?.message).toBe('Choose a password.');
     expect(missing('signup', { email: 'a@b.c', password: 'secret' })).toBeNull();
+  });
+  it('asks for the invitation code before both, only where one is asked for', () => {
+    expect(missing('signup', { code: ' ', email: '', password: '' })).toEqual({ field: 'code', message: 'Enter the invitation code.' });
+    expect(missing('signup', { code: 'x', email: '', password: '' })?.field).toBe('email');
+    expect(missing('signup', { code: 'x', email: 'a@b.c', password: 'secret' })).toBeNull();
   });
 });

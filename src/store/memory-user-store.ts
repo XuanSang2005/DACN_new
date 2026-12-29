@@ -1,10 +1,12 @@
-import { UserExistsError, type NewUser, type User, type UserStore } from './user-store.js';
+import { UserExistsError, type ModelUse, type NewModelUse, type NewUser, type User, type UserStore } from './user-store.js';
 
 /** Accounts in the process: the same behaviour as PostgreSQL, for tests. */
 export class MemoryUserStore implements UserStore {
   private readonly users = new Map<string, User>();
   private readonly sessions = new Map<string, { userId: string; expiresAt: number }>();
   private readonly owners = new Map<string, string>();
+  private uses: ModelUse[] = [];
+  private lastUse = 0;
   private readonly copy = (u: User | undefined) => (u ? { ...u } : null);
 
   async createUser(user: NewUser) {
@@ -63,6 +65,21 @@ export class MemoryUserStore implements UserStore {
   }
   async releaseCase(caseName: string, ownerId: string) {
     if (this.owners.get(caseName) === ownerId) this.owners.delete(caseName);
+  }
+
+  async usesAfter(after: Date) {
+    return this.uses.filter((u) => u.at > after).map((u) => ({ ...u }));
+  }
+  /** Nothing is awaited between the look and the record. */
+  async recordUse(after: Date, decide: (uses: ModelUse[]) => NewModelUse | null) {
+    const use = decide(this.uses.filter((u) => u.at > after).map((u) => ({ ...u })));
+    if (use === null) return null;
+    const recorded = { ...use, id: (this.lastUse += 1) };
+    this.uses.push(recorded);
+    return { ...recorded };
+  }
+  async removeUse(id: number) {
+    this.uses = this.uses.filter((u) => u.id !== id);
   }
   async close() {}
 }

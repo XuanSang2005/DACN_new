@@ -16,7 +16,7 @@ async function main(): Promise<number> {
   const created = await createDatabase(url);
   await (await openRunStore()).close();
   await (await openUserStore()).close();
-  console.log(`${created ? 'created' : 'found'} ${shownUrl(url)}; tables runs, artefacts, users, sessions and case_owners are in place`);
+  console.log(`${created ? 'created' : 'found'} ${shownUrl(url)}; tables runs, artefacts, users, sessions, case_owners and model_uses are in place`);
   return 0;
 }
 

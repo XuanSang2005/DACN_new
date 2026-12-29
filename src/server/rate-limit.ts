@@ -1,6 +1,11 @@
-// Failed sign-ins per key (an email, an IP address), in memory: after `max` failures within
-// `windowMs` of the first one, the key is blocked for the rest of that window
+import type { Context } from 'hono';
+
+// Failed sign-ins per key (an email, an IP address) and wrong invitation codes per address, in memory: after `max` failures
+// within `windowMs` of the first one, the key is blocked for the rest of that window
 // (docs/adr/0004-accounts-and-per-user-data.md). Restarting the server forgets everything.
+
+/** The address the request came from; 'unknown' when the server is not a Node HTTP server (tests). */
+export const clientIp = (c: Context): string => (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'unknown';
 
 export class LoginLimiter {
   private readonly failures = new Map<string, { count: number; until: number }>();

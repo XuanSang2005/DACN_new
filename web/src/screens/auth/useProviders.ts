@@ -8,7 +8,7 @@ export function useProviders(): Providers {
   useEffect(() => {
     let live = true;
     api.auth.providers()
-      .then((p) => live && setProviders({ password: p.password !== false, github: p.github === true }))
+      .then((p) => live && setProviders({ password: p.password !== false, github: p.github === true, invitation: p.invitation === true }))
       .catch(() => undefined);
     return () => {
       live = false;
