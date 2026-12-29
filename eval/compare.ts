@@ -95,7 +95,8 @@ type GoldResult = NonNullable<NonNullable<PipelineMetrics['questions']>['gold']>
 const fromGold = (cell: (g: GoldResult) => string) => (c: Column) => {
   const gold = c.runs.map((m) => m.questions?.gold);
   const some = gold.find((g) => g);
-  return some ? `${gold.map((g) => (g ? cell(g) : '–')).join(' · ')}${draftMark(some)}` : 'no gold';
+  if (!some) return c.runs.every((m) => m.questions === null) ? '–' : 'no gold';
+  return `${gold.map((g) => (g ? cell(g) : '–')).join(' · ')}${draftMark(some)}`;
 };
 
 const ROWS: [string, (c: Column) => string][] = [
@@ -110,7 +111,7 @@ const ROWS: [string, (c: Column) => string][] = [
   ['Requirements mapped to a component, %', each((m) => percent(m.coverageFinal?.requirements.mappedShare))],
   ['Issues given to step 7 in each pass → left open, cycles apart', each(issuesPerPass)],
   ['Issues open when the loop stopped, cycles apart', each((m) => num(m.loop?.open))],
-  ['Loop stopped by the pass limit, runs', (c) => `${c.runs.filter((m) => m.model?.stopped === 'limit').length}/${c.runs.length}`],
+  ['Loop stopped by the pass limit, runs', (c) => (c.runs.some((m) => m.model?.stopped) ? `${c.runs.filter((m) => m.model?.stopped === 'limit').length}/${c.runs.length}` : '–')],
   ['Grouping of functional requirements, mean Rand index', (c) => c.rand?.toFixed(2) ?? '–'],
   ['4.5 confirmed quanta', each((m) => num(m.quantum?.confirmed?.k))],
   ['4.5 one label decides the number of quanta', each(oneLabelDecides)],

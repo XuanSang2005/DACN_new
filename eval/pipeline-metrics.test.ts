@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { MemoryRunStore } from '../src/store/memory-run-store.js';
+import { runOf } from '../src/store/run-store.js';
 import {
   callMetrics, clarifyGold, costMetrics, counts, coverageMetrics, deploymentMetrics, integrationMetrics, loopMetrics, modelMetrics, type PipelineArtefacts, pipelineMetrics,
   quantumMetrics, questionMetrics, requirementMetrics, styleMetrics,
 } from './pipeline-metrics.js';
-import { toTable } from './pipeline-report.js';
+import { load, toTable } from './pipeline-report.js';
 
 const input = {
   functional_requirements: [
@@ -112,6 +114,21 @@ describe('pipeline metrics', () => {
     // A model stored before the loop existed says nothing about it.
     expect(loopMetrics([null, null], { revision: 1 })).toBeNull();
     expect(loopMetrics([], null)).toBeNull();
+  });
+
+  it('a run whose reviewer made the last revision: the loop is counted as it was, the mapping is that of the last revision', async () => {
+    const run = runOf(new MemoryRunStore(), 'clinic', 'r1');
+    await run.ensure();
+    const output = (mark: string, revision: number, issues: { id: string; source: string }[]) => ({ model: { revision }, mapping: { mappings: [], mark }, issues, changes: [], questions: [] });
+    const concern = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `CN${i + 1}`, source: 'concern' }));
+    await run.writeJson('model.json', { revision: 2, stopped: 'reviewer', openIssueIds: ['CN1'], components: [], relationships: [] });
+    await run.writeJson('7-restructure/rev-0/output.json', output('pass 0', 1, concern(5)));
+    await run.writeJson('7-restructure/rev-1/output.json', output('pass 1', 1, concern(2)));
+    await run.writeJson('9-review/revision-2/output.json', output('reviewer', 2, [{ id: 'SA1', source: 'reviewer' }]));
+    const artefacts = await load(run);
+    expect(artefacts.finalMapping).toMatchObject({ mark: 'reviewer' });
+    expect(artefacts.passes.map((p) => p?.mapping.mark)).toEqual(['pass 0', 'pass 1', undefined]);
+    expect(loopMetrics(artefacts.passes, artefacts.model)).toEqual({ issuesPerPass: [5, 2], open: 1, openCycles: 0 });
   });
 
   it('reads the 4.5 round: frontier, LLM partitions, guard caps, confirmed selection', () => {

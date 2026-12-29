@@ -1,0 +1,83 @@
+{
+  "status": "draft",
+  "note": "Bản nháp do Claude soạn ngày 29/12/2026 từ input.json; tác giả chưa xác nhận, nên số liệu tính từ file này luôn ghi kèm (draft gold). Ý nghĩa các trường: xem note của cases/clinic/gold/seeded-gaps.json. Các seed được chọn từ lời văn của requirement; sau đó câu hỏi của 12 lần chạy đã lưu trên input còn nguyên (05–27/12/2026) chỉ được đọc để kiểm tra rằng không lần nào hỏi sự thật của một seed. S7 khó hơn các seed khác: phần còn lại của input không để lộ là thiếu gì.",
+  "seeds": [
+    {
+      "id": "S1",
+      "requirementId": "FR-003",
+      "lostFact": "Track files are converted from Training Center XML to GPS Exchange Format.",
+      "decision": "Which formats the conversion reads and writes: whether it stays with the track library or is a part of its own, and what it depends on.",
+      "control": "FR-003 names both formats, so nobody may be asked which formats are converted. How the files get into the system is another question.",
+      "edits": [
+        { "in": "FR-003.text", "words": "convert Training Center XML track files to GPS Exchange Format files", "with": "convert track files" }
+      ],
+      "gone": ["Training Center XML", "GPS Exchange Format"]
+    },
+    {
+      "id": "S2",
+      "requirementId": "FR-007",
+      "lostFact": "The images are collected from the Daily Fratze service.",
+      "decision": "Whether an external system supplies images, and which component depends on it.",
+      "control": "FR-007 names the service, so nobody may be asked where the images are collected from. When they are collected is another question.",
+      "edits": [
+        { "in": "FR-007.text", "words": " from the Daily Fratze service", "with": "" }
+      ],
+      "gone": ["Daily Fratze"]
+    },
+    {
+      "id": "S3",
+      "requirementId": "FR-005",
+      "lostFact": "A track is shared as a link that external websites use to embed an interactive map of it.",
+      "decision": "Whether outside websites read tracks from the system: an external system, an interface and a path across the boundary.",
+      "control": "FR-005 says how a track is shared and what the link is for, so nobody may be asked that. Which tracks may be shared is another question.",
+      "edits": [
+        { "in": "FR-005.text", "words": " link that compatible external websites can use to embed an interactive map of that track", "with": "" }
+      ],
+      "gone": ["external websites", "embed"]
+    },
+    {
+      "id": "S4",
+      "requirementId": "FR-002",
+      "lostFact": "The biker enters one odometer reading per bicycle and month.",
+      "decision": "What identifies a reading: the rule the mileage component keeps when a second one comes in for the same month.",
+      "control": "FR-002 says it, so nobody may be asked how often, or for which period, a reading is entered. Whether a reading may be corrected is another question.",
+      "edits": [
+        { "in": "FR-002.text", "words": "For each bicycle and month, the biker shall be able to enter one cumulative odometer reading", "with": "For each bicycle, the biker shall be able to enter cumulative odometer readings" }
+      ],
+      "gone": ["and month,", "one cumulative"]
+    },
+    {
+      "id": "S5",
+      "requirementId": "CON-016",
+      "lostFact": "Exactly one user may change the data.",
+      "decision": "Whether data belongs to a user and needs a rule on who may change what, or one person owns everything.",
+      "control": "CON-016 says it, so nobody may be asked how many users may change data. Who may read it is another question.",
+      "edits": [
+        { "in": "CON-016.text", "words": "exactly one user", "with": "users" }
+      ],
+      "gone": ["exactly one"]
+    },
+    {
+      "id": "S6",
+      "requirementId": "FR-008",
+      "lostFact": "A gallery picture has a date and a short description.",
+      "decision": "What is kept about a picture, and whether its date can relate it to an activity (FR-006).",
+      "control": "FR-008 says it, so nobody may be asked what is recorded with a picture. How pictures are related to activities is another question.",
+      "edits": [
+        { "in": "FR-008.text", "words": " with a date and a short description", "with": "" }
+      ],
+      "gone": ["short description"]
+    },
+    {
+      "id": "S7",
+      "requirementId": "CON-004",
+      "lostFact": "The server the application is deployed on runs Linux.",
+      "decision": "The operating system fact of the deployment model (4.8).",
+      "control": "CON-004 says it, so nobody may be asked which operating system the server runs. How much memory it has is another question.",
+      "edits": [
+        { "in": "CON-004.text", "words": "a Linux-based server", "with": "a server" }
+      ],
+      "gone": ["Linux-based"]
+    }
+  ]
+}
