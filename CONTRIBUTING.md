@@ -68,7 +68,8 @@ Schemas sent to the provider stay in a simple subset: flat objects, arrays, stri
 
 **An example in a prompt never comes from a case under `cases/`.** Use the domain of a library that lends books, as the
 prompts and the judge rubric do: an example taken from a case gives its answer away, and a better score then says
-nothing. `src/contracts/glossary.test.ts` looks for words of the cases in every prompt.
+nothing. `src/contracts/glossary.test.ts` looks for words of the cases in every prompt. A new case needs a line of its own
+words there; the test fails without one.
 
 **A change to a prompt or contract is not done until it has run against the real LLM:**
 
