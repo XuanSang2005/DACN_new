@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import type { QuantumStatus, StyleStatus } from '../../api/types';
-import { plural } from '../../pipeline/format';
+import { andList, plural } from '../../pipeline/format';
 import { useRun } from '../../run/context';
 import { Button, Sheet, Spinner } from '../../ui';
 import { GroupEditor } from './GroupEditor';
 import { splitExternal } from './grouping';
-import { styleName } from './names';
+import { recomputeCost } from './recompute';
 import type { useStyle } from './useStyle';
 
 interface Props {
@@ -32,10 +32,12 @@ export function QuantaPanel({ status, names, style, quantum }: Props) {
 
   const run = async (groups?: string[][]) => {
     setPending(null);
-    if (await style.compute(groups)) setEditing(false);
+    if (await style.compute({ groups })) setEditing(false);
   };
-  const decided = status.decisions.filter((d) => d.current).at(-1);
-  const ask = (groups?: string[][]) => (decided || status.answers.length > 0 ? setPending({ groups }) : void run(groups));
+  const cost = recomputeCost(status);
+  const ask = (groups?: string[][]) => (cost !== null ? setPending({ groups }) : void run(groups));
+  /** What a new computation starts without. */
+  const cleared = [...(status.answers.length > 0 ? ['the saved answers'] : []), ...(status.input?.distributed ? ['the reason for the distributed styles'] : [])];
 
   return (
     <Sheet strip={['Quanta', profile ? plural(profile.groups.length, 'quantum', 'quanta') : 'not computed']}>
@@ -69,13 +71,7 @@ export function QuantaPanel({ status, names, style, quantum }: Props) {
         )}
         {pending ? (
           <div className="grid gap-2 border-[1.5px] border-wait bg-wait-soft p-2.5 text-meta">
-            <span>
-              Computing again replaces this result.
-              {decided && (decided.decision === 'HUMAN_APPROVED'
-                ? ` The approval of ${styleName(decided.l1)} stops counting if the result changes; 4.7 and 4.8 then have to be computed again.`
-                : ' The decision made on it stops counting if the result changes.')}
-              {status.answers.length > 0 && ` The ${plural(status.answers.length, 'saved answer')} on the cards will be cleared.`}
-            </span>
+            <span>{cost}</span>
             <div className="flex gap-2">
               <Button size="sm" variant="accent" disabled={busy} onClick={() => void run(pending.groups)}>Compute anyway</Button>
               <Button size="sm" variant="quiet" onClick={() => setPending(null)}>Keep this result</Button>
@@ -89,7 +85,7 @@ export function QuantaPanel({ status, names, style, quantum }: Props) {
             <Button size="sm" variant="quiet" disabled={busy} onClick={() => setEditing(true)}>Group by hand</Button>
           </div>
         )}
-        {profile && !pending && !editing && status.answers.length > 0 && <p className="m-0 text-tag text-muted">Computing again clears the saved answers.</p>}
+        {profile && !pending && !editing && cleared.length > 0 && <p className="m-0 text-tag text-muted">Computing again clears {andList(cleared)}.</p>}
       </div>
       {editing && (
         <GroupEditor components={own} external={external} initial={profile?.groups ?? selection?.groups ?? null} busy={busy}

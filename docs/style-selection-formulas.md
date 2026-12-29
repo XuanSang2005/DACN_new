@@ -24,7 +24,8 @@ Picture choosing **how to organise a company** with 4 departments.
 - **L2 (quantum style)** is how each department works *inside*: accounting runs as an assembly line (pipeline),
   customer care is split into layers (layered)…
 - **Bundle** = one way to organise the company + how each department works. The stage returns the **3 best
-  bundles**, ranked, and the architect picks one.
+  bundles**, ranked, and says whether the evidence is enough to recommend one. The architect picks one, or goes on
+  without a style.
 
 The order of the steps:
 
@@ -35,8 +36,9 @@ S2  Coarse filter with the book's star table      → remaining candidates
 S3  Score L1, keep the top 3                      → U_L1
 L2  For each top-3 L1, pick a style per quantum   → Final
     Combine into a bundle                         → B
+    Check what the first style is rated on        → RECOMMENDED / NOT_ENOUGH_EVIDENCE
 L2-V The architect reviews each L1 × L2 pair      → may change the result
-     The architect decides                        → APPROVED / REJECTED
+     The architect decides                        → APPROVED / REJECTED / NO_STYLE
 ```
 
 One thing to keep in mind from the start: **no step uses an LLM**. Every number comes from sourced data (the book,
@@ -91,12 +93,18 @@ This step does not score anything; it only applies hard rules.
 - **More than 1 quantum ⇒ the system must be distributed.** Only 4 L1 candidates remain: service_based, event_driven,
   space_based, microservices. Reason: per Richards & Ford, monolithic styles (layered, pipeline, microkernel…) always
   have exactly 1 quantum.
-- **Exactly 1 quantum:** nothing is removed, and L2 = L1.
+- **Exactly 1 quantum ⇒ the system is monolithic by default**, and L2 = L1. One quantum is one unit to deploy (the
+  assumption below), so the 4 styles that run on one node remain: layered, modular_monolith, pipeline, microkernel
+  (`single_node` in `style_features.csv`). The other 5 stay in the result as *not considered* (`s1.notConsidered`).
+  This is a default, not a rule of the book, whose table also lets a distributed style have one quantum. The
+  architect brings them back with a written reason: `"distributed": { "reason": "…" }` in the profile,
+  `--distributed "…"` on the command line, or *Include them…* on the screen. All 9 styles are then ranked, and the reason
+  is one of the assumptions of the result ([ADR 0021](adr/0021-one-quantum-and-thin-evidence-in-4-6.md)).
 - **microservices is never an L2.** A quantum cannot itself be "a microservices system".
 - **APPROVED deployment constraints:**
   - "single deployable" removes styles that need several deployment units (service_based, event_driven, space_based,
     orchestration_soa);
-  - "multiple" does the opposite.
+  - "multiple" does the opposite, and with one quantum it is reason enough to rank the distributed styles.
 
   A constraint still UNDER_REVIEW only warns; it removes nothing.
 - **A gap with `blocking: true`** stops the stage with the result `INCOMPATIBLE`.
@@ -138,7 +146,8 @@ under its own name (section 4; cost, evolvability, modifiability and maintainabi
 one that no source rates keeps its weight, scores 0.5 for every style and raises `STEP12-UNKNOWN-CHARACTERISTIC`.
 `deployment` is such a name and has no row: step 6 uses it for where the system runs, not for how easily it is deployed.
 
-In the worked example only 4 candidates remain after S1, and the "keep at least 5" rule means S2 removes nothing.
+In the worked example only 4 candidates remain after S1, and the "keep at least 5" rule means S2 removes nothing. The
+same holds for the 4 styles of a system with one quantum: only a veto removes one of them.
 
 S2 runs on the system weights of section 1.
 
@@ -153,7 +162,7 @@ For each (style, characteristic) pair there can be several sources of opinion:
 | Source | What it says | Weight m |
 |---|---|---|
 | Book (star table) | v = (stars − 1)/4 | 2 |
-| Model A (survey paper; rows copied from the book's own table are skipped, so the book counts once) | score −2..+2 mapped to 0..1 | 2 / 1 / 3 by confidence |
+| Model A (published ratings, one row per source, style and quality; rows copied from the book's own table are skipped, so the book counts once) | the source's scale mapped to 0..1 | 2 for a table or a figure (EXTRACTED), 1 for a rating read from a sentence or resting on one study (DERIVED), 3 if measured |
 | Practice case (a real company changing style) | 1 if it improved, 0 if it got worse | at most 0.5, times confidence and similarity |
 | Guideline (advice from practitioners) | 1 if for, 0 if against | 0.5 × confidence |
 
@@ -218,6 +227,26 @@ With the book alone N is exactly 2. N < 2 means most of the weight falls on char
 The stage then raises `LOW_EVIDENCE`: "this score is mostly a guess, do not trust it too much".
 
 Every U score is shown with its N.
+
+### 4.4 Is the evidence enough to recommend a style?
+
+N says how much evidence stands behind a score, not what the evidence is about: a style can have plenty on one
+characteristic and none on the rest. So the stage also asks, for the style that ranks first (the system style of the first
+bundle), on how much of what matters here it is rated at all:
+
+```text
+rated share = Σ weight of the characteristics on which this style itself has evidence
+```
+
+A rating of another style does not count, because it says nothing about this one. Below one half (E25) the result is
+`NOT_ENOUGH_EVIDENCE` instead of `RECOMMENDED`, and the finding `STEP12-NOT-ENOUGH-EVIDENCE` names the style, the share and
+the characteristics nothing rates it on. The ranking stays as information. Exactly one half is enough, and in a near tie
+(section 7) the verdict still goes by the first.
+
+**Example:** one quantum with performance 0.4 and deployment 0.6 (where the system runs, which no source rates). Microkernel
+ranks first on performance, the only part it is rated on. Its rated share is 40%, so the stage does not recommend it.
+
+With nothing rated for any style there is no ranking: the result is `INCOMPATIBLE`.
 
 ---
 
@@ -423,8 +452,11 @@ An answer has one of two scopes:
 - **"This project only":** L2 is rerun with the new C right away.
 - **"Propose a change to the shared table":** queued for the expert panel; the current result does not change.
 
-Finally the architect picks a bundle (`HUMAN_APPROVED`) or rejects (`HUMAN_REJECTED`, preferably with a reason). Each
-decision is appended; earlier decisions are never overwritten.
+Finally the architect picks a bundle (`HUMAN_APPROVED`), goes on without a style (`HUMAN_NO_STYLE`,
+[ADR 0014](adr/0014-going-on-without-a-style.md)) or rejects (`HUMAN_REJECTED`, preferably with a reason). Without enough
+evidence, or without a bundle, going on without a style is the main way on. A bundle of a `NOT_ENOUGH_EVIDENCE` result can
+still be approved; the stage then says how much of the weight sources rate that style on. Each decision is appended;
+earlier decisions are never overwritten.
 
 ---
 
@@ -455,6 +487,7 @@ trusting the stage.
 | E14 | expert | μ = 0.5 | Bundle |
 | E16, E17 | expert | mismatch grades (`mismatch_decisions.csv`), thresholds 0.85/0.6/0.4 | C, A |
 | E19 | expert | 1.0 / 0.7 / 0.45 / 0.1 for the 4 answers | L2-V |
+| E25 | expert | sources must rate the first style on at least 0.5 of the system weight | state of the result (4.4) |
 | D2 | data-entry expert | modular_monolith star row (currently a **placeholder**) | S2, S3 |
 
 To change a parameter, edit its row in `knowledge/style-selection/parameters.csv` and rerun; no code change is
@@ -495,7 +528,8 @@ At each level the stage picks a **combination of 1 to 3 styles** (E24 `combo_max
 **Tiers.** A style is *distributed* if `style_features.csv` says `multiple_nodes` (service-based, event-driven,
 space-based, orchestration SOA, microservices), otherwise *atomic* (layered, modular monolith, pipeline, microkernel).
 One combination stays within one tier: an atomic style next to a distributed one describes the level below, so it
-is chosen there. With more than one quantum, level 1 must be distributed.
+is chosen there. With more than one quantum, level 1 must be distributed. With one it is atomic, as S1 leaves it, unless
+the architect brought the distributed styles back.
 
 **The loop.** If the chosen combination is distributed, the stage goes one level down and chooses again; if it is
 atomic, it stops (`[atomic]`). The deepest level (E24 `combo_max_depth`, 3) takes atomic styles only, so the loop

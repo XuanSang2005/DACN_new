@@ -25,6 +25,16 @@ export function styleName(id: string | null | undefined): string {
 /** A score with 3 decimals; null or not a number is `–`. */
 export const fmt3 = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(3) : '–');
 
+/** A share in whole percent, rounded down as the stage does: one below a limit never reads as the limit. */
+export const sharePct = (share: number) => `${Math.floor(share * 100 + 1e-9)} %`;
+
+/** An assumption of the stage in words; one this table does not know is shown as it is. */
+export function assumptionText(assumption: string): string {
+  if (assumption === 'QUANTUM_IS_DEPLOYMENT_UNIT') return 'Each quantum is deployed as one unit.';
+  const reason = /^DISTRIBUTED_WITH_ONE_QUANTUM: (.*)$/s.exec(assumption)?.[1];
+  return reason === undefined ? assumption : `The distributed styles are ranked although there is one quantum. Reason given: ${reason}`;
+}
+
 /** The engine's flags in words; the code stays in the tooltip. */
 const FLAG_LABEL: Record<string, string> = {
   LOW_EVIDENCE: 'low evidence',

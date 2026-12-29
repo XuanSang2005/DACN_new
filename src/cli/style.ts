@@ -9,11 +9,12 @@ import { decide, recommendStyles } from '../steps/12-style/step.js';
 import { openRunStore } from '../store/pg-run-store.js';
 import { runOf } from '../store/run-store.js';
 
-// pnpm style <quanta.json> [--review <answers.json>] [--decide <decision.json>] [--out <dir>]
-// pnpm style --run <case>/<run id> [--groups <groups.json | JSON>] [--review ...] [--decide ...] [--out <dir>]
+// pnpm style <quanta.json> [--distributed <reason>] [--review <answers.json>] [--decide <decision.json>] [--out <dir>]
+// pnpm style --run <case>/<run id> [--groups <groups.json | JSON>] [--distributed ...] [--review ...] [--decide ...] [--out <dir>]
 // Stage 4.6, architecture style selection, on a quantum profile: a hand-written file, or one built from a run
 // and the quantum selection confirmed for it in stage 4.5 (pipeline/style-profile.ts; --groups gives the groups by
-// hand when there is none yet). Nothing goes to the run store: artefacts are
+// hand when there is none yet). --distributed is the architect's reason to rank the distributed styles although there is
+// one quantum (ADR 0021). Nothing goes to the run store: artefacts are
 // written to out/style/<system id>/ (input.json, review.json, output.json, findings.json,
 // decisions.json). Decisions are appended; earlier ones are kept, and each one's recommendation, with the
 // input and review answers it came from, is kept in recommendations/<hash>.json.
@@ -32,7 +33,7 @@ function args(argv: string[]) {
 }
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
-const USAGE = 'Usage: pnpm style <quanta.json> | --run <case>/<run id> [--groups <groups.json | JSON>] [--review <answers.json>] [--decide <decision.json>] [--out <dir>]';
+const USAGE = 'Usage: pnpm style <quanta.json> | --run <case>/<run id> [--groups <groups.json | JSON>] [--distributed <reason>] [--review <answers.json>] [--decide <decision.json>] [--out <dir>]';
 
 /** The profile of a stored run; the groups come from the confirmed stage 4.5 selection unless --groups gives them. */
 async function fromRun(ref: string, groupsArg: string | undefined): Promise<unknown> {
@@ -65,6 +66,7 @@ async function main(): Promise<number> {
     console.error(`REFUSED: ${e.message}`);
     return 1;
   }
+  if (flags.distributed !== undefined) input = { ...(input as object), distributed: { reason: flags.distributed } };
   const review = flags.review ? readJson(flags.review) : { answers: [] };
   const result = recommendStyles(input, loadKnowledge(), review);
 
@@ -95,6 +97,8 @@ async function main(): Promise<number> {
     console.log('FAILED: nothing recommended');
   } else {
     console.log(`${rec.state} — ${rec.system.name || rec.system.id}`);
+    if (rec.evidence) console.log('  the ranking is information, not a recommendation');
+    if (rec.s1.notConsidered) console.log(`  not considered with one quantum: ${rec.s1.notConsidered.styles.join(', ')} (--distributed <reason> ranks them)`);
     for (const r of rec.l1) {
       console.log(`  L1 ${r.rank}. ${r.style.padEnd(18)} U_L1 ${r.uL1.toFixed(3)}  N ${r.n.toFixed(2)}  ${r.flags.join(' ')}`);
     }

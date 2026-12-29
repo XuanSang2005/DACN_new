@@ -103,11 +103,19 @@ async function writeResult(run: RunHandle, revision: number, input: unknown, rev
   return result;
 }
 
-/** A new profile (quanta from the confirmed stage 4.5 selection, or `groups` by hand) and its recommendation, with no answers yet. */
-export async function computeStyle(run: RunHandle, groups?: string[][], now = new Date(), k = loadKnowledge()): Promise<StyleStatus> {
+/** What a computation is given. Each one starts anew: what an earlier one was given does not carry over. */
+export interface StyleComputeRequest {
+  /** Quanta by hand (component ids); without them the confirmed stage 4.5 selection. */
+  groups?: string[][];
+  /** Why the distributed styles are ranked although there is one quantum (ADR 0021). */
+  distributed?: { reason: string };
+}
+
+/** A new profile and its recommendation, with no answers yet. */
+export async function computeStyle(run: RunHandle, { groups, distributed }: StyleComputeRequest = {}, now = new Date(), k = loadKnowledge()): Promise<StyleStatus> {
   const revision = await acceptedRevision(run);
-  const profile = await styleProfile(run, groups);
-  const { input, ...from } = profile;
+  const { input: profile, ...from } = await styleProfile(run, groups);
+  const input = distributed ? { ...profile, distributed } : profile;
   const info: StyleProfileInfo = { ...from, computedAt: now.toISOString() };
   await run.writeJson(`${dirOf(revision)}/profile.json`, info);
   await run.writeJson(`${dirOf(revision)}/input.json`, input);

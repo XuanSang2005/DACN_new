@@ -7,7 +7,10 @@ import {
 } from './contract.js';
 import { buildPool, kendallTau, rankByCharacteristics, type ScopeContext, type SourceName } from './evidence.js';
 import { knownCharacteristic, lambda, normName, pairKey, type Knowledge } from './knowledge.js';
-import { bookFilter, buildBundles, bundleOrderStability, closeToFirst, l1Range, NO_WINNER, overrideFor, scoreL2, type Overrides, type Prepared, type PreparedQuantum } from './rank.js';
+import {
+  bookFilter, buildBundles, bundleOrderStability, closeToFirst, l1Range, NO_WINNER, overrideFor, ratedShare, scoreL2, thinEvidence, type Overrides,
+  type Prepared, type PreparedQuantum,
+} from './rank.js';
 import { finding, flagFinding, RULES } from './rules.js';
 import { nodesOf, searchCombinations } from './combine.js';
 
@@ -24,10 +27,16 @@ export interface StyleResult {
 const schemaFindings = (issues: { path: PropertyKey[]; message: string }[], what: string): Finding[] =>
   issues.map((issue) => finding(RULES.SCHEMA, 'blocking', '/' + issue.path.map(String).join('/'), `${issue.path.map(String).join('.') || what}: ${issue.message}.`));
 
+/** A share in whole percent, rounded down: one below a limit never reads as the limit. */
+const percent = (share: number): string => `${Math.floor(share * 100 + 1e-9)} %`;
+
 /**
  * Stage 4.6: architecture style selection (style report v0.13). No LLM.
  * `rawInput` is the stage 4.5 hand-off (quanta with reviewed weights w_q,c); `rawReview` the L2-V answers so far.
  * The system weights for S2 and L1 are the mean of the quanta's weights; there is no S0 form and no structural fit.
+ * With one quantum only the monolithic styles are ranked, unless the input gives a reason for the distributed ones; and
+ * when sources rate the first style on too little of the system weight the result is NOT_ENOUGH_EVIDENCE, a ranking
+ * without a recommendation (ADR 0021).
  * Project-scope answers rerun L2 with their compatibility value; shared-scope answers are queued.
  */
 export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unknown = { answers: [] }): StyleResult {
@@ -62,6 +71,14 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
     return bad.length ? { ...g, quanta: g.quanta.filter((r) => ids.has(r)) } : g;
   });
 
+  // S1.1: the system styles to choose from. With one quantum the distributed ones need a reason, or an approved
+  // constraint that already says the quantum is deployed as several units. L2 = L1 then, so the quantum has the same range.
+  const only = quanta.length === 1 ? quanta[0]! : null;
+  const severalUnits = only?.deploymentUnits?.value === 'multiple' && only.deploymentUnits.status === 'APPROVED';
+  const range = l1Range(quanta.length, k, input.distributed !== undefined || severalUnits);
+  const notConsidered = only ? STYLES.filter((s) => !range.includes(s)) : [];
+  const l2Range = L2_STYLES.filter((s) => !notConsidered.includes(s));
+
   // Weights: each quantum's w_q,c from the hand-off; the system's, for S2 and L1, the mean over the quanta.
   // A characteristic no source rates keeps its weight but scores 0.5 for every style.
   const weights: ScopeWeights[] = [];
@@ -76,7 +93,7 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
     }
     const sw = handoffWeights(q, findings);
     weighted.push(sw);
-    if (!unknownCharacteristics(k, sw, L2_STYLES, `/quanta/${q.id}/characteristics`, findings)) {
+    if (!unknownCharacteristics(k, sw, l2Range, `/quanta/${q.id}/characteristics`, findings)) {
       insufficient.push(q.id);
       findings.push(finding(RULES.INSUFFICIENT_EVIDENCE, 'warning', `/quanta/${q.id}`, `no source rates any characteristic of quantum ${q.id}, so it gets no L2 recommendation.`, q.id));
       continue;
@@ -86,11 +103,11 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   const system = systemWeights(weighted);
   weights.push(system, ...quantumWeights.values());
   const systemKnown = system.characteristics.length > 0
-    && unknownCharacteristics(k, system, l1Range(quanta.length), '/system/characteristics', findings);
+    && unknownCharacteristics(k, system, range, '/system/characteristics', findings);
 
   const base: Omit<StyleRecommendation, 'state'> = {
     system: { id: input.system.id, name: input.system.name },
-    assumptions: ['QUANTUM_IS_DEPLOYMENT_UNIT'],
+    assumptions: ['QUANTUM_IS_DEPLOYMENT_UNIT', ...(only && input.distributed ? [`DISTRIBUTED_WITH_ONE_QUANTUM: ${input.distributed.reason}`] : [])],
     weights, insufficientQuanta: insufficient,
     s1: { l1Candidates: [], l2Excluded: {} },
     s2: { coverage: 0, advisory: false, rows: [] },
@@ -106,14 +123,14 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
     return { ok: true, recommendation: { state: 'INCOMPATIBLE', ...base }, findings };
   }
 
+  if (notConsidered.length > 0) base.s1.notConsidered = { reason: 'ONE_QUANTUM', styles: notConsidered };
+
   // With no characteristic any source rates, every style scores the same and the order is meaningless.
   if (!systemKnown) {
     findings.push(finding(RULES.INSUFFICIENT_EVIDENCE, 'blocking', '/system/characteristics', 'no source rates any characteristic of any quantum for the system styles, so every style scores the same; the result is INCOMPATIBLE.'));
     return { ok: true, recommendation: { state: 'INCOMPATIBLE', ...base }, findings };
   }
 
-  // S1.1 and S1.2.
-  const range = l1Range(quanta.length);
   const l2Excluded: Record<string, Style[]> = {};
   const ctxOf = (q: Record<string, unknown>): ScopeContext => ({ q, org: input.org, system: input.facts });
 
@@ -124,10 +141,11 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   }
   if (s2.advisory) findings.push(finding(RULES.S2_ADVISORY, 'info', '/s2', `book rows cover ${s2.coverage.toFixed(2)} of the system weight (< ${P.covMin}), so S2 only vetoes.`));
   const l1Candidates = s2.rows.filter((r) => r.kept).map((r) => r.style);
-  base.s1 = { l1Candidates: range, l2Excluded };
+  base.s1 = { ...base.s1, l1Candidates: range, l2Excluded };
   base.s2 = s2;
   if (l1Candidates.length === 0) {
-    findings.push(finding(RULES.NO_CANDIDATE, 'blocking', '/s2', 'no system style is left after the hard gate and the book filter.'));
+    const leftOut = notConsidered.length > 0 ? '; there is one quantum, so the distributed styles were not considered' : '';
+    findings.push(finding(RULES.NO_CANDIDATE, 'blocking', '/s2', `no system style is left after the hard gate and the book filter${leftOut}.`));
     return { ok: true, recommendation: { state: 'INCOMPATIBLE', ...base }, findings };
   }
 
@@ -142,6 +160,7 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
     if (!sw) continue;
     const gateExcluded = new Set<Style>();
     const du = q.deploymentUnits;
+    // S1.2.
     if (du && (du.value === 'single' || du.value === 'multiple')) {
       const removed = L2_STYLES.filter((s) => (du.value === 'single') === MULTI_UNIT_L2.includes(s));
       if (du.status === 'APPROVED') removed.forEach((s) => gateExcluded.add(s));
@@ -208,6 +227,15 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   const { l1, bundles } = buildBundles(p, settings, overrides);
   const top3 = l1.slice(0, 3).map((r) => r.style);
 
+  // Whether the evidence carries the first bundle: what sources rate its own system style on, not what they rate another
+  // one on (ADR 0021). In a near tie the verdict still goes by the first; STEP12-NO-CLEAR-WINNER says what the order is worth.
+  const lead = l1.findIndex((r) => r.style === bundles[0]!.l1);
+  const evidence = thinEvidence(k, l1[lead]!);
+  if (evidence) {
+    findings.push(finding(RULES.NOT_ENOUGH_EVIDENCE, 'warning', `/l1/${lead}`, `sources rate ${evidence.style}, the system style of the first bundle, on only ${percent(evidence.ratedShare)} of the system weight, `
+      + `less than the ${percent(evidence.minShare)} a recommendation needs, so the ranking is information only; nothing rates it on ${evidence.unrated.join(', ')}.`, evidence.style));
+  }
+
   // A near tie for first place. A finding, not a flag on the bundles: decisions store a hash of the recommendation.
   const tied = closeToFirst(bundles);
   if (tied.length > 1) {
@@ -232,7 +260,7 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   });
   const preconditions = new Map<string, string>();
   for (const pool of [systemPool, ...prepared.map((q) => q.pool)]) {
-    for (const w of pool.warnings) if (l1Candidates.includes(w.style as Style) || L2_STYLES.includes(w.style as Style)) preconditions.set(`${w.rule}|${w.style}`, w.text);
+    for (const w of pool.warnings) if (l1Candidates.includes(w.style as Style) || l2Range.includes(w.style as Style)) preconditions.set(`${w.rule}|${w.style}`, w.text);
   }
   for (const [key, text] of preconditions) {
     const [rule, style] = key.split('|');
@@ -244,7 +272,7 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   // Style combinations per level (ADR 0011), next to the single-style bundles.
   const vetoed = new Set(bookFilter(k, system.characteristics, [...STYLES]).rows.filter((r) => r.vetoedBy).map((r) => r.style));
   const combinations = searchCombinations(k, {
-    system: { id: 'system', weights: systemPool.weights, pooled: systemPool.pooled, excluded: new Set() },
+    system: { id: 'system', weights: systemPool.weights, pooled: systemPool.pooled, excluded: new Set(notConsidered) },
     quanta: prepared.map((q) => ({ id: q.id, weights: q.pool.weights, pooled: q.pool.pooled, excluded: q.gateExcluded })),
     vetoed,
   });
@@ -260,7 +288,7 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
   if (open.length > 0) findings.push(finding(RULES.REQUIRED_CARDS_OPEN, 'info', '/cards', `${open.length} of ${cards.length} review cards are required and still unanswered.`));
 
   const recommendation: StyleRecommendation = {
-    state: 'RECOMMENDED',
+    state: evidence ? 'NOT_ENOUGH_EVIDENCE' : 'RECOMMENDED',
     ...base,
     l1, top3, bundles, combinations, cards,
     diagnostics: {
@@ -269,6 +297,8 @@ export function recommendStyles(rawInput: unknown, k: Knowledge, rawReview: unkn
       bundleOrderStability: bundleOrderStability(p, overrides, bundles.map((b) => b.l1)),
       guidelinesNotEvaluated: new Set([systemPool, ...prepared.map((q) => q.pool)].flatMap((x) => x.notEvaluated.map((n) => n.rule))).size,
     },
+    // Absent when there is enough, so such a result keeps the hash its decisions were made on.
+    ...(evidence ? { evidence } : {}),
   };
   return { ok: true, recommendation, findings };
 }
@@ -422,7 +452,7 @@ export function decide(rec: StyleRecommendation, earlier: readonly DecisionRecor
   if (!parsed.success) return unchanged(schemaFindings(parsed.error.issues, 'decision'));
   const request = parsed.data;
   if (request.decision === 'HUMAN_APPROVED') {
-    if (rec.state !== 'RECOMMENDED') return unchanged([finding(RULES.DECISION_INVALID, 'blocking', '/decision', `the result is ${rec.state}, so there is no bundle to approve.`)]);
+    if (rec.state === 'INCOMPATIBLE') return unchanged([finding(RULES.DECISION_INVALID, 'blocking', '/decision', `the result is ${rec.state}, so there is no bundle to approve.`)]);
     if (!request.l1 || !rec.bundles.some((b) => b.l1 === request.l1)) {
       return unchanged([finding(RULES.DECISION_INVALID, 'blocking', '/l1', `an approval must name the L1 style of one bundle (${rec.bundles.map((b) => b.l1).join(', ')}).`)]);
     }
@@ -439,6 +469,10 @@ export function decide(rec: StyleRecommendation, earlier: readonly DecisionRecor
   const findings: Finding[] = [];
   if (record.decision === 'HUMAN_REJECTED' && record.comment === null) {
     findings.push(finding(RULES.REJECT_NO_COMMENT, 'warning', '/comment', 'comment is empty, so the rejection does not say what to change.', record.id));
+  }
+  if (record.decision === 'HUMAN_APPROVED' && rec.state === 'NOT_ENOUGH_EVIDENCE') {
+    const share = ratedShare(rec.l1.find((r) => r.style === record.l1)!);
+    findings.push(finding(RULES.NOT_ENOUGH_EVIDENCE, 'warning', '/l1', `approved ${record.l1} although the result recommends no style; sources rate ${record.l1} on ${percent(share)} of the system weight.`, record.id));
   }
   const open = rec.cards.filter((c) => c.required && !c.answered && c.l1 === record.l1);
   if (record.decision === 'HUMAN_APPROVED' && open.length > 0) {

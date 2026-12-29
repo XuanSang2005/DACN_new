@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api, problemOf } from '../../api/client';
-import type { Finding, ReviewAnswer, StyleDecisionRequest, StyleStatus } from '../../api/types';
+import type { Finding, ReviewAnswer, StyleComputeRequest, StyleDecisionRequest, StyleStatus } from '../../api/types';
 import { useRun } from '../../run/context';
 import { RETRY } from '../../run/quantum';
 import { useLatest } from '../../ui/latest';
@@ -61,7 +61,7 @@ export function useStyle(onChanged: () => void = () => undefined) {
     }
   }, [onChanged, latest]);
 
-  const compute = (groups?: string[][]) => act('compute', () => api.computeStyle(caseName, run, groups), (next) => {
+  const compute = (body: StyleComputeRequest) => act('compute', () => api.computeStyle(caseName, run, body), (next) => {
     setStatus(next);
     setDecisionFindings([]);
   });

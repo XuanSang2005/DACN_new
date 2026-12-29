@@ -1,4 +1,6 @@
-import { DISTRIBUTED_L1, L2_STYLES, STYLES, type Bundle, type L1Row, type L2Candidate, type QuantumChoice, type S2Row, type Style } from './contract.js';
+import {
+  DISTRIBUTED_L1, L2_STYLES, STYLES, type Bundle, type L1Row, type L2Candidate, type QuantumChoice, type S2Row, type Style, type ThinEvidence,
+} from './contract.js';
 import { cellScore, type BuiltPool, type CharRow, type ScopeContext } from './evidence.js';
 import { BOOK_ROWS, lambda, normName, pairKey, type Knowledge } from './knowledge.js';
 
@@ -48,8 +50,13 @@ export interface Settings { piRaw: number; mu: number }
 
 // S1 ---------------------------------------------------------------------------------------------
 
-/** N_q > 1 keeps only the distributed styles; N_q = 1 excludes nothing. */
-export const l1Range = (nq: number): Style[] => (nq > 1 ? [...DISTRIBUTED_L1] : [...STYLES]);
+/**
+ * S1.1, the system styles to choose from. N_q > 1: the distributed styles that can hold several quanta. N_q = 1: one
+ * quantum is one unit to deploy, so the styles that run on one node, by the distribution in style_features.csv; with
+ * `distributed` every style (ADR 0021).
+ */
+export const l1Range = (nq: number, k: Pick<Knowledge, 'distributedStyles'>, distributed = false): Style[] =>
+  nq > 1 ? [...DISTRIBUTED_L1] : STYLES.filter((s) => distributed || !k.distributedStyles.has(s));
 
 // S2 ---------------------------------------------------------------------------------------------
 
@@ -237,6 +244,16 @@ export const NO_WINNER = 0.01;
 
 /** The bundles less than NO_WINNER below the first, the first included. `bundles` is ranked, as buildBundles returns it. */
 export const closeToFirst = (bundles: readonly Bundle[]): Bundle[] => bundles.filter((b) => bundles[0]!.b - b.b < NO_WINNER - EPS);
+
+/** The share of the system weight on characteristics the style itself is rated on: its own cell has evidence. */
+export const ratedShare = (row: L1Row): number => row.contributions.reduce((sum, c) => (c.n > 0 ? sum + c.w : sum), 0);
+
+/** Why the style of this row is no recommendation, when sources rate it on less than E25 of the weight (ADR 0021); null when they rate enough. */
+export function thinEvidence(k: Knowledge, row: L1Row): ThinEvidence | null {
+  const share = ratedShare(row);
+  if (share >= k.params.ratedMin - EPS) return null;
+  return { style: row.style, ratedShare: share, minShare: k.params.ratedMin, unrated: row.contributions.filter((c) => c.n === 0).map((c) => c.char) };
+}
 
 /** Share of the (π, μ) sweep (report 3.6) that keeps the bundle order. */
 export function bundleOrderStability(p: Prepared, overrides: Overrides, order: Style[]): number | null {

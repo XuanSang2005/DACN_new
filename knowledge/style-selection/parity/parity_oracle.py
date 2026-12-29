@@ -9,6 +9,10 @@ and s3_pooling.py sha256 7396200b0ea5…. The engine reads this repo's knowledge
 final/ copy), so the TS port and the oracle see the same data. Regenerate only when the engine or the datasets
 change; the TS check is eval/style-parity.ts.
 
+The fixture rests on practice cases PC01-PC19 and the Model A rows of ALRAZGAN2025_T4. Rows added later are live data
+only, and the TS check leaves them out (ENGINE_CASE_IDS and ENGINE_MODEL_A_SOURCES in 12-style/knowledge.ts). To get
+the same fixture again, run this script from a copy of knowledge/style-selection/ without those later rows.
+
 Since 2026-12-06 the TS stage has no S0 and no structural fit: the quanta's weights w_q,c come from the stage 4.5
 hand-off, the system weights are their mean (each quantum counts the same), and U_L1 = U_char. The engine still has
 both, so this oracle runs it with η = 0 (an E7 row with default 0 is added to a temporary copy of

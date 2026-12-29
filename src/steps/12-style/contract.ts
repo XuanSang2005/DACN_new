@@ -5,9 +5,9 @@ import { z } from 'zod';
 // weights w_q,c, plus edges, stores and must-links. Stage 4.6 derives no weight of its own (no S0) and computes no
 // structural fit: stage 4.5 already grouped the components on that structure.
 // Output: the top 3 system styles (L1), one style per quantum (L2) for each, ranked as bundles,
-// L2-V review cards, and the architect's decision. No LLM: every number is computed from the
-// datasets in knowledge/style-selection/. Numbered 12: artefacts 10-llm-review (4.4) and 11-quantum (4.5)
-// belong to the stages before it.
+// whether the evidence is enough to recommend one, L2-V review cards, and the architect's decision.
+// No LLM: every number is computed from the datasets in knowledge/style-selection/. Numbered 12:
+// artefacts 10-llm-review (4.4) and 11-quantum (4.5) belong to the stages before it.
 
 export const STYLES = [
   'layered', 'modular_monolith', 'pipeline', 'microkernel', 'service_based',
@@ -71,6 +71,11 @@ export const StyleInput = z.object({
     quanta: z.array(z.string()).default([]),
     description: z.string().default(''),
   })).default([]),
+  /**
+   * The architect's reason to rank the distributed styles although the system has one quantum, which S1 leaves out by
+   * default (ADR 0021). It becomes an assumption of the result. Read with one quantum only: several rank them anyway.
+   */
+  distributed: z.object({ reason: z.string().trim().min(1) }).optional(),
 });
 export type StyleInput = z.infer<typeof StyleInput>;
 
@@ -101,7 +106,7 @@ export const ReviewAnswers = z.object({ answers: z.array(ReviewAnswer) });
 // Architect decision [Architect: A6].
 
 export const DecisionRequest = z.object({
-  /** HUMAN_NO_STYLE: the architect goes on without a style, which a result with no bundle leaves as the way forward. */
+  /** HUMAN_NO_STYLE: the architect goes on without a style, the way forward when there is no bundle or too little evidence for one. */
   decision: z.enum(['HUMAN_APPROVED', 'HUMAN_REJECTED', 'HUMAN_NO_STYLE']),
   /** The L1 style of the chosen bundle; required for an approval. */
   l1: Style.nullable().default(null),
@@ -246,14 +251,35 @@ export interface CombinationPlan {
   root: LevelNode;
 }
 
+/** Why the first bundle is no recommendation: how much of what matters here sources rate its system style on (ADR 0021). */
+export interface ThinEvidence {
+  /** The system style of the first bundle. */
+  style: Style;
+  /** The share of the system weight on characteristics this style itself is rated on. A rating of another style does not count. */
+  ratedShare: number;
+  /** The share a recommendation needs (E25). */
+  minShare: number;
+  /** The characteristics nothing rates this style on: there it scores the neutral 0.5. */
+  unrated: string[];
+}
+
 export interface StyleRecommendation {
-  state: 'RECOMMENDED' | 'INCOMPATIBLE';
+  /**
+   * NOT_ENOUGH_EVIDENCE: the styles are ranked, but sources rate the first one on too little of the weight to recommend
+   * it (`evidence` says how little). INCOMPATIBLE: there is no ranking.
+   */
+  state: 'RECOMMENDED' | 'NOT_ENOUGH_EVIDENCE' | 'INCOMPATIBLE';
   system: { id: string; name: string };
   assumptions: string[];
   /** The weights each scope used: the quanta's from the hand-off, the system's derived from them. */
   weights: ScopeWeights[];
   insufficientQuanta: string[];
-  s1: { l1Candidates: Style[]; l2Excluded: Record<string, Style[]> };
+  s1: {
+    l1Candidates: Style[];
+    l2Excluded: Record<string, Style[]>;
+    /** The system styles left out because one quantum is one unit to deploy (ADR 0021); absent when none is. */
+    notConsidered?: { reason: 'ONE_QUANTUM'; styles: Style[] };
+  };
   s2: { coverage: number; advisory: boolean; rows: S2Row[] };
   l1: L1Row[];
   top3: Style[];
@@ -271,4 +297,6 @@ export interface StyleRecommendation {
     guidelinesNotEvaluated: number;
   };
   params: Record<string, number>;
+  /** Only with NOT_ENOUGH_EVIDENCE. */
+  evidence?: ThinEvidence;
 }

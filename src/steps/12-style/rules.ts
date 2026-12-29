@@ -17,6 +17,11 @@ export const RULES = {
    * system scope has none: every style would score the same, so the result is INCOMPATIBLE.
    */
   INSUFFICIENT_EVIDENCE: 'STEP12-INSUFFICIENT-EVIDENCE',
+  /**
+   * Sources rate the style ranked first on less than E25 of the system weight (ADR 0021): the result is
+   * NOT_ENOUGH_EVIDENCE, a ranking without a recommendation. Decision: a bundle of such a result was approved.
+   */
+  NOT_ENOUGH_EVIDENCE: 'STEP12-NOT-ENOUGH-EVIDENCE',
   /** No source rates this characteristic for the styles the scope chooses from, so it scores 0.5 for each. The weight stays. */
   UNKNOWN_CHARACTERISTIC: 'STEP12-UNKNOWN-CHARACTERISTIC',
   /** The hand-off weights of a quantum do not sum to 1 (Gate B requires it); they are rescaled to sum 1. */
@@ -61,7 +66,7 @@ export const RULES = {
   REVIEW_DUPLICATE: 'STEP12-REVIEW-DUPLICATE',
   /** L2-V: required cards are still unanswered. */
   REQUIRED_CARDS_OPEN: 'STEP12-REQUIRED-CARDS-OPEN',
-  /** Decision: an approval must name one of the bundles of a RECOMMENDED result. Blocking. */
+  /** Decision: an approval must name one of the bundles of the result; an INCOMPATIBLE one has none. Blocking. */
   DECISION_INVALID: 'STEP12-DECISION-INVALID',
   /** Decision: a rejection without a comment. */
   REJECT_NO_COMMENT: 'STEP12-REJECT-NO-COMMENT',

@@ -63,15 +63,23 @@ export interface ReviewCard {
 }
 
 export interface StyleRecommendation {
-  state: 'RECOMMENDED' | 'INCOMPATIBLE';
+  /**
+   * NOT_ENOUGH_EVIDENCE: the styles are ranked, but sources rate the first one on too little of what matters to recommend
+   * it. INCOMPATIBLE: nothing is ranked.
+   */
+  state: 'RECOMMENDED' | 'NOT_ENOUGH_EVIDENCE' | 'INCOMPATIBLE';
   system: { id: string; name: string };
   assumptions: string[];
   /** Quanta with no characteristic a source rates: they get no style, so no bundle lists them. */
   insufficientQuanta: string[];
+  /** `notConsidered`: the system styles left out because there is one quantum; absent when none is, and before 2026-12-29. */
+  s1: { notConsidered?: { reason: 'ONE_QUANTUM'; styles: Style[] } };
   l1: L1Row[];
   top3: Style[];
   bundles: Bundle[];
   cards: ReviewCard[];
+  /** Only with NOT_ENOUGH_EVIDENCE: the first style, the share of the weight sources rate it on, the share needed, and the qualities nothing rates it on. */
+  evidence?: { style: Style; ratedShare: number; minShare: number; unrated: string[] };
 }
 
 export interface DecisionRecord {
@@ -93,7 +101,8 @@ export interface StyleStatus {
   /** The revision has a Human Review "accept" (stage 4.4). */
   accepted: boolean;
   profile: StyleProfileInfo | null;
-  input: { quanta?: { id: string; label?: string }[] } | null;
+  /** `distributed`: why the distributed styles were ranked with one quantum. */
+  input: { quanta?: { id: string; label?: string }[]; distributed?: { reason: string } } | null;
   answers: ReviewAnswer[];
   recommendation: StyleRecommendation | null;
   /** Why the result does not rest on what stage 4.5 confirms now; null when it does, or when nothing is confirmed there yet. */
@@ -102,5 +111,7 @@ export interface StyleStatus {
   decisions: DecisionRecord[];
 }
 
+/** What a computation is given: quanta by hand, else stage 4.5's selection; and why distributed styles are ranked with one quantum. */
+export interface StyleComputeRequest { groups?: string[][]; distributed?: { reason: string } }
 export interface StyleDecisionRequest { decision: DecisionRecord['decision']; l1: Style | null; comment: string }
 export interface StyleDecisionResult { ok: boolean; record: DecisionRecord | null; findings: Finding[]; status: StyleStatus }
