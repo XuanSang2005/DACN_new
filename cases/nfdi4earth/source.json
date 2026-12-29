@@ -1,0 +1,363 @@
+{
+  "case": "nfdi4earth",
+  "origin": {
+    "dataset": "Architecture KB",
+    "dataset_version": "2.11.0",
+    "split": "dev",
+    "kb_case_id": "case-000005",
+    "file": "cases/dev/case-000005/requirements.json",
+    "sha256": "460dee3dab94a326d00eecc1827a4caf623727fc44927949026701e6a3fbb3e3",
+    "language": "en",
+    "upstream": {
+      "repository_url": "https://github.com/arc42/examples.arc42.org-site",
+      "pinned_url": "https://github.com/arc42/examples.arc42.org-site/tree/e21d41c0d366d2489fa9e9ec9af3f4df052bd0cc/_systems/nfdi4earth",
+      "original_url": "https://doi.org/10.5281/zenodo.14534839",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "Christin Henzen and the NFDI4Earth consortium; reproduced by arc42 Examples",
+      "license_checked": "2026-12-29: index.md at the pinned commit and the page of the example put the whole example under CC BY 4.0, not under the CC BY-SA 4.0 of the rest of that site; the Zenodo record of the original document says CC BY 4.0 too.",
+      "changes": "The texts are not the wording of the upstream. The Architecture KB wrote them as single requirement statements from the pinned documentation (retrieved 2026-09-04); this conversion copied those statements unchanged on 2026-12-29 and built reference/model.json from the KB records (M1 to M5)."
+    }
+  },
+  "converted_on": "2026-12-29",
+  "rules": {
+    "R1": "KB item of type FR or NFR -> same list, id and text copied byte-for-byte, priority = details.priority, acceptance_criteria = [] (the source has none). details.priority \"not_specified\" -> null, the input contract's \"the Solution Architect has not given a priority\". Null is not used in this case: every item has a priority.",
+    "R2": "KB constraint with details.mandatory = true -> constraints, priority \"must\".",
+    "R3": "KB constraint with details.mandatory = false -> non_functional_requirements with priority \"should\", because the input contract only allows mandatory constraints. The id is kept. Not used in this case: every KB constraint has mandatory = true.",
+    "R4": "title = case.json title; context = requirements.json context; actors = actor names in source order."
+  },
+  "assumptions": [
+    {
+      "field": "design_preferences.metric_priorities",
+      "value": [
+        "response_time_p95",
+        "sustainable_throughput",
+        "scaling_gain",
+        "cpu_utilisation"
+      ],
+      "reason": "Not in the source. Chosen by Claude on 2026-12-29 and not yet confirmed by the project owner: the source has no performance requirement. People and programs query interactively (FR-005, FR-008), so response time comes first; collecting and transforming metadata from many sources (FR-006, FR-007) is batch work, so throughput comes second; nothing names growth or a limit on resources."
+    },
+    {
+      "field": "operating_conditions",
+      "value": "all null",
+      "reason": "Not in the source."
+    }
+  ],
+  "not_carried_over": [
+    "requirements.json system_summary (describes the realised system rather than the problem).",
+    "Actor descriptions, domain_terms, architecture_mentions, source_refs, evidence ids.",
+    "Per-item details: quality_attribute, target, constraint_type, leakage classification, retrieval eligibility, exclusion_reason, acceptance_status."
+  ],
+  "limits": [
+    "The upstream system is a public arc42 example; an LLM may have seen its reference architecture during training.",
+    "The KB marks these requirements as a source reference, not confirmed by a system owner (owner_confirmation = not_performed_by_format_migration).",
+    "The KB reference architecture (architecture.json, component.puml, deployment.puml) is a comparison reference, not ground truth.",
+    "KB items CON-004 (hosting at TU Dresden Enterprise Cloud) and CON-005 (virtual containers) are classified solution_leakage and not retrieval-eligible in the KB. They are kept as input because the upstream states both in its constraints chapter (numbers 14 and 15), as hosting constraints are kept in mama-crm and biking2. A run therefore reads where and how the services run, not how many there are.",
+    "CON-002 asks for loosely coupled services whose parts can be replaced: the input itself says that the system has several parts.",
+    "The three quality requirements are the definitions of ISO 25010 that the upstream takes over as goals of the whole portfolio. None has a number or names one service, so little in the input sets one service apart from another by quality.",
+    "The upstream documents a portfolio of services; the KB reads it as one system."
+  ],
+  "items": [
+    {
+      "id": "FR-001",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-002",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-003",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-004",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-005",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-006",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-007",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-008",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-009",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-010",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "FR-011",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-FUN-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-MNT-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "CON-001",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-002",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-003",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-004",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-005",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    }
+  ],
+  "reference_model": {
+    "file": "reference/model.json",
+    "purpose": "Comparison reference and an 8-render fixture. It is NOT a gold model: it does not assert what a correct component model for this input is.",
+    "from": {
+      "architecture.json": "91d2978243917b7339d935d05aea06a70d13d149a1125b3c2bcb1392031d0b65",
+      "traceability.json": "d900ab48733e1fd4726cbe5231c208356fd037e7cd11edc523c75711d1a76479"
+    },
+    "rules": {
+      "M1": "KB elements of kind component, monitoring, client_application -> kind \"component\"; external_system -> kind \"external_system\". KB ids and titles are kept.",
+      "M2": "Excluded: actors, the software_system boundary, the deployable_unit container, data_store and file_store elements (not logical components in this project), and message_broker as in biking2.",
+      "M3": "Relations are kept only when both ends are included; capability = the KB relation name; basis \"inferred\" because the KB does not link relations to requirements.",
+      "M4": "Each KB traceability link from a requirement to an included element becomes one responsibility citing that requirement; basis \"explicit\" for direct links, \"inferred\" for derived ones. The text only names the link, because the KB has no responsibility statements.",
+      "M5": "New in this case: a deployable_unit with no component inside -> kind \"component\". In mama-crm and biking2 the deployable_unit is the container around the components; here the KB stops at that level, so its seven deployable units are its finest logical elements. By M2 alone the model would hold one external system and nothing else."
+    },
+    "reproducibility": "The script that made this case is not kept in the repository. Run on KB case-000003 and case-000002, it reproduced the input.json, the items and the reference/model.json of cases/mama-crm and cases/biking2 byte for byte.",
+    "counts": {
+      "components": 8,
+      "relationships": 5,
+      "responsibilities": 11
+    },
+    "excluded_elements": [
+      {
+        "id": "act_ess_researcher",
+        "kind": "actor"
+      },
+      {
+        "id": "act_resource_provider",
+        "kind": "actor"
+      },
+      {
+        "id": "act_service_operator",
+        "kind": "actor"
+      },
+      {
+        "id": "sys_nfdi4earth",
+        "kind": "software_system"
+      },
+      {
+        "id": "dat_onestop_search_index",
+        "kind": "data_store"
+      },
+      {
+        "id": "dat_kh_triple_store",
+        "kind": "data_store"
+      },
+      {
+        "id": "msg_harvesting_broker",
+        "kind": "message_broker"
+      }
+    ],
+    "excluded_relations": [
+      "rel_researcher_uses_onestop",
+      "rel_researcher_queries_knowledge_hub",
+      "rel_provider_manages_metadata",
+      "rel_operator_manages_pipelines",
+      "rel_frontend_reads_search_index",
+      "rel_onestop_harvester_reads_triples",
+      "rel_onestop_harvester_updates_index",
+      "rel_data_management_syncs_triples",
+      "rel_preprocessing_publishes_jobs",
+      "rel_broker_delivers_jobs"
+    ],
+    "excluded_relations_detail": [
+      "rel_researcher_uses_onestop: act_ess_researcher -> cmp_onestop_frontend (call)",
+      "rel_researcher_queries_knowledge_hub: act_ess_researcher -> dat_kh_triple_store (call)",
+      "rel_provider_manages_metadata: act_resource_provider -> cmp_kh_data_management (call)",
+      "rel_operator_manages_pipelines: act_service_operator -> cmp_kh_preprocessing (uses)",
+      "rel_frontend_reads_search_index: cmp_onestop_frontend -> dat_onestop_search_index (data)",
+      "rel_onestop_harvester_reads_triples: cmp_onestop_harvester -> dat_kh_triple_store (data)",
+      "rel_onestop_harvester_updates_index: cmp_onestop_harvester -> dat_onestop_search_index (data)",
+      "rel_data_management_syncs_triples: cmp_kh_data_management -> dat_kh_triple_store (data)",
+      "rel_preprocessing_publishes_jobs: cmp_kh_preprocessing -> msg_harvesting_broker (publish)",
+      "rel_broker_delivers_jobs: msg_harvesting_broker -> cmp_kh_preprocessing (subscribe)"
+    ],
+    "requirement_links_not_carried": [
+      "CON-001 -> rel_researcher_queries_knowledge_hub",
+      "CON-002 -> sys_nfdi4earth",
+      "CON-003 -> sys_nfdi4earth",
+      "FR-005 -> dat_kh_triple_store",
+      "NFR-FUN-001 -> sys_nfdi4earth",
+      "NFR-MNT-001 -> sys_nfdi4earth"
+    ],
+    "note": "M2 and M3 leave out 10 of the 15 KB relations, among them both of the OneStop4All Harvester, which only moves data between the two stores, and the query of the triple store by researchers. The KB traces FR-005 to that store, so no component of this file cites it. Use excluded_relations_detail when comparing dependencies. The KB gives all five kept relations the mode synchronous; like the other references this file carries no mode, which reads as unknown. checkModel (8-render rules) on this file gives 1 info finding STEP8-ISOLATED-COMPONENT (OneStop4All Harvester) and nothing else.",
+    "kb_status": "KB marks this architecture as a historical canonical diagram that was not re-audited."
+  },
+  "reference_deployment": {
+    "purpose": "The deployable units of the system and the nodes of the KB reference, to set beside the results of stages 4.5 and 4.8. Not an answer: a deployable unit is not a quantum, and the KB leaves the number of quanta open (quantum-analysis.json, quantum_count null).",
+    "from": {
+      "deployment.puml": "e9bf2e4f29b22525c5fbad463a9d300544508133eea730c4bca2549fb33b29ba"
+    },
+    "environment": "Documented Production Environment",
+    "deployable_units": [
+      {
+        "id": "cmp_onestop_frontend",
+        "title": "OneStop4All Frontend",
+        "components": [
+          "cmp_onestop_frontend"
+        ],
+        "nodes": [
+          "TU Dresden Enterprise Cloud > OneStop4All Production VM > Frontend Container"
+        ]
+      },
+      {
+        "id": "cmp_onestop_harvester",
+        "title": "OneStop4All Harvester",
+        "components": [
+          "cmp_onestop_harvester"
+        ],
+        "nodes": [
+          "TU Dresden Enterprise Cloud > OneStop4All Production VM > Harvester Container"
+        ]
+      },
+      {
+        "id": "cmp_kh_preprocessing",
+        "title": "Knowledge Hub Pre-processing Pipelines",
+        "components": [
+          "cmp_kh_preprocessing"
+        ],
+        "nodes": [
+          "TU Dresden Enterprise Cloud > Knowledge Hub Production VM > Pre-processing Container"
+        ]
+      },
+      {
+        "id": "cmp_kh_data_management",
+        "title": "Knowledge Hub Data Management",
+        "components": [
+          "cmp_kh_data_management"
+        ],
+        "nodes": [
+          "TU Dresden Enterprise Cloud > Knowledge Hub Production VM > Cordra Container"
+        ]
+      },
+      {
+        "id": "cmp_edutrain",
+        "title": "EduTrain",
+        "components": [
+          "cmp_edutrain"
+        ],
+        "nodes": [
+          "TU Dresden Enterprise Cloud > EduTrain Production VM > Open edX Containers"
+        ]
+      },
+      {
+        "id": "cmp_living_handbook",
+        "title": "Living Handbook",
+        "components": [
+          "cmp_living_handbook"
+        ],
+        "nodes": []
+      },
+      {
+        "id": "cmp_user_support",
+        "title": "User Support",
+        "components": [
+          "cmp_user_support"
+        ],
+        "nodes": []
+      }
+    ],
+    "nodes_by_kind": {
+      "client_device": 1,
+      "external_node": 1,
+      "cloud_environment": 1,
+      "virtual_machine": 3,
+      "container": 8
+    },
+    "note": "Seven units, five of them placed: three virtual machines, one container for each unit. The KB places Living Handbook and User Support on no node. The two data stores and the task broker have containers of their own and are not listed as units."
+  }
+}

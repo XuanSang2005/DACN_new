@@ -1,0 +1,621 @@
+{
+  "components": [
+    {
+      "id": "cmp_hero_portal_web_ui_server",
+      "name": "Web UI",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_hero_portal_backend_clubs",
+      "name": "Clubs",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_hero_portal_backend_clubs.R1",
+          "text": "Realises FR-001 (KB traceability TR-0002).",
+          "sourceRequirementIds": [
+            "FR-001"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "cmp_hero_portal_backend_clubs.R2",
+          "text": "Realises FR-002 (KB traceability TR-0003).",
+          "sourceRequirementIds": [
+            "FR-002"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "cmp_hero_portal_backend_clubs.R3",
+          "text": "Realises FR-004 (KB traceability TR-0005).",
+          "sourceRequirementIds": [
+            "FR-004"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "cmp_hero_portal_backend_clubs.R4",
+          "text": "Realises FR-005 (KB traceability TR-0006).",
+          "sourceRequirementIds": [
+            "FR-005"
+          ],
+          "basis": "explicit"
+        },
+        {
+          "id": "cmp_hero_portal_backend_clubs.R5",
+          "text": "Constrained by NFR-FUN-001 (KB traceability TR-0065).",
+          "sourceRequirementIds": [
+            "NFR-FUN-001"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "cmp_hero_portal_backend_clubs.R6",
+          "text": "Constrained by NFR-FUN-002 (KB traceability TR-0073).",
+          "sourceRequirementIds": [
+            "NFR-FUN-002"
+          ],
+          "basis": "inferred"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_kc_configure_service",
+      "name": "Keycloak Configure Service",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_kc_query_service",
+      "name": "Keycloak Query Service",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_sidecar",
+      "name": "Club Forum Sidecar",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_club_forum_sidecar.R1",
+          "text": "Constrained by CON-001 (KB traceability TR-0056).",
+          "sourceRequirementIds": [
+            "CON-001"
+          ],
+          "basis": "explicit"
+        },
+        {
+          "id": "cmp_club_forum_sidecar.R2",
+          "text": "Constrained by CON-005 (KB traceability TR-0058).",
+          "sourceRequirementIds": [
+            "CON-005"
+          ],
+          "basis": "explicit"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_main",
+      "name": "Discourse",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_cakeday",
+      "name": "Cakeday",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_solved",
+      "name": "Solved",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_yearly_review",
+      "name": "Yearly Review",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_checklist",
+      "name": "Checklist",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_docs",
+      "name": "Docs",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_oauth",
+      "name": "OAuth 2.0 & OpenID Connect Support",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_topic_voting",
+      "name": "Topic Voting",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_assign",
+      "name": "Assign",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_footnote",
+      "name": "Footnote",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_spoiler_alert",
+      "name": "Spoiler Alert",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_templates",
+      "name": "Templates",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_digital_office_sidecar",
+      "name": "Digital Office Sidecar",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_digital_office_sidecar.R1",
+          "text": "Constrained by CON-001 (KB traceability TR-0055).",
+          "sourceRequirementIds": [
+            "CON-001"
+          ],
+          "basis": "explicit"
+        },
+        {
+          "id": "cmp_digital_office_sidecar.R2",
+          "text": "Constrained by CON-005 (KB traceability TR-0057).",
+          "sourceRequirementIds": [
+            "CON-005"
+          ],
+          "basis": "explicit"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_digital_office_main",
+      "name": "Nextcloud",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_digital_office_office",
+      "name": "Nextcloud Office",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_digital_office_oidc",
+      "name": "OpenID Connect Login",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_digital_office_collabora",
+      "name": "Collabora",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "sec_identity_provider",
+      "name": "IAM",
+      "kind": "external_system",
+      "purpose": "KB reference element of kind \"identity_provider\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "sec_identity_provider.R1",
+          "text": "Constrained by NFR-SEC-002 (KB traceability TR-0010).",
+          "sourceRequirementIds": [
+            "NFR-SEC-002"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "sec_identity_provider.R2",
+          "text": "Constrained by NFR-SEC-003 (KB traceability TR-0059).",
+          "sourceRequirementIds": [
+            "NFR-SEC-003"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "sec_identity_provider.R3",
+          "text": "Constrained by NFR-SEC-004 (KB traceability TR-0062).",
+          "sourceRequirementIds": [
+            "NFR-SEC-004"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "sec_identity_provider.R4",
+          "text": "Constrained by NFR-USA-007 (KB traceability TR-0069).",
+          "sourceRequirementIds": [
+            "NFR-USA-007"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "sec_identity_provider.R5",
+          "text": "Constrained by NFR-MNT-001 (KB traceability TR-0070).",
+          "sourceRequirementIds": [
+            "NFR-MNT-001"
+          ],
+          "basis": "inferred"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_hero_portal_application",
+      "name": "Hero Portal Application",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_digital_office_application",
+      "name": "Digital Office Application",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_club_forum_application",
+      "name": "Club Forum Application",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"component\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "obs_monitoring",
+      "name": "Monitoring",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"monitoring\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "obs_monitoring.R1",
+          "text": "Constrained by CON-007 (KB traceability TR-0027).",
+          "sourceRequirementIds": [
+            "CON-007"
+          ],
+          "basis": "explicit"
+        },
+        {
+          "id": "obs_monitoring.R2",
+          "text": "Constrained by NFR-SEC-002 (KB traceability TR-0054).",
+          "sourceRequirementIds": [
+            "NFR-SEC-002"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "obs_monitoring.R3",
+          "text": "Constrained by NFR-MNT-004 (KB traceability TR-0077).",
+          "sourceRequirementIds": [
+            "NFR-MNT-004"
+          ],
+          "basis": "inferred"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_browser",
+      "name": "Internet Browser",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"client_application\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_browser.R1",
+          "text": "Constrained by NFR-COM-001 (KB traceability TR-0060).",
+          "sourceRequirementIds": [
+            "NFR-COM-001"
+          ],
+          "basis": "inferred"
+        },
+        {
+          "id": "cmp_browser.R2",
+          "text": "Constrained by NFR-COM-002 (KB traceability TR-0061).",
+          "sourceRequirementIds": [
+            "NFR-COM-002"
+          ],
+          "basis": "inferred"
+        }
+      ],
+      "boundaryRationale": null
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_83",
+      "from": "cmp_hero_portal_web_ui_server",
+      "to": "cmp_hero_portal_backend_clubs",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_87",
+      "from": "cmp_hero_portal_web_ui_server",
+      "to": "cmp_hero_portal_application",
+      "capability": "authenticate",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_113",
+      "from": "cmp_hero_portal_backend_clubs",
+      "to": "cmp_kc_query_service",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_117",
+      "from": "cmp_kc_configure_service",
+      "to": "cmp_digital_office_application",
+      "capability": "authorize",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_123",
+      "from": "cmp_digital_office_sidecar",
+      "to": "cmp_digital_office_main",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_124",
+      "from": "cmp_digital_office_sidecar",
+      "to": "cmp_kc_configure_service",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_138",
+      "from": "cmp_digital_office_office",
+      "to": "cmp_digital_office_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_139",
+      "from": "cmp_digital_office_oidc",
+      "to": "cmp_digital_office_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_149_authenticate",
+      "from": "cmp_digital_office_oidc",
+      "to": "cmp_digital_office_application",
+      "capability": "authenticate",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_149_authorize",
+      "from": "cmp_digital_office_oidc",
+      "to": "cmp_digital_office_application",
+      "capability": "authorize",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_155",
+      "from": "cmp_digital_office_office",
+      "to": "cmp_digital_office_collabora",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_156",
+      "from": "cmp_club_forum_sidecar",
+      "to": "cmp_club_forum_main",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_173",
+      "from": "cmp_club_forum_cakeday",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_174",
+      "from": "cmp_club_forum_solved",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_175",
+      "from": "cmp_club_forum_yearly_review",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_176",
+      "from": "cmp_club_forum_checklist",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_177",
+      "from": "cmp_club_forum_docs",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_178",
+      "from": "cmp_club_forum_oauth",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_179",
+      "from": "cmp_club_forum_topic_voting",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_180",
+      "from": "cmp_club_forum_assign",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_181",
+      "from": "cmp_club_forum_footnote",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_182",
+      "from": "cmp_club_forum_spoiler_alert",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_183",
+      "from": "cmp_club_forum_templates",
+      "to": "cmp_club_forum_main",
+      "capability": "extension",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_184_authenticate",
+      "from": "cmp_club_forum_oauth",
+      "to": "cmp_club_forum_application",
+      "capability": "authenticate",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_184_authorize",
+      "from": "cmp_club_forum_oauth",
+      "to": "cmp_club_forum_application",
+      "capability": "authorize",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    }
+  ]
+}

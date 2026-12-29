@@ -6,11 +6,17 @@ import { MappingRecord, MappingStatus } from './mapping.js';
 import { Basis, RelationshipMode } from './model.js';
 
 const prompt = (step: string) => readFileSync(new URL(`../steps/${step}/prompt.ts`, import.meta.url), 'utf8');
-/** Words of the three evaluation cases (cases/<case>/input.json), and requirements of theirs that prompts once held as examples. */
+/**
+ * Words of the evaluation cases (cases/<case>/input.json), one line per case, and requirements of theirs that prompts once held as examples.
+ * A word that is no sign of a case is left out: `member`, who is a library's own in the examples, and what a prompt needs to say at all, such
+ * as `console` or `screen` for an interface and `cloud` or `container` for a node.
+ */
 const CASE_TERMS = new RegExp([
   'slot', 'clinic', 'patient', 'appointment', 'phòng khám', 'bệnh nhân', 'their own records', 'runs? locally', 'local machine',
   'bicycle', 'biker', 'cyclist', 'odometer', 'mileage', 'gpx', 'gallery', 'understandable', 'recent location', 'code coverage',
   'campaign', 'mandator', 'administrator', 'auditor', 'scanned', 'importing files', 'own virtual machine', 'eclipse', 'plug-?in',
+  'club', 'volunteer', 'forum', 'visitor', 'discussion area', 'file-and-folder', 'email address', 'public computer', 'loading indicator',
+  'metadata', 'researcher', 'earth system', 'training material', 'user support', 'curation', 'loosely coupled',
 ].join('|'), 'iu');
 
 describe('contracts/glossary.ts', () => {
@@ -33,6 +39,17 @@ describe('contracts/glossary.ts', () => {
     for (const step of steps) {
       const text = prompt(step).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       expect({ step, found: text.match(CASE_TERMS)?.[0] ?? null }).toEqual({ step, found: null });
+    }
+  });
+
+  it('the list has words of every evaluation case, so one added later is looked for too', () => {
+    const cases = new URL('../../cases/', import.meta.url);
+    // A case somebody added in the UI has only its input: nothing is measured on it.
+    const evaluated = readdirSync(cases).filter((name) => ['source.json', 'gold'].some((part) => existsSync(new URL(`${name}/${part}`, cases))));
+    expect(evaluated).toEqual(expect.arrayContaining(['clinic', 'mama-crm', 'biking2']));
+    for (const name of evaluated) {
+      const found = readFileSync(new URL(`${name}/input.json`, cases), 'utf8').matchAll(new RegExp(CASE_TERMS, 'giu'));
+      expect(new Set([...found].map((m) => m[0].toLowerCase())).size, name).toBeGreaterThanOrEqual(3);
     }
   });
 

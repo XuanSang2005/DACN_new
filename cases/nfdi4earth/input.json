@@ -1,0 +1,146 @@
+{
+  "schema_version": "1.0.0",
+  "title": "NFDI4Earth Service Portfolio",
+  "context": "Earth System Sciences researchers face scattered, heterogeneous data, software, training material and research-data-management services. They need coherent human and machine entry points that make these resources easier to discover, access, understand, publish and reuse without requiring the infrastructure to replace every community-owned service.",
+  "actors": [
+    "ESS Researcher",
+    "Resource Provider",
+    "Service Developer and Operator"
+  ],
+  "functional_requirements": [
+    {
+      "id": "FR-001",
+      "text": "The system shall enable researchers to discover and explore Earth System Sciences data sources and related resources.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-002",
+      "text": "The system shall support publication and curation of Earth System Sciences data and metadata.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-003",
+      "text": "The system shall help researchers solve research-data-management problems through accessible information and human support.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-004",
+      "text": "The system shall support creation and publication of information products that can be offered as services.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-005",
+      "text": "The system shall provide a machine-interpretable interface for querying structured and interlinked metadata about Earth System Sciences resources.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-006",
+      "text": "The system shall collect relevant metadata from distributed community data sources through available interfaces.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-007",
+      "text": "The system shall transform incoming metadata to common schemas and add or update the harmonized records in managed storage.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-008",
+      "text": "The system shall provide a human-readable, user-friendly central search over integrated resources.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-009",
+      "text": "The system shall provide an accessible catalogue and delivery mechanism for open education and training materials.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-010",
+      "text": "The system shall provide curated, interlinked, Web-based documentation for NFDI4Earth and Earth System Sciences research-data topics.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-011",
+      "text": "The system shall provide a single route to distributed, cross-institutional user support for Earth System Sciences research-data-management questions.",
+      "priority": "must",
+      "acceptance_criteria": []
+    }
+  ],
+  "non_functional_requirements": [
+    {
+      "id": "NFR-FUN-001",
+      "text": "The service portfolio shall provide functions that meet the stated and implied needs of its users under specified conditions.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-MNT-001",
+      "text": "The architecture shall remain modifiable so services can be improved, corrected or adapted to environmental and requirement changes.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-001",
+      "text": "Specified users shall be able to achieve their goals effectively, efficiently and satisfactorily in the intended usage context.",
+      "priority": "must",
+      "acceptance_criteria": []
+    }
+  ],
+  "constraints": [
+    {
+      "id": "CON-001",
+      "text": "Relevant interfaces shall reuse or define open standards or specifications.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-002",
+      "text": "Services shall be loosely coupled through well-defined interfaces and separation of concerns so partial solutions remain replaceable.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-003",
+      "text": "Services should use established, documented and maintained free and open-source software whenever possible.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-004",
+      "text": "NFDI4Earth services are hosted in the TU Dresden Enterprise Cloud.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-005",
+      "text": "NFDI4Earth applications run in virtual containers whenever possible.",
+      "priority": "must",
+      "acceptance_criteria": []
+    }
+  ],
+  "design_preferences": {
+    "metric_priorities": [
+      "response_time_p95",
+      "sustainable_throughput",
+      "scaling_gain",
+      "cpu_utilisation"
+    ]
+  },
+  "operating_conditions": {
+    "critical_scenarios": null,
+    "expected_load": null,
+    "peak_load": null,
+    "data_volume": null,
+    "growth": null,
+    "resource_budget": null
+  }
+}

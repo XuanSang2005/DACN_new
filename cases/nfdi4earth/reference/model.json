@@ -1,0 +1,209 @@
+{
+  "components": [
+    {
+      "id": "ext_community_data_sources",
+      "name": "Community Data Sources",
+      "kind": "external_system",
+      "purpose": "KB reference element of kind \"external_system\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_onestop_frontend",
+      "name": "OneStop4All Frontend",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"deployable_unit\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_onestop_frontend.R1",
+          "text": "Realises FR-001 (KB traceability TR-0001).",
+          "sourceRequirementIds": [
+            "FR-001"
+          ],
+          "basis": "explicit"
+        },
+        {
+          "id": "cmp_onestop_frontend.R2",
+          "text": "Realises FR-008 (KB traceability TR-0008).",
+          "sourceRequirementIds": [
+            "FR-008"
+          ],
+          "basis": "explicit"
+        },
+        {
+          "id": "cmp_onestop_frontend.R3",
+          "text": "Constrained by NFR-USA-001 (KB traceability TR-0014).",
+          "sourceRequirementIds": [
+            "NFR-USA-001"
+          ],
+          "basis": "explicit"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_onestop_harvester",
+      "name": "OneStop4All Harvester",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"deployable_unit\"; the KB records no description for it.",
+      "responsibilities": [],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_kh_preprocessing",
+      "name": "Knowledge Hub Pre-processing Pipelines",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"deployable_unit\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_kh_preprocessing.R1",
+          "text": "Realises FR-006 (KB traceability TR-0006).",
+          "sourceRequirementIds": [
+            "FR-006"
+          ],
+          "basis": "explicit"
+        },
+        {
+          "id": "cmp_kh_preprocessing.R2",
+          "text": "Realises FR-007 (KB traceability TR-0007).",
+          "sourceRequirementIds": [
+            "FR-007"
+          ],
+          "basis": "explicit"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_kh_data_management",
+      "name": "Knowledge Hub Data Management",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"deployable_unit\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_kh_data_management.R1",
+          "text": "Realises FR-002 (KB traceability TR-0002).",
+          "sourceRequirementIds": [
+            "FR-002"
+          ],
+          "basis": "explicit"
+        },
+        {
+          "id": "cmp_kh_data_management.R2",
+          "text": "Realises FR-004 (KB traceability TR-0004).",
+          "sourceRequirementIds": [
+            "FR-004"
+          ],
+          "basis": "inferred"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_edutrain",
+      "name": "EduTrain",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"deployable_unit\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_edutrain.R1",
+          "text": "Realises FR-009 (KB traceability TR-0009).",
+          "sourceRequirementIds": [
+            "FR-009"
+          ],
+          "basis": "explicit"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_living_handbook",
+      "name": "Living Handbook",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"deployable_unit\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_living_handbook.R1",
+          "text": "Realises FR-010 (KB traceability TR-0010).",
+          "sourceRequirementIds": [
+            "FR-010"
+          ],
+          "basis": "explicit"
+        }
+      ],
+      "boundaryRationale": null
+    },
+    {
+      "id": "cmp_user_support",
+      "name": "User Support",
+      "kind": "component",
+      "purpose": "KB reference element of kind \"deployable_unit\"; the KB records no description for it.",
+      "responsibilities": [
+        {
+          "id": "cmp_user_support.R1",
+          "text": "Realises FR-003 (KB traceability TR-0003).",
+          "sourceRequirementIds": [
+            "FR-003"
+          ],
+          "basis": "explicit"
+        },
+        {
+          "id": "cmp_user_support.R2",
+          "text": "Realises FR-011 (KB traceability TR-0011).",
+          "sourceRequirementIds": [
+            "FR-011"
+          ],
+          "basis": "explicit"
+        }
+      ],
+      "boundaryRationale": null
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_frontend_links_edutrain",
+      "from": "cmp_onestop_frontend",
+      "to": "cmp_edutrain",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_frontend_embeds_handbook",
+      "from": "cmp_onestop_frontend",
+      "to": "cmp_living_handbook",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_frontend_links_support",
+      "from": "cmp_onestop_frontend",
+      "to": "cmp_user_support",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_preprocessing_harvests_sources",
+      "from": "cmp_kh_preprocessing",
+      "to": "ext_community_data_sources",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    },
+    {
+      "id": "rel_preprocessing_publishes_metadata",
+      "from": "cmp_kh_preprocessing",
+      "to": "cmp_kh_data_management",
+      "capability": "call",
+      "sourceRequirementIds": [],
+      "basis": "inferred",
+      "rationale": null
+    }
+  ]
+}
