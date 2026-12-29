@@ -9,8 +9,12 @@ import type { AnsweredClarification, ClarificationRecord } from '../contracts/cl
 /** Two questions are the same when they differ only in case and spacing (the UI sends the issue's own text). */
 export const questionKey = (question: string) => question.trim().toLowerCase().replace(/\s+/g, ' ');
 
+/** What the Solution Architect has said on a question, all of it in order: an answer, then what a comment on the model says of it. Null: nothing. */
+export const answerTo = (question: string, answers: readonly Pick<AnsweredClarification, 'question' | 'answer'>[]): string | null =>
+  answers.filter((a) => questionKey(a.question) === questionKey(question)).map((a) => a.answer).join(' ') || null;
+
 export interface ResolvedAnswers {
-  /** The Solution Architect's own answers, as they are. */
+  /** The Solution Architect's own answers, as they are, then what the comments say. */
   answered: AnsweredClarification[];
   /**
    * The assumed answers steps 2-7 are given, in issue order. Questions needed only `later`
@@ -70,10 +74,11 @@ export function possiblyAnswered(issues: readonly ClarificationRecord[], fromBa:
  *   requirements all lie within that answer's, and it is the only open question on the answer's
  *   requirements. When several open questions share the answer's requirements, which one it answers
  *   is unclear, so each is still assumed (and stays open, marked possibly answered).
+ * `said` is what the comments of the reviewer say (ADR 0023): each names the question it answers, so its text alone decides.
  */
-export function resolveAnswers(issues: readonly ClarificationRecord[], fromBa: readonly AnsweredClarification[]): ResolvedAnswers {
+export function resolveAnswers(issues: readonly ClarificationRecord[], fromBa: readonly AnsweredClarification[], said: readonly AnsweredClarification[] = []): ResolvedAnswers {
   const asked = issues.filter((i): i is AskedIssue => i.question !== null);
-  const answeredKeys = new Set(fromBa.map((a) => questionKey(a.question)));
+  const answeredKeys = new Set([...fromBa, ...said].map((a) => questionKey(a.question)));
   const covered = new Set(unmatched(issues, fromBa).flatMap(({ answer, near }) => {
     const only = near.length === 1 ? near[0]! : undefined;
     return only && only.requirementIds.every((id) => answer.requirementIds.includes(id)) ? [only.id] : [];
@@ -92,5 +97,5 @@ export function resolveAnswers(issues: readonly ClarificationRecord[], fromBa: r
     if (holds && issue.neededBy !== 'later') assumedAnswers.push({ question, requirementIds, answer: option });
     else unanswered.push({ question, requirementIds });
   }
-  return { answered: [...fromBa], assumedAnswers, assumed, unanswered };
+  return { answered: [...fromBa, ...said], assumedAnswers, assumed, unanswered };
 }

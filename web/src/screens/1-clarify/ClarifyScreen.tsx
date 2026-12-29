@@ -20,7 +20,7 @@ import { pendingOf } from '../../pipeline/status';
 export function ClarifyScreen() {
   const { detail, drafts } = useRun();
   const answers = useAnswers();
-  const { asked, recorded, editable } = answers;
+  const { groups, asked, recorded, editable } = answers;
   /** This run was started from another one: which, and why. */
   const carried = editable ? drafts.carried : undefined;
   const [picked, setPicked] = useState<string | null>(null);
@@ -64,7 +64,7 @@ export function ClarifyScreen() {
         <div className="grid min-w-0 gap-3">
           {head}
           {carried && <StartedFrom carried={carried} />}
-          <QuestionList asked={asked} recorded={recorded} currentId={current.id} isAnswered={answers.isAnswered} assumedFor={answers.assumedFor} onPick={setPicked} />
+          <QuestionList groups={groups} recorded={recorded} currentId={current.id} isAnswered={answers.isAnswered} assumedFor={answers.assumedFor} onPick={setPicked} />
         </div>
         <QuestionCard issue={current} index={index} total={asked.length} value={answers.valueOf(current)} editable={editable} assumed={answers.assumedFor(current)} maybe={answers.maybeFor(current)}
           onType={(text) => answers.type(current, text)} prev={asked[index - 1]} next={asked[index + 1]} onPick={setPicked} />

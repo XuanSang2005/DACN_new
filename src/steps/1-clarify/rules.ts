@@ -111,7 +111,8 @@ function checkOptions(issue: LlmIssue, index: number): IssueFinding[] {
 
 /**
  * Checks normalized records one by one. Returns the records that survive
- * (possibly fixed) in their original order, and one finding per violation.
+ * (possibly fixed) in the order of the response, and one finding per violation;
+ * step.ts puts them in the order they are asked in and gives them their ids.
  */
 export function checkIssues(records: readonly unknown[], requirementIds: readonly string[]): { kept: CheckedIssue[]; findings: IssueFinding[] } {
   const known = new Set(requirementIds);

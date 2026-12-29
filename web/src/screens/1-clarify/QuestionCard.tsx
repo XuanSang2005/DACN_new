@@ -4,6 +4,7 @@ import { label } from '../../pipeline/format';
 import { useRun } from '../../run/context';
 import { Button, Req, Sheet, TAG } from '../../ui';
 import { AnswerChoice } from './AnswerChoice';
+import { neededText } from './question-groups';
 
 interface QuestionCardProps {
   issue: Issue;
@@ -36,7 +37,7 @@ export function QuestionCard({ issue, index, total, value, editable, assumed, ma
     title.current?.scrollIntoView({ block: 'nearest' });
   }, [issue.id]);
   return (
-    <Sheet strip={[`${issue.id} · ${label(issue.kind)} · needed for ${label(issue.neededBy)}`, `${index + 1} / ${total}`]}>
+    <Sheet strip={[`${issue.id} · ${label(issue.kind)} · ${neededText(issue)}`, `${index + 1} / ${total}`]}>
       <div className="grid gap-3 px-[18px] pb-[18px] pt-4">
         {/* The margin keeps the strip above the title in view when it is scrolled to. */}
         <h2 ref={title} className="m-0 scroll-mt-14 text-head font-semibold tracking-[-0.015em]">{issue.question}</h2>

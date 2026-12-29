@@ -1,8 +1,10 @@
 import type { Issue } from '../../api/types';
+import { plural } from '../../pipeline/format';
 import { cx, Sheet } from '../../ui';
+import type { QuestionGroup } from './question-groups';
 
 interface QuestionListProps {
-  asked: Issue[];
+  groups: QuestionGroup<Issue>[];
   recorded: Issue[];
   /** Id of the question open on the right. */
   currentId: string;
@@ -16,19 +18,29 @@ type Mark = 'answered' | 'assumed' | 'open';
 const MARK_TEXT: Record<Mark, string> = { answered: 'answered by the Solution Architect', assumed: 'recommended option assumed', open: 'unanswered' };
 
 /**
- * Every question of step 1 on one line each. The box is filled once the Solution Architect has answered, dashed
- * with a dot while the recommended option would be assumed, and empty when nothing can be.
+ * Every question of step 1 on one line each, under a heading that says when its answer is needed. The box is filled once the
+ * Solution Architect has answered, dashed with a dot while the recommended option would be assumed, and empty when nothing can be.
  */
-export function QuestionList({ asked, recorded, currentId, isAnswered, assumedFor, onPick }: QuestionListProps) {
+export function QuestionList({ groups, recorded, currentId, isAnswered, assumedFor, onPick }: QuestionListProps) {
   return (
     <Sheet>
-      <ul className="m-0 max-h-[52vh] list-none overflow-auto p-0">
-        {asked.map((i) => (
-          <li key={i.id} className="border-b border-line-2">
-            <QuestionRow issue={i} on={i.id === currentId} mark={isAnswered(i) ? 'answered' : assumedFor(i) ? 'assumed' : 'open'} onPick={() => onPick(i.id)} />
-          </li>
+      <div className="max-h-[52vh] overflow-auto">
+        {groups.map((g) => (
+          <section key={g.title} aria-label={g.title}>
+            {/* Stays in view while its questions scroll under it. */}
+            <h2 className="sticky top-0 z-10 m-0 flex items-baseline justify-between gap-2.5 border-b border-line bg-wash px-3.5 py-1.5 text-meta font-semibold">
+              {g.title}<span className="flex-none font-mono text-tag font-normal text-muted">{plural(g.issues.length, 'question')}</span>
+            </h2>
+            <ul className="m-0 list-none p-0">
+              {g.issues.map((i) => (
+                <li key={i.id} className="border-b border-line-2">
+                  <QuestionRow issue={i} on={i.id === currentId} mark={isAnswered(i) ? 'answered' : assumedFor(i) ? 'assumed' : 'open'} onPick={() => onPick(i.id)} />
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
       <Recorded issues={recorded} />
     </Sheet>
   );
@@ -40,7 +52,7 @@ function QuestionRow({ issue, on, mark, onPick }: { issue: Issue; on: boolean; m
   const sources = issue.requirementIds;
   return (
     <button type="button" aria-current={on} onClick={onPick}
-      className={cx('grid h-[39px] w-full grid-cols-[18px_30px_minmax(0,1fr)_auto] items-center gap-2.5 border-0 px-3.5 text-left', on ? 'bg-accent-soft' : 'bg-sheet hover:bg-wash')}>
+      className={cx('grid h-[39px] w-full scroll-mt-8 grid-cols-[18px_30px_minmax(0,1fr)_auto] items-center gap-2.5 border-0 px-3.5 text-left', on ? 'bg-accent-soft' : 'bg-sheet hover:bg-wash')}>
       <span role="img" aria-label={MARK_TEXT[mark]} title={MARK_TEXT[mark]} className={cx('grid size-3.5 place-items-center rounded-[2px] border-[1.5px]', box)}>
         {mark === 'assumed' && <span className={cx('size-1 rounded-full', on ? 'bg-accent' : 'bg-ink')} />}
       </span>
