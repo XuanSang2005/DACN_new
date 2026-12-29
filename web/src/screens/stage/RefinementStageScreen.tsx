@@ -58,7 +58,7 @@ export function RefinementStageScreen({ step }: { step?: RefinementSubstepKey })
           forward={progress.decision === 'accept' ? { label: '4.5 Quantum', view: 'stage-4.5' } : null} />}
         lead={current === 'llm'
           ? 'The LLM reads the requirements and the model; code checks every answer and sends the problems back for another round. Advisory only.'
-          : 'Look at the diagram and at what is still open, then decide. Only an accepted revision goes on to stage 4.5 (quantum identification).'} />
+          : 'Look at the diagram and at what is still open, then accept the model or change it. Only an accepted revision goes on to stage 4.5 (quantum identification).'} />
       {steps}
 
       {current === 'llm' && (
@@ -77,12 +77,12 @@ export function RefinementStageScreen({ step }: { step?: RefinementSubstepKey })
         <div className="grid gap-4 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex h-[min(640px,68vh)] min-w-0 flex-col lg:h-auto lg:min-h-[360px]">
             {detail.hasSvg
-              ? <Canvas src={api.svgUrl(caseName, run, `${model.revision}-${detail.summary?.rows.length ?? 0}`)} components={model.components} relationships={model.relationships} counts={counts} focus={focus} onFocus={setFocus} />
+              ? <Canvas src={api.svgUrl(caseName, run, String(model.revision))} components={model.components} relationships={model.relationships} counts={counts} focus={focus} onFocus={setFocus} />
               : <Empty>The current model has no rendered diagram.</Empty>}
           </div>
           {/* The decision comes first, so it is in view on a small window; what it leaves open stands under it. */}
           <aside className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto [&>*]:flex-none">
-            <ReviewCard issuesOpen />
+            <ReviewCard issuesOpen editor="stage-4.4-edit" />
             <Sheet strip={['LLM review', progress.llm ? 'advisory' : 'not run']}>
               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-meta">
                 <span>{progress.llm ? refinementState('llm', progress).sub : 'No LLM review for this revision.'}</span>

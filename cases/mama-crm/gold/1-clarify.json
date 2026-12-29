@@ -1,6 +1,6 @@
 {
   "status": "draft",
-  "note": "File có hai phần. (1) minIssues và minOptionShare: kỳ vọng tối thiểu mà live test dùng như trước; live test chỉ kiểm ok, số issue tối thiểu của mỗi lần chạy, và tỉ lệ tối thiểu câu hỏi có đủ 3 option và recommended (minOptionShare, ADR 0003), không đọc phần (2). (2) mustRaise và alreadyInInput: bản nháp do Claude soạn ngày 27/12/2026 từ input.json; người dùng chưa xác nhận, nên số liệu tính từ phần này luôn ghi kèm (draft gold). Các mục được chọn từ lời văn của requirement trước khi đọc câu hỏi của model; câu hỏi của 9 lần chạy ngày 27/12/2026 chỉ dùng để chỉnh questionPattern. Một issue khớp một mục khi nó trích requirementId đó và câu hỏi khớp questionPattern. questionPattern là regex JavaScript, dùng với cờ 'iu'.",
+  "note": "File có hai phần. (1) minIssues và minOptionShare: kỳ vọng tối thiểu mà live test dùng như trước; live test chỉ kiểm ok, số issue tối thiểu của mỗi lần chạy, và tỉ lệ tối thiểu câu hỏi có đủ 3 option và recommended (minOptionShare, ADR 0003), không đọc phần (2). (2) mustRaise và alreadyInInput: bản nháp do Claude soạn ngày 27/12/2026 từ input.json; người dùng chưa xác nhận, nên số liệu tính từ phần này luôn ghi kèm (draft gold). Các mục được chọn từ lời văn của requirement trước khi đọc câu hỏi của model; câu hỏi của 9 lần chạy ngày 27/12/2026 và của final-sonnet56-mama-crm-r1 (29/12/2026, G5) chỉ dùng để chỉnh questionPattern. Một issue khớp một mục khi nó trích requirementId đó và câu hỏi khớp questionPattern. questionPattern là regex JavaScript, dùng với cờ 'iu'.",
   "minIssues": 5,
   "minOptionShare": 0.9,
   "mustRaise": [
@@ -37,7 +37,7 @@
       "description": "NFR-PERF-001 đòi \"import and fully process 250,000 scanned documents, including associated image files\" nhưng không nói \"fully process\" gồm những bước nào, nhất là hệ thống có đọc dữ liệu từ ảnh hay chỉ lưu và chuyển tiếp (FR-001 kể \"identity-image handling and meter-reading collection\").",
       "requirementId": "NFR-PERF-001",
       "kinds": ["business_gap", "conflict"],
-      "questionPattern": "^(?=[\\s\\S]*\\b(?:scan(?:s|ned)|images?|documents?)\\b)[\\s\\S]*?(?:\\b(?:what (?:must|does|do|shall|should|has|is)|which (?:processing )?steps?)\\b[^?]*\\bfull(?:y)? process|\\bcontents? of\\b|\\b(?:extract|recogni[sz]e|interpret|OCR)\\w*)"
+      "questionPattern": "^(?=[\\s\\S]*\\b(?:scan(?:s|ned)|images?|documents?)\\b)[\\s\\S]*?(?:\\b(?:what (?:must|does|do|shall|should|has|is)|which (?:processing )?steps?)\\b[^?]*\\bfull(?:y)? process|\\bwhat (?:must|shall|should|does) the (?:system|platform)(?: itself)? do with\\b|\\bcontents? of\\b|\\b(?:extract|recogni[sz]e|interpret|OCR)\\w*)"
     }
   ],
   "alreadyInInput": [

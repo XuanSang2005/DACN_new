@@ -16,12 +16,19 @@ const REPO = fileURLToPath(new URL('../../', import.meta.url));
 export class FakeJobs implements JobRunner {
   started: JobSpec[] = [];
   current: ActiveJob | null = null;
+  private notBegun: (() => Promise<void>) | undefined;
   active = () => this.current;
-  start(spec: JobSpec) {
+  start(spec: JobSpec, notBegun?: () => Promise<void>) {
     if (this.current) throw new BusyError(this.current);
     this.started.push(spec);
+    this.notBegun = notBegun;
     this.current = { ...spec, startedAt: 'now' };
     return this.current;
+  }
+  /** The process of the job is over and never recorded its phase. */
+  async endUnbegun() {
+    this.current = null;
+    await this.notBegun?.();
   }
   stop() {
     const had = this.current !== null;
@@ -43,12 +50,12 @@ export function cookieOf(res: Response, name = 'cms_session'): string | null {
   return pair === `${name}=` || pair === '' ? null : pair;
 }
 
-export function testServer(examples: string[] = ['clinic'], auth: AppOptions = {}) {
+/** `data`: the stores of another server, for one that is started again, or a second one beside it. */
+export function testServer(examples: string[] = ['clinic'], auth: AppOptions = {}, data: { store?: MemoryRunStore; users?: MemoryUserStore } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'dacn-ui-'));
   for (const name of examples) cpSync(join(REPO, `cases/${name}/input.json`), join(root, `cases/${name}/input.json`));
   const jobs = new FakeJobs();
-  const store = new MemoryRunStore();
-  const users = new MemoryUserStore();
+  const { store = new MemoryRunStore(), users = new MemoryUserStore() } = data;
   const app = createApp(root, jobs, store, users, auth);
 
   /** A request as a browser of this site sends it: JSON body, and the session cookie when given. */
@@ -59,9 +66,9 @@ export function testServer(examples: string[] = ['clinic'], auth: AppOptions = {
     return app.request(path, { method, headers, ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) });
   };
 
-  /** Signs up a new account and returns its session cookie. */
+  /** Signs up a new account, with the invitation code when the server asks for one, and returns its session cookie. */
   const signUp = async (email: string, password = 'correct horse', name?: string) => {
-    const res = await call('/api/auth/signup', { body: { email, password, ...(name ? { name } : {}) } });
+    const res = await call('/api/auth/signup', { body: { email, password, ...(name ? { name } : {}), ...(auth.signupCode ? { code: auth.signupCode } : {}) } });
     if (res.status !== 201) throw new Error(`sign-up of ${email}: ${res.status} ${await res.text()}`);
     return cookieOf(res)!;
   };

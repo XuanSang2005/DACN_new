@@ -93,9 +93,13 @@ export interface PatchIds {
  * An added relationship has no `mode` here: with that one enum more, Claude refuses the schema ("compiled grammar is
  * too large", live run 2026-12-03), so normalize gives it `unknown` (ADR 0005). For the same reason a merge gives its
  * new sentence instead of a reason: the change log's reason is written by code (rules.ts).
+ *
+ * `onComment`: the pass carries out a comment of the reviewer. Then `addResponsibilities` may also name a responsibility of the
+ * model, which is said anew (rules.ts): one enum gets longer, which the provider takes, and there is no list or field more.
  */
-export function buildPatchSchema(ids: PatchIds) {
+export function buildPatchSchema(ids: PatchIds, onComment = false) {
   const component = enumOf([...ids.componentIds, ...NEW_KEYS]);
+  const holder = onComment ? enumOf([...ids.componentIds, ...NEW_KEYS, ...ids.responsibilityIds]) : component;
   const existing = enumOf(ids.componentIds);
   const issues = z.array(enumOf(ids.issueIds));
   const requirements = z.array(enumOf(ids.requirementIds));
@@ -103,7 +107,7 @@ export function buildPatchSchema(ids: PatchIds) {
     newComponents: z.array(z.strictObject({ key: z.enum(NEW_KEYS), name: z.string(), kind: ComponentKind, purpose: z.string(), boundaryRationale: z.string(), reason: z.string(), issueIds: issues })),
     moves: z.array(z.strictObject({ id: enumOf([...ids.operationIds, ...ids.responsibilityIds]), toComponentId: component, reason: z.string(), issueIds: issues })),
     mergeResponsibilities: z.array(z.strictObject({ responsibilityId: enumOf(ids.responsibilityIds), intoResponsibilityId: enumOf(ids.responsibilityIds), text: z.string(), issueIds: issues })),
-    addResponsibilities: z.array(z.strictObject({ componentId: component, text: z.string(), requirementIds: requirements, basis: Basis, reason: z.string(), issueIds: issues })),
+    addResponsibilities: z.array(z.strictObject({ componentId: holder, text: z.string(), requirementIds: requirements, basis: Basis, reason: z.string(), issueIds: issues })),
     updateRationales: z.array(z.strictObject({ componentId: existing, boundaryRationale: z.string(), reason: z.string(), issueIds: issues })),
     addRelationships: z.array(
       z.strictObject({ from: component, to: component, capability: z.string(), requirementIds: requirements, basis: Basis, rationale: z.string(), issueIds: issues }),

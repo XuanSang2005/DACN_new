@@ -1,20 +1,25 @@
-import { useEffect, useState } from 'react';
-import { api } from '../../api/client';
+import { useEffect } from 'react';
 import type { CaseBrief } from '../../api/types';
-import { BottomBar, Scroll } from '../../layout/Page';
+import { Scroll } from '../../layout/Page';
 import { countRequirements } from '../../records/input';
 import { InputPreview } from '../../records/InputPreview';
-import { Button, cx, Empty, PageHead } from '../../ui';
+import { Empty, PageHead } from '../../ui';
 import { blockedBy } from './blocked';
 import { CASE_NAME, RESERVED_NAMES } from './case-name';
+import { ahead, holds } from './form-draft';
+import { FormView } from './FormView';
 import { invalidText as describeInvalid } from './given';
 import { InputCheck } from './InputCheck';
+import { LISTS } from './shape';
 import { SourcePicker } from './SourcePicker';
+import { StartBar } from './StartBar';
 import { useCandidate } from './useCandidate';
+import { useInputForm } from './useInputForm';
+import { useStart } from './useStart';
 
 // Where a run starts (#/<case>/new): structured Solution Architect requirements come in, step 0 checks them in
-// code, and the clarify phase is started. An input the user gives is saved once as
-// cases/<name>/input.json before its first run.
+// code, and the clarify phase is started. While the form is open it has the screen to itself (FormView.tsx); what it
+// makes goes the way of a pasted input.
 
 interface NewRunScreenProps {
   cases: CaseBrief[];
@@ -31,18 +36,27 @@ interface NewRunScreenProps {
 
 export function NewRunScreen({ cases, caseName, busy, onStarted, onTotal, refresh }: NewRunScreenProps) {
   const candidate = useCandidate(caseName);
-  const { source, invalid, name, input, check, error } = candidate;
-  const [starting, setStarting] = useState(false);
-  // Off: same case and same answers replay the cached LLM responses, so the model does not change.
-  const [fresh, setFresh] = useState(false);
-  /** Why the last start failed; about the input it was for, so another one clears it. */
-  const [startError, setStartError] = useState<string | null>(null);
-  useEffect(() => setStartError(null), [source, invalid]);
+  const form = useInputForm();
+  const { source, invalid, name, raw, input, check, error } = candidate;
+  const unsent = ahead(form.draft, source);
+  // A form whose input is now a case has done its work; one that holds something else, or more, stays.
+  const run = useStart({ candidate, onStarted, refresh, onSaved: () => holds(form.draft, source) && !unsent && form.discard() });
+  const filling = form.draft?.open ? form.draft : null;
 
+  const total = filling ? LISTS.reduce((n, list) => n + filling.form[list].length, 0) : input && !invalid ? countRequirements(input) : null;
   useEffect(() => {
-    onTotal(input && !invalid ? countRequirements(input) : null);
+    onTotal(total);
     return () => onTotal(null);
-  }, [input, invalid, onTotal]);
+  }, [total, onTotal]);
+
+  const head = (
+    <div className="min-w-0 lg:col-span-2">
+      <PageHead tag="Step 0 · Input · report 3.2" title="New run: bring in the requirements" />
+    </div>
+  );
+  if (filling) {
+    return <FormView head={head} draft={filling} state={form} onUse={candidate.give} />;
+  }
 
   const given = source?.kind === 'given';
   const taken = given && cases.some((c) => c.name === name);
@@ -51,51 +65,22 @@ export function NewRunScreen({ cases, caseName, busy, onStarted, onTotal, refres
     : RESERVED_NAMES.includes(name) ? `${name} is the address of a page of the studio. Choose another name.`
     : CASE_NAME.test(name) ? null : 'Invalid name.';
 
-  const start = async () => {
-    if (!source) return;
-    setStarting(true);
-    setStartError(null);
-    try {
-      const target = source.kind === 'case' ? source.name : name;
-      if (source.kind === 'given') {
-        const added = await api.addCase(name, source.raw);
-        if (added.error) {
-          candidate.setCheck({ ok: false, findings: added.findings });
-          setStartError(added.error);
-          return;
-        }
-        // Saved: from now on it is that case, so a start that fails below can be tried again from it.
-        candidate.pick(target);
-        await refresh();
-      }
-      const { run } = await api.startRun(target, !fresh);
-      onStarted(target, run);
-    } catch (e) {
-      setStartError((e as Error).message);
-      void refresh();
-    } finally {
-      setStarting(false);
-    }
-  };
-
   const origin = source?.kind === 'case' ? `cases/${source.name}/input.json` : source?.origin ?? '';
-  const blocked = blockedBy({ chosen: source !== null, invalid: invalid !== null, check, failed: error !== null, nameError, busy });
+  const blocked = blockedBy({ chosen: source !== null, invalid: invalid !== null, ahead: unsent, check, failed: error !== null, nameError, busy });
   const invalidText = invalid && describeInvalid(invalid);
-  const alert = startError ?? error;
   const refused = invalid === null && check?.ok === false;
-  /** Over in a moment, and the check sheet says it: the bar only keeps the button closed. */
-  const checking = source !== null && !invalid && !error && check === null;
-  const verdict = <InputCheck chosen={source !== null && invalid === null} check={invalid ? null : check} />;
+  const verdict = (
+    <InputCheck chosen={source !== null && invalid === null} raw={given ? source.raw : raw} check={invalid ? null : check}
+      onRecord={given ? candidate.record : null} recorded={invalid ? [] : candidate.recorded} />
+  );
   const preview = input && <InputPreview input={input} origin={origin} />;
 
   return (
     <>
       <Scroll className="lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] lg:items-start lg:gap-x-6">
-        <div className="min-w-0 lg:col-span-2">
-          <PageHead tag="Step 0 · Input · report 3.2" title="New run: bring in the requirements" />
-        </div>
+        {head}
         <div className="grid min-w-0 gap-3.5">
-          <SourcePicker cases={cases} candidate={candidate} nameError={nameError} />
+          <SourcePicker cases={cases} candidate={candidate} form={form} nameError={nameError} />
           {!refused && verdict}
         </div>
         {/* What has to be fixed stands at the top, beside the text it is about; the preview follows it. */}
@@ -103,17 +88,7 @@ export function NewRunScreen({ cases, caseName, busy, onStarted, onTotal, refres
           : refused ? <div className="grid min-w-0 gap-3.5">{verdict}{preview}</div>
           : preview || <Empty>{error ?? 'The input preview appears here.'}</Empty>}
       </Scroll>
-
-      <BottomBar>
-        <Button variant="accent" size="lg" disabled={blocked !== null || starting} title={blocked ?? undefined} onClick={start}>
-          {starting ? 'Starting…' : 'Run analysis & clarification'} <span aria-hidden>→</span>
-        </Button>
-        {(alert || (blocked && !checking)) && <span role="alert" className={cx('font-semibold', alert || refused || invalid ? 'text-bad' : 'text-wait')}>{alert ?? blocked}</span>}
-        <label className="flex items-center gap-1.5 text-ink-2">
-          <input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} className="accent-accent" />Ask the model again (ignore saved answers)
-        </label>
-        <span className="font-mono text-meta text-muted">steps 0–1 · {fresh ? 'new model calls' : 'reuses saved model answers for the same input'}, then waits for the Solution Architect</span>
-      </BottomBar>
+      <StartBar run={run} blocked={blocked} alert={run.error ?? error} bad={refused || unsent || invalid !== null} checking={source !== null && !invalid && !unsent && !error && check === null} />
     </>
   );
 }

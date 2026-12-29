@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { Context, Hono } from 'hono';
+import type { Hono } from 'hono';
 import { checkSignup, MAX_PASSWORD, normalizeEmail } from '../core/account.js';
 import { dummyHash, hashPassword, verifyPassword } from '../core/password.js';
 import { publicUser, UserExistsError, type UserStore } from '../store/user-store.js';
-import type { LoginLimiter } from './rate-limit.js';
+import type { Invitation } from './invitation.js';
+import { clientIp, type LoginLimiter } from './rate-limit.js';
 import { endSession, sessionUser, startSession, type AppEnv } from './session.js';
 
 // /api/auth: sign-up, sign-in with email and password, sign-out, and who is signed in
@@ -20,16 +21,14 @@ export interface AuthDeps {
   ipLimiter: LoginLimiter;
   now: () => Date;
   githubEnabled: boolean;
+  invitation: Invitation;
 }
 
 const EXISTS = 'An account with this email already exists.';
 const WRONG = 'Wrong email or password.';
 
-/** The address the request came from; 'unknown' when the server is not a Node HTTP server (tests). */
-const clientIp = (c: Context): string => (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'unknown';
-
-export function authRoutes(app: Hono<AppEnv>, { users, limiter, ipLimiter, now, githubEnabled }: AuthDeps): void {
-  app.get('/api/auth/providers', (c) => c.json({ password: true, github: githubEnabled }));
+export function authRoutes(app: Hono<AppEnv>, { users, limiter, ipLimiter, now, githubEnabled, invitation }: AuthDeps): void {
+  app.get('/api/auth/providers', (c) => c.json({ password: true, github: githubEnabled, ...(invitation.needed ? { invitation: true } : {}) }));
 
   app.get('/api/auth/me', async (c) => {
     const user = await sessionUser(c, users, now());
@@ -38,6 +37,9 @@ export function authRoutes(app: Hono<AppEnv>, { users, limiter, ipLimiter, now, 
 
   app.post('/api/auth/signup', async (c) => {
     const body = await c.req.json().catch(() => null);
+    // Before anything else: without the code nobody learns which emails have an account.
+    const refused = invitation.refusal(c, body?.code);
+    if (refused) return refused;
     const checked = checkSignup(body && typeof body === 'object' ? body : {});
     if (!checked.ok) return c.json({ error: checked.error, field: checked.field }, 400);
     const { email, password, name } = checked.value;

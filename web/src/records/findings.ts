@@ -10,18 +10,19 @@ export interface RunFinding extends Finding {
 }
 
 /**
- * The revision a step folder belongs to: its `rev-<n>`; steps 0-4 run once and build revision 0;
- * any other folder without a revision (8-render) is about the current one.
+ * The revision a step folder belongs to: its `rev-<n>` (`revision-<n>` for one a person made); steps 0-4 run
+ * once and build revision 0; any other folder without a revision (8-render) is about the current one.
  */
 export function findingRevision(step: string, current: number): number {
-  const rev = /(?:^|\/)rev-(\d+)(?:\/|$)/.exec(step);
+  const rev = /(?:^|\/)rev(?:ision)?-(\d+)(?:\/|$)/.exec(step);
   if (rev) return Number(rev[1]);
   const n = Number.parseInt(step, 10);
   return Number.isFinite(n) && n <= 4 ? 0 : current;
 }
 
+/** Without those of a revision that is being made or never was (a comment that failed): the current one is the last there is. */
 export function runFindings(groups: { step: string; findings: Finding[] }[], current: number): RunFinding[] {
-  return groups.flatMap((g) => g.findings.map((f) => ({ ...f, where: g.step, revision: findingRevision(g.step, current) })));
+  return groups.flatMap((g) => g.findings.map((f) => ({ ...f, where: g.step, revision: findingRevision(g.step, current) }))).filter((f) => f.revision <= current);
 }
 
 /** Revisions that have findings, newest first, with how many each has. */

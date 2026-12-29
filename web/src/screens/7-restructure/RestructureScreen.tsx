@@ -2,7 +2,8 @@ import type { RestructureOutput } from '../../api/types';
 import { Loading } from '../../layout/Page';
 import { NotWritten } from '../../layout/NotWritten';
 import { StepPage } from '../../layout/StepPage';
-import { rowOf, STOP_LABEL } from '../../pipeline/status';
+import { noPassOn } from '../../pipeline/revisions';
+import { rowOf } from '../../pipeline/status';
 import { NONE, ROW } from '../../records/table';
 import { useRun } from '../../run/context';
 import { useComponentsAt, useFile } from '../../run/files';
@@ -18,22 +19,13 @@ const STEP = '7-restructure';
 export function RestructureScreen({ rev: asked }: LoopScreenProps) {
   const { detail } = useRun();
   const { rev, picker } = useLoopRevision(STEP, asked);
-  // Only a pass the summary lists wrote output: the last revision usually has none (the loop stopped there).
+  // Only a pass the summary lists wrote output: the last revision of the loop usually has none (it stopped there), nor has one a person made.
   const ran = rev !== undefined && rowOf(detail, STEP, rev) !== undefined;
   const out = useFile<RestructureOutput>(ran ? `${STEP}/rev-${rev}/output.json` : null);
   const before = useComponentsAt(rev ?? 0);
   if (rev === undefined) return <LoopNotRun step={STEP} />;
   if (out === undefined) return <StepPage step={STEP} rev={rev} right={picker} title="Restructure"><Loading /></StepPage>;
-  if (out === null) {
-    const stopped = detail.model?.stopped ?? detail.summary?.loop?.stopped;
-    const why = stopped ? STOP_LABEL[stopped] ?? stopped : 'no issues left';
-    return (
-      <NotWritten step={STEP} rev={rev} right={picker} title="No restructure on this revision"
-        lead={`The loop stopped at revision ${rev}: ${why}. Step 8 draws this revision.`}>
-        No patches at rev {rev}.
-      </NotWritten>
-    );
-  }
+  if (out === null) return <NotWritten step={STEP} rev={rev} right={picker} title="No restructure on this revision" lead={noPassOn(detail, rev)}>No patches at rev {rev}.</NotWritten>;
 
   const names = new Map([...(before ?? []), ...out.model.components].map((c) => [c.id, c.name]));
   const outcome = restructureOutcome(out);

@@ -661,7 +661,7 @@ describe('8-render with the real plantuml.jar', { timeout: 120_000 }, () => {
 });
 
 describe('cases directory', () => {
-  it('17. every gold/model.json and reference/model.json parses as ComponentModel', () => {
+  it('17. every gold/model.json and reference/model.json parses as ComponentModel and is drawn whole', () => {
     const files: string[] = [];
     for (const entry of readdirSync(CASES, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
@@ -678,6 +678,8 @@ describe('cases directory', () => {
     for (const file of files) {
       const parsed = ComponentModel.safeParse(readJson(file));
       expect(parsed.success ? [] : parsed.error.issues, file).toEqual([]);
+      // No record is dropped and nothing blocks: the only finding a model here may have is a component without a relationship.
+      expect(ruleIds(generate(readJson(file), { title: file, layout: 'smetana' }).findings).filter((id) => id !== 'STEP8-ISOLATED-COMPONENT'), file).toEqual([]);
     }
   });
 

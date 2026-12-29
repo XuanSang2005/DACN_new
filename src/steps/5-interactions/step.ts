@@ -1,13 +1,14 @@
 import { join } from 'node:path';
 import type { AnsweredClarification } from '../../contracts/clarification.js';
-import type { ComponentsOutput } from '../../contracts/components.js';
+import type { ComponentCandidate, ComponentsOutput } from '../../contracts/components.js';
 import type { Finding } from '../../contracts/finding.js';
 import type { SystemInput } from '../../contracts/input.js';
-import type { ConcernRecord, InteractionRecord, InteractionsOutput, ScenarioRecord } from '../../contracts/interactions.js';
+import { BEFORE_EDIT, type ConcernRecord, type InteractionRecord, type InteractionsOutput, type ScenarioRecord } from '../../contracts/interactions.js';
 import type { MappingOutput } from '../../contracts/mapping.js';
 import type { ChangeRecord, SettledIssue } from '../../contracts/restructure.js';
 import type { WorkflowAnalysis } from '../../contracts/workflows.js';
 import { writeArtefact } from '../../core/artefacts.js';
+import { mergedInto } from '../../core/patch.js';
 import type { ReasoningEffort } from '../../llm/config.js';
 import { callStructured, type StructuredCall, type StructuredResult, type Usage } from '../../llm/structured.js';
 import { buildConcernsSchema, buildModesSchema, buildRecheckedConcernsSchema, buildRecheckedScenariosSchema, buildRelationshipsSchema, buildScenariosSchema, buildSourceTable, type LlmConcern } from './contract.js';
@@ -29,6 +30,11 @@ export interface PreviousInteractions {
   changes: readonly ChangeRecord[];
   /** What the pass changed, a line per change in plain words, for the prompts. */
   applied: readonly string[];
+  /**
+   * Given when there was no pass: the reviewer changed the model by hand (ADR 0023). `components`: those of the previous
+   * revision. Nobody is asked then; every record is carried over, and those the edits touched say so (`judgedBeforeEdit`).
+   */
+  byHand?: { components: readonly ComponentCandidate[] };
 }
 
 export interface InteractionsOptions {
@@ -70,7 +76,10 @@ export interface InteractionsResult {
   ok: boolean;
   /** On a recheck the lists are complete too: what was judged again and what was carried over. */
   output: InteractionsOutput;
-  /** The scenarios and concerns this run judged; a recheck carries the others over. */
+  /**
+   * The scenarios and concerns this run judged; a recheck carries the others over. After an edit by hand: the scenarios that
+   * are not known to be covered any more. Either way a decision an earlier pass took on them no longer holds.
+   */
   judgedIds: string[];
   /** Concern ids given out since the first analysis, also to concerns resolved since: no id is used twice. */
   concernCount: number;
@@ -102,14 +111,52 @@ const TAKES_AWAY: readonly ChangeRecord['kind'][] = ['move_operation', 'move_res
 
 /**
  * The scenarios a pass touched: those a change claims to answer, and those a change may have broken, because a component
- * in them lost an operation or a responsibility or is gone, or a dependency in them was dropped. What only adds breaks none.
+ * in them lost an operation or a responsibility or is gone, or a dependency in them was dropped. On a comment of the reviewer
+ * also because a dependency in them, or a responsibility of such a component, is said anew. What only adds breaks none.
+ * And those an edit by hand touched before the pass, which nobody has walked since.
  */
 export function touchedScenarios(previous: PreviousInteractions, components: ComponentsOutput['components'], relationships: readonly InteractionRecord[]): ScenarioRecord[] {
   const claimed = claimedBy(previous.changes);
-  // The third subject is the component it was taken from (core/patch.ts).
-  const lost = new Set(previous.changes.filter((c) => TAKES_AWAY.includes(c.kind)).map((c) => c.subjectIds[2]));
+  // The third subject is the component it was taken from; of a responsibility said anew the second is its component (core/patch.ts).
+  const lost = new Set(previous.changes.flatMap((c) => (TAKES_AWAY.includes(c.kind) ? [c.subjectIds[2]] : c.kind === 'edit_responsibility' ? [c.subjectIds[1]] : [])));
   const present = new Set([...components.map((c) => c.id), ...relationships.map((r) => r.id)]);
-  return previous.output.scenarios.filter((s) => claimed.has(s.id) || s.componentIds.some((id) => lost.has(id)) || [...s.componentIds, ...s.relationshipIds].some((id) => !present.has(id)));
+  const reworded = new Set(previous.changes.filter((c) => c.kind === 'edit_relationship').map((c) => c.subjectIds[0]));
+  return previous.output.scenarios.filter((s) => claimed.has(s.id) || s.judgedBeforeEdit === true || s.componentIds.some((id) => lost.has(id)) || s.relationshipIds.some((id) => reworded.has(id)) || [...s.componentIds, ...s.relationshipIds].some((id) => !present.has(id)));
+}
+
+/** What the edits of the reviewer did to what a scenario or a concern names, for the judgement that rests on it. */
+interface Edited {
+  /** Something these components held is held by none of them any more, one of them is gone, or so is one of these dependencies. */
+  lost(componentIds: readonly string[], relationshipIds: readonly string[]): boolean;
+  /** What it says of the component, responsibility or dependency is there no longer in these words or in this place. */
+  reworded(id: string): boolean;
+  /** This, or something came to the component or to a dependency of it. A name, a purpose or a label counts for nothing. */
+  changed(id: string): boolean;
+}
+
+/** `now`: the component one is part of after the merges. */
+function editedBy(before: PreviousInteractions, was: readonly ComponentCandidate[], is: readonly ComponentCandidate[], relationships: readonly InteractionRecord[], now: (id: string) => string): Edited {
+  const words = (list: readonly ComponentCandidate[]) => new Map(list.flatMap((c) => c.responsibilities.map((r) => [r.id, r.text])));
+  const [said, says] = [words(was), words(is)];
+  const otherWords = (id: string) => said.has(id) && says.get(id) !== said.get(id);
+  const holdings = (list: readonly ComponentCandidate[]) => new Map(list.map((c) => [c.id, [...c.operationIds, ...c.responsibilities.map((r) => r.id)]]));
+  const [had, has] = [holdings(was), holdings(is)];
+
+  const links = before.output.relationships;
+  const kept = new Map(relationships.map((r) => [r.id, r]));
+  const dropped = new Map(links.filter((r) => !kept.has(r.id)).map((r) => [r.id, r]));
+  const restated = new Set(links.filter((r) => r.capability !== kept.get(r.id)?.capability).map((r) => r.id));
+  /** Its two ends are one component now, or another dependency links them. */
+  const carried = ({ from, to }: InteractionRecord) => now(from) === now(to) || relationships.some((r) => r.from === now(from) && r.to === now(to));
+  const same = (a: InteractionRecord, b: InteractionRecord | undefined) => a.from === b?.from && a.to === b.to && a.capability === b.capability;
+  const ends = new Set([...links.filter((r) => !same(r, kept.get(r.id))), ...relationships.filter((r) => !links.some((l) => l.id === r.id))].flatMap((r) => [r.from, r.to]));
+
+  const lost = (componentIds: readonly string[], relationshipIds: readonly string[]) => {
+    const held = new Set(componentIds.flatMap((id) => has.get(now(id)) ?? []));
+    return componentIds.some((id) => !has.has(now(id)) || had.get(id)?.some((x) => !held.has(x))) || relationshipIds.some((id) => dropped.has(id) && !carried(dropped.get(id)!));
+  };
+  const reworded = (id: string) => otherWords(id) || restated.has(id) || (had.has(id) && (now(id) !== id || had.get(id)!.some((x) => otherWords(x) || !has.get(id)?.includes(x))));
+  return { lost, reworded, changed: (id) => reworded(id) || ends.has(id) || (has.get(id) ?? []).some((x) => !had.get(id)?.includes(x)) };
 }
 
 /**
@@ -124,7 +171,8 @@ export function touchedScenarios(previous: PreviousInteractions, components: Com
  * are walked through with their ids, after one small call has judged the mode of
  * the ones step 7 added. Given `previous` too, the second call walks again only the
  * scenarios the pass touched, if any, and the third checks only the concerns it
- * claims to answer and what its changes caused. Does not mutate its arguments.
+ * claims to answer and what its changes caused. After an edit by hand (`previous.byHand`)
+ * no call is made at all. Does not mutate its arguments.
  */
 export async function analyseInteractions(
   input: SystemInput,
@@ -290,11 +338,31 @@ export async function analyseInteractions(
     attach(answer.findings);
   }
 
+  const now = mergedInto(previous?.changes ?? []);
+
   /** The records of the previous revision as they were, without the ids of what is gone. */
   function carryOver(before: PreviousInteractions): void {
-    const present = (ids: readonly string[]) => ids.filter((id) => componentIds.includes(id));
+    const present = (ids: readonly string[]) => [...new Set(ids.map(now))].filter((id) => componentIds.includes(id));
     scenarios = before.output.scenarios.map((s) => ({ ...s, componentIds: present(s.componentIds), relationshipIds: inside(present(s.componentIds)) }));
     concerns = before.output.concerns.map((c) => ({ ...c, componentIds: present(c.componentIds), responsibilityIds: c.responsibilityIds.filter((id) => owner.has(id)) }));
+  }
+
+  /** Marks what the edits of the reviewer touched; a covered scenario that rests on something they took away is not known to be covered any more. */
+  function markEdited(before: PreviousInteractions, was: readonly ComponentCandidate[]): void {
+    const { lost, reworded, changed } = editedBy(before, was, components.components, relationships, now);
+    scenarios = scenarios.map((s, i) => {
+      const { componentIds, relationshipIds } = before.output.scenarios[i]!;
+      if (s.status === 'covered' && lost(componentIds, relationshipIds)) {
+        judgedIds.push(s.id);
+        return { ...s, status: 'unknown', uncovered: BEFORE_EDIT, judgedBeforeEdit: true };
+      }
+      // An open one may have been answered by what was added.
+      return [...componentIds, ...relationshipIds].some(s.status === 'covered' ? reworded : changed) ? { ...s, judgedBeforeEdit: true } : s;
+    });
+    concerns = concerns.map((c, i) => {
+      const { componentIds, responsibilityIds } = before.output.concerns[i]!;
+      return [...componentIds, ...responsibilityIds].some(changed) ? { ...c, judgedBeforeEdit: true } : c;
+    });
   }
 
   /** The scenarios call of a recheck, not made when the pass touched none. False when the step has to stop. */
@@ -313,7 +381,8 @@ export async function analyseInteractions(
     const walks = new Map(answer.kept.map(({ record: { scenarioId, ...walk } }) => [scenarioId, walk]));
     scenarios = scenarios.map((s) => {
       const walk = walks.get(s.id);
-      return walk === undefined ? s : { ...s, ...walk, relationshipIds: inside(walk.componentIds) };
+      const { judgedBeforeEdit: _, ...situation } = s;
+      return walk === undefined ? s : { ...situation, ...walk, relationshipIds: inside(walk.componentIds) };
     });
     judgedIds.push(...answer.ids);
     attach(answer.findings);
@@ -323,7 +392,9 @@ export async function analyseInteractions(
   /** The concerns call of a recheck. A concern it is asked about and does not return is resolved. */
   async function recheckConcerns(before: PreviousInteractions): Promise<void> {
     const claimed = claimedBy(before.changes);
-    const toCheck = concerns.filter((c) => claimed.has(c.id));
+    // Said anew on a comment of the reviewer: what a concern says of the record, or of its component, may hold no more.
+    const anew = new Set(before.changes.filter((c) => c.kind === 'edit_responsibility' || c.kind === 'edit_relationship').flatMap((c) => c.subjectIds));
+    const toCheck = concerns.filter((c) => claimed.has(c.id) || c.judgedBeforeEdit === true || [...c.responsibilityIds, ...c.componentIds].some((id) => anew.has(id)));
     const concernIds = toCheck.map((c) => c.id);
     const answer = await round(
       'concerns',
@@ -337,7 +408,7 @@ export async function analyseInteractions(
     const judged = answer.kept.map(({ record }, position) => toConcern(answer.ids[position]!, record));
     // One that came back in a record that does not fit the contract was not judged, but not resolved either.
     const returned = new Set(normalized.concerns!.map((record) => (record as { concernId?: unknown } | null)?.concernId));
-    const left = concerns.filter((c) => !claimed.has(c.id) || returned.has(c.id));
+    const left = concerns.filter((c) => !concernIds.includes(c.id) || returned.has(c.id));
     concerns = [...left.map((c) => judged.find((j) => j.id === c.id) ?? c), ...judged.filter((j) => !concernIds.includes(j.id))];
     judgedIds.push(...answer.ids);
     attach(answer.findings);
@@ -388,13 +459,14 @@ export async function analyseInteractions(
     if (listed !== null) {
       // On a recheck every record is carried over first and replaced when it is judged again: a call that fails leaves the lists complete.
       if (previous !== undefined) carryOver(previous);
-      if (previous === undefined ? await walkScenarios() : await rewalkScenarios(previous)) {
+      if (previous?.byHand !== undefined) markEdited(previous, previous.byHand.components);
+      if (previous === undefined ? await walkScenarios() : previous.byHand !== undefined || (await rewalkScenarios(previous))) {
         const walked = new Set(scenarios.map((s) => s.workflowId));
         attach(workflowIds.filter((id) => !walked.has(id)).map(workflowNotWalked));
         const used = new Set(scenarios.flatMap((s) => s.relationshipIds));
         attach(listed.flatMap(({ index, id }) => (used.has(id) ? [] : [unusedRelationship(index, id)])));
         // The concerns schema needs a non-empty responsibility list; without one the call is skipped.
-        if (responsibilityIds.length > 0) await (previous === undefined ? reviewConcerns() : recheckConcerns(previous));
+        if (responsibilityIds.length > 0 && previous?.byHand === undefined) await (previous === undefined ? reviewConcerns() : recheckConcerns(previous));
       }
     }
   }

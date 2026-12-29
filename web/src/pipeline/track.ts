@@ -2,7 +2,8 @@ import type { DeploymentStatus, IntegrationStatus, QuantumStatus, RunDetail, Sty
 import type { CoverageView } from './coverage';
 import { quantumProgress } from './quantum';
 import { QUANTUM_SUBSTEPS, REFINEMENT_SUBSTEPS, STAGES } from './stages';
-import { revisionsOf, type StepStatus } from './status';
+import { loopRevisions } from './revisions';
+import type { StepStatus } from './status';
 import { foldedStation, runStage, stepStation } from './track-released';
 import { integratedStation, quantumStation, refinementStepStation } from './track-later';
 import { viewOfStep, type ViewId } from './views';
@@ -57,7 +58,9 @@ export interface StageStatuses {
   deployment?: DeploymentStatus | null;
 }
 
-export function buildTrack(detail: RunDetail | null, view: ViewId, totalReq: number | null, statuses: StageStatuses = {}): TrackModel {
+export function buildTrack(detail: RunDetail | null, screen: ViewId, totalReq: number | null, statuses: StageStatuses = {}): TrackModel {
+  // The model editor opened from stage 4.4 is part of its decision.
+  const view = screen === 'stage-4.4-edit' ? 'stage-4.4-decision' : screen;
   const quantum = statuses.quantum ?? null;
   const quantumFocus = view === 'stage-4.5' || QUANTUM_SUBSTEPS.some((step) => step.view === view);
   const refinementFocus = view === 'stage-4.4' || REFINEMENT_SUBSTEPS.some((step) => step.view === view);
@@ -103,7 +106,7 @@ export function buildTrack(detail: RunDetail | null, view: ViewId, totalReq: num
   };
 }
 
-/** The arc over steps 5-7, labelled with the revisions the loop went through. */
+/** The arc over steps 5-7, labelled with the revisions the loop went through (not those a person made after it). */
 function loopOf(stations: Station[], detail: RunDetail | null, quantum: QuantumStatus | null): TrackModel['loop'] {
   // Stage 4.5: the selection loops back to a new round's review with the reviewer's feedback.
   const review = stations.findIndex((s) => s.id === QUANTUM_SUBSTEPS[0].view);
@@ -115,6 +118,6 @@ function loopOf(stations: Station[], detail: RunDetail | null, quantum: QuantumS
   const from = stations.findIndex((s) => s.id === '5-interactions');
   const to = stations.findIndex((s) => s.id === '7-restructure');
   if (from < 0 || to < 0) return null;
-  const revs = detail ? revisionsOf(detail, '5-interactions') : [];
+  const revs = detail ? loopRevisions(detail) : [];
   return { from, to, label: revs.length > 1 ? `↻ rev ${revs.join(' → ')}` : '↻ loop' };
 }

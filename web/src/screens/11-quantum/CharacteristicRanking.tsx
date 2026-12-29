@@ -17,9 +17,9 @@ export function CharacteristicRanking({ ranking, components, names }: { ranking:
   return (
     <Sheet strip={['Characteristics ranked from the requirements', `${ranking.length} kinds · ${driving} driving`]}>
       <p className="m-0 border-b border-line-2 px-3.5 py-2 text-meta text-ink-2">
-        Ranked by: (1) the highest BA priority of its sources, the NFRs and constraints that state it (a functional requirement is not a source;
+        Ranked by: (1) the highest priority the Solution Architect gave its sources, the NFRs and constraints that state it (a functional requirement is not a source;
         a kind with no source comes after those that have one), (2) step 6 records that affect boundaries, dependencies or coordination,
-        (3) the number of sources, (4) of those, the ones with a number, (5) components it applies to. Only BA text counts as evidence.
+        (3) the number of sources, (4) of those, the ones with a number, (5) components it applies to. Only what the Solution Architect wrote counts as evidence.
         When some records of a kind affect structure, (1), (3), (4) and (5) read only those.
       </p>
       <ol className="m-0 grid list-none gap-px bg-line-2 p-0">

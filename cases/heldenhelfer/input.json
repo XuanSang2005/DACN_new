@@ -1,0 +1,358 @@
+{
+  "schema_version": "1.0.0",
+  "title": "Heldenhelfer",
+  "context": "Volunteers and civic organizations need one accessible platform for discovering clubs, administering memberships and coordinating digital collaboration without exposing private club information.",
+  "actors": [
+    "HELD Administrator",
+    "HELD Member",
+    "Club Administrator",
+    "Club Member",
+    "Unauthenticated Visitor"
+  ],
+  "functional_requirements": [
+    {
+      "id": "FR-001",
+      "text": "An unauthenticated visitor shall be able to view an overview of all clubs without seeing private club usage data.",
+      "priority": null,
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-002",
+      "text": "A club administrator shall be able to edit the club for which that user has administrator privileges.",
+      "priority": null,
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-003",
+      "text": "A club member shall be able to access the functions and resources of that member's club without being able to change club-specific configuration.",
+      "priority": null,
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-004",
+      "text": "A HELD administrator shall be able to change or delete any club while remaining unable to inspect unrestricted private data belonging to that club.",
+      "priority": null,
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-005",
+      "text": "Authorized users shall be able to create, read, update and delete clubs and invite members to clubs.",
+      "priority": null,
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-006",
+      "text": "Each club shall provide separate shared file-and-folder areas for administrators and for all club members.",
+      "priority": null,
+      "acceptance_criteria": []
+    },
+    {
+      "id": "FR-007",
+      "text": "Authenticated club users shall be provided with a community discussion area.",
+      "priority": null,
+      "acceptance_criteria": []
+    }
+  ],
+  "non_functional_requirements": [
+    {
+      "id": "NFR-SEC-001",
+      "text": "A member shall not be able to see email addresses of members who are outside that member's club.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-SEC-002",
+      "text": "Unauthorized direct access to a protected page shall be denied and the attempt shall be logged.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-001",
+      "text": "Users with disabilities shall be able to use all functions of the portal.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-002",
+      "text": "The applications shall provide clear error messages that help users resolve errors.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-AVL-001",
+      "text": "The application shall be available at least 99 percent of the time within a year.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-PERF-001",
+      "text": "After a visitor changes sorting or filtering of the public club list, an up-to-date table shall be returned within one second.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-SCA-001",
+      "text": "The digital collaboration capability shall remain accessible, available and efficient while growing to 1000 users within five years.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-SCA-002",
+      "text": "The platform capabilities other than digital collaboration shall remain accessible, available and efficient while growing to 100000 users within ten years.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-DEP-001",
+      "text": "A part of the application shall be updatable within ten minutes without a user noticing an interruption while using the portal.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-REL-001",
+      "text": "An unusable application or service shall be restorable within fifteen minutes after an unforeseen event.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-SEC-003",
+      "text": "A club member shall be denied access to private information belonging to a club of which that member is not a member.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-COM-001",
+      "text": "A member shall be able to use the portal with an ordinary end-user device.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-COM-002",
+      "text": "A member shall be able to use the portal with a common web browser.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-SEC-004",
+      "text": "An authenticated session left unattended on a public computer shall be invalidated automatically.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-003",
+      "text": "Users shall be able to determine clearly whether created content such as clubs, forums and posts is public.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-PERF-002",
+      "text": "The upcoming-club-dates interaction shall remain responsive under normal workload.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-FUN-001",
+      "text": "Administrators shall be able to use club data created by inexperienced users without additional validation or cleansing.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-004",
+      "text": "Help functions shall not hinder an experienced portal user.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-005",
+      "text": "When an operation takes longer than one second, the application shall display a loading indicator.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-006",
+      "text": "The application shall support user input with validation and error-prevention mechanisms.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-007",
+      "text": "Users shall be able to perform all authorized activities without repeated authentication or login.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-MNT-001",
+      "text": "An administrator shall be able to change a member's authorization in one place.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-SCA-003",
+      "text": "The digital collaboration capability shall remain accessible, available and efficient while growing to 10000 users within ten years.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-MNT-002",
+      "text": "An external developer shall be able to understand and, if necessary, adapt the portal source code within one week.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-FUN-002",
+      "text": "The application shall handle two administrators editing and saving the same club concurrently and shall notify them appropriately.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-TRN-001",
+      "text": "An administrator without experience maintaining large applications shall be trainable to maintain the system and perform basic settings within one week.",
+      "priority": "should",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-REL-002",
+      "text": "If the primary persistence infrastructure fails under normal utilization, the portal shall continue operating without loss of performance.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-MNT-003",
+      "text": "Knowledgeable people shall be able to understand the portal interfaces without documentation.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-MNT-004",
+      "text": "The operations team shall be able to locate an application fault within fifteen minutes after it is reported.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-008",
+      "text": "An administrator shall be able to create a new club using no more than two screens.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-009",
+      "text": "The application shall be available in German and English.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-010",
+      "text": "A new member shall receive help text explaining the portal's processes and options.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-USA-011",
+      "text": "Users shall be redirected from the portal to third-party systems as rarely as possible.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-TRN-002",
+      "text": "A developer shall be able to port the application to a new language within one person-day when translated text files and properties are available.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "NFR-COM-003",
+      "text": "All portal functions shall be usable across screen sizes.",
+      "priority": "could",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-011",
+      "text": "Delivery is performed by two frontend developers, one backend developer, one full-stack developer, one tester, one product owner, and half-time UI/UX and Scrum Master roles.",
+      "priority": "should",
+      "acceptance_criteria": []
+    }
+  ],
+  "constraints": [
+    {
+      "id": "CON-001",
+      "text": "Backend services shall use Python.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-002",
+      "text": "Web user interfaces shall use TypeScript.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-003",
+      "text": "Relational data shall use PostgreSQL.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-004",
+      "text": "Event streaming shall use Kafka.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-005",
+      "text": "REST backend services shall use FastAPI.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-006",
+      "text": "Web user interfaces shall use React or a React-based framework.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-007",
+      "text": "Monitoring and logging shall use Grafana, Prometheus and Loki.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-008",
+      "text": "The deployment environment shall use Kubernetes.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-009",
+      "text": "The system shall be hosted on Open Telekom Cloud for data-protection reasons.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-010",
+      "text": "The application and all used frameworks and tools shall be open source.",
+      "priority": "must",
+      "acceptance_criteria": []
+    },
+    {
+      "id": "CON-012",
+      "text": "The implementation period is six months, so rapid feature delivery is prioritized over excessive implementation detail.",
+      "priority": "must",
+      "acceptance_criteria": []
+    }
+  ],
+  "design_preferences": {
+    "metric_priorities": [
+      "response_time_p95",
+      "scaling_gain",
+      "sustainable_throughput",
+      "cpu_utilisation"
+    ]
+  },
+  "operating_conditions": {
+    "critical_scenarios": null,
+    "expected_load": null,
+    "peak_load": null,
+    "data_volume": null,
+    "growth": null,
+    "resource_budget": null
+  }
+}

@@ -8,6 +8,8 @@ interface Candidate {
   chosen: boolean;
   /** The last input given was not JSON. */
   invalid: boolean;
+  /** The form it was opened in has changes that this input does not have. */
+  ahead: boolean;
   /** Step 0's verdict; null while it is being checked. */
   check: Check | null;
   /** The input could not be loaded or checked. */
@@ -18,9 +20,10 @@ interface Candidate {
   busy: string | null;
 }
 
-export function blockedBy({ chosen, invalid, check, failed, nameError, busy }: Candidate): string | null {
+export function blockedBy({ chosen, invalid, ahead, check, failed, nameError, busy }: Candidate): string | null {
   if (invalid) return 'The input is not valid JSON.';
   if (!chosen) return 'Choose an input to run.';
+  if (ahead) return 'The form has changes that are not in this input: open it and check them first.';
   if (failed) return 'The input could not be checked.';
   if (!check) return 'Checking the input…';
   if (!check.ok) return `Fix ${plural(check.findings.filter((f) => f.severity === 'blocking').length, 'finding')} to run.`;

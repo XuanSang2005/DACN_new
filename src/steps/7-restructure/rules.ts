@@ -1,4 +1,5 @@
 import type { Finding, Severity } from '../../contracts/finding.js';
+import type { InteractionRecord } from '../../contracts/interactions.js';
 import type { Basis } from '../../contracts/model.js';
 import type { PatchOp, RejectReason } from '../../contracts/patch.js';
 import {
@@ -132,6 +133,8 @@ const REJECTION: Record<RejectReason, string> = {
   duplicate_pair: 'adds a dependency between two components that are already linked in that direction',
   same_responsibility: 'merges a responsibility into itself',
   unknown_relationship: 'drops a dependency that is no longer in the model',
+  same_component: 'merges a component into itself',
+  no_change: 'changes nothing',
 };
 
 export function rejected(at: string, reason: RejectReason): StepFinding {
@@ -177,11 +180,13 @@ export interface PatchContext {
   operationIds: ReadonlySet<string>;
   /** The responsibilities of the model by id: a merge needs what each says and what it rests on. */
   responsibilities: ReadonlyMap<string, { text: string; basis: Basis }>;
-  relationshipIds: ReadonlySet<string>;
+  /** The dependencies of the model. */
+  relationships: readonly Pick<InteractionRecord, 'id' | 'from' | 'to' | 'sourceRequirementIds'>[];
   requirementIds: ReadonlySet<string>;
   issueIds: ReadonlySet<string>;
-  /** The issues among them that are dependency cycles. */
+  /** The issues among them that are dependency cycles, and those that are comments of the reviewer. */
   cycleIds: ReadonlySet<string>;
+  reviewerIds: ReadonlySet<string>;
   /** First number free for a new component id: C<n>. */
   nextComponent: number;
 }
@@ -272,6 +277,8 @@ export function checkPatch(lists: Record<PatchList, unknown[]>, context: PatchCo
   const planned: PlannedChange[] = [];
   const findings: StepFinding[] = [];
   const newIds = new Map<string, string>();
+  /** The responsibilities and dependencies this answer says anew. */
+  const reworded = new Set<string>();
   let nextComponent = context.nextComponent;
 
   for (const list of Object.keys(SCHEMAS) as PatchList[]) {
@@ -313,6 +320,10 @@ export function checkPatch(lists: Record<PatchList, unknown[]>, context: PatchCo
         if (replaced[field] !== undefined) own(RULES.UNKNOWN_VALUE, `${at}/${field}`, `Field '${field}' held ${replaced[field]}, which is not one of the offered values, so it was replaced by unknown.`);
       }
       if (issueIds.length === 0) own(RULES.NO_ISSUE, `${at}/issueIds`, "Field 'issueIds' is empty, so the change answers no open issue.");
+      // Only a comment of the reviewer has a listed record said in other words (ADR 0023). There is no list for that and no room for
+      // one (contract.ts PATCH_LISTS), so the two lists that add a responsibility or a dependency name the listed one.
+      // A pass with a comment has no other issue, so a record that names none is about it too.
+      const onComment = context.reviewerIds.size > 0 && issueIds.every((id) => context.reviewerIds.has(id));
 
       let op: PatchOp;
       switch (list) {
@@ -343,8 +354,9 @@ export function checkPatch(lists: Record<PatchList, unknown[]>, context: PatchCo
           }
           const gone = context.responsibilities.get(r.responsibilityId)!;
           const kept = context.responsibilities.get(r.intoResponsibilityId)!;
-          if ((gone.basis === 'unknown') !== (kept.basis === 'unknown')) {
-            // One sentence cannot be both confirmed and assumed (ADR 0003), so the overlap is kept on purpose.
+          if ((gone.basis === 'unknown') !== (kept.basis === 'unknown') && !onComment) {
+            // One sentence cannot be both confirmed and assumed (ADR 0003), so the overlap is kept on purpose. The reviewer may
+            // decide otherwise: the merged one then rests on the assumption (core/patch.ts mergedBasis).
             const [assumed, stated] = gone.basis === 'unknown' ? [gone, kept] : [kept, gone];
             own(RULES.MERGE_ASSUMPTION, at, `Fields 'responsibilityId' and 'intoResponsibilityId' hold ${r.responsibilityId} and ${r.intoResponsibilityId}; one rests on an assumed answer and the other does not, so they were not merged.`);
             findings.push(...pending);
@@ -357,6 +369,19 @@ export function checkPatch(lists: Record<PatchList, unknown[]>, context: PatchCo
           break;
         }
         case 'addResponsibilities': {
+          if (onComment && context.responsibilities.has(r.componentId)) {
+            if (reworded.has(r.componentId)) return drop(RULES.REJECTED, 'componentId', `Field 'componentId' holds ${r.componentId}, which an earlier record of the same answer says anew, so this one was not applied.`);
+            reworded.add(r.componentId);
+            // Merged into by the same answer: the new words are the sentence of the merge, which keeps the sources and the label of both.
+            const merges = planned.flatMap((p) => (p.op?.op === 'merge_responsibility' && p.op.into === r.componentId ? [p.op] : []));
+            if (merges.length > 0) {
+              for (const merge of merges) merge.text = r.text;
+              findings.push(...pending);
+              return;
+            }
+            op = { op: 'edit_responsibility', responsibilityId: r.componentId, text: r.text, sourceRequirementIds: requirementIds.length === 0 ? null : requirementIds, basis: r.basis };
+            break;
+          }
           const owner = component('componentId');
           if (owner === null) return;
           op = { op: 'add_responsibility', componentId: owner, text: r.text, sourceRequirementIds: requirementIds, basis: r.basis };
@@ -373,12 +398,22 @@ export function checkPatch(lists: Record<PatchList, unknown[]>, context: PatchCo
           if (from === null) return;
           const to = component('to');
           if (to === null) return;
+          // Its mode is not asked here, so it stays. Nor does the prompt show its sources, so none of them is dropped.
+          const listed = context.relationships.find((x) => x.from === from && x.to === to);
+          if (onComment && listed !== undefined && !reworded.has(listed.id)) {
+            reworded.add(listed.id);
+            op = { op: 'edit_relationship', relationshipId: listed.id, capability: r.capability, mode: null, sourceRequirementIds: [...new Set([...listed.sourceRequirementIds, ...requirementIds])], basis: r.basis, rationale: r.rationale };
+            break;
+          }
           op = { op: 'add_relationship', from, to, capability: r.capability, sourceRequirementIds: requirementIds, basis: r.basis, mode: r.mode, rationale: r.rationale };
           break;
         }
         case 'dropRelationships': {
-          if (!context.relationshipIds.has(r.relationshipId)) {
+          if (!context.relationships.some((x) => x.id === r.relationshipId)) {
             return drop(RULES.UNKNOWN_RELATIONSHIP, 'relationshipId', `Field 'relationshipId' holds ${r.relationshipId}, which is not a dependency of the model, so the change was dropped.`);
+          }
+          if (reworded.has(r.relationshipId)) {
+            return drop(RULES.REJECTED, 'relationshipId', `Field 'relationshipId' holds ${r.relationshipId}, which 'addRelationships' of the same answer says anew, so it was reworded and not dropped.`);
           }
           op = { op: 'drop_relationship', relationshipId: r.relationshipId };
           break;

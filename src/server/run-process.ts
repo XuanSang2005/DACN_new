@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
-import { closeRun } from '../store/run-end.js';
+import { closeRun, GONE } from '../store/run-end.js';
 import { runOf, type RunStore, type Summary } from '../store/run-store.js';
 
 // Is the process a run's summary names still the one that runs it? Its number does not say: the system gives the number of a
@@ -56,8 +56,7 @@ export async function closeDeadRuns(store: RunStore, command: CommandOf = comman
   const closed: string[] = [];
   for (const run of await store.listRunning()) {
     if (await isRunning(run, command)) continue;
-    const error = 'Its process is gone: it was killed, or the computer or the server went down.';
-    if (await closeRun(runOf(store, run.caseName, run.runId), { status: 'stopped', error, at: null })) closed.push(`${run.caseName}/${run.runId}`);
+    if (await closeRun(runOf(store, run.caseName, run.runId), { status: 'stopped', error: GONE, at: null })) closed.push(`${run.caseName}/${run.runId}`);
   }
   return closed;
 }

@@ -1,0 +1,2 @@
+# The source CSV from the original handoff stores CRLF records.
+model_A_style_quality.csv whitespace=cr-at-eol

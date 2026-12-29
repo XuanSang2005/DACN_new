@@ -9,11 +9,12 @@ import { runFindings } from '../../records/findings';
 import { useRun } from '../../run/context';
 import { Button, Chevron, cx } from '../../ui';
 import { DrawerFindings } from './DrawerFindings';
+import { RevisionsTab } from './RevisionsTab';
 
 // The records behind the drawn model, opened from the bar under the diagram: one table at a time
 // in a drawer that takes room from the diagram instead of covering it.
 
-export type RecordTab = 'components' | 'dependencies' | 'mapping' | 'scenarios' | 'findings';
+export type RecordTab = 'components' | 'dependencies' | 'mapping' | 'scenarios' | 'findings' | 'revisions';
 
 interface RecordsDrawerProps {
   model: Model;
@@ -27,9 +28,12 @@ interface RecordsDrawerProps {
   onTab: (tab: RecordTab | null) => void;
   focus: string | null;
   onFocus: (id: string | null) => void;
+  /** The earlier revision whose drawing is on screen; null for the current one. */
+  shown: number | null;
+  onShow: (revision: number | null) => void;
 }
 
-export function RecordsDrawer({ model, mapping, interactions, counts, tab, onTab, focus, onFocus }: RecordsDrawerProps) {
+export function RecordsDrawer({ model, mapping, interactions, counts, tab, onTab, focus, onFocus, shown, onShow }: RecordsDrawerProps) {
   const { detail } = useRun();
   const names = new Map(model.components.map((c) => [c.id, c.name]));
   const findings = runFindings(detail.findings, model.revision);
@@ -41,6 +45,7 @@ export function RecordsDrawer({ model, mapping, interactions, counts, tab, onTab
     { id: 'scenarios', label: 'Scenarios', count: interactions ? interactions.scenarios.length : '…' },
     // Those of the drawn revision; the drawer lists earlier ones behind a revision switch.
     { id: 'findings', label: 'Findings', count: current },
+    ...(detail.revisions?.length ? [{ id: 'revisions' as const, label: 'Revisions', count: detail.revisions.length }] : []),
   ];
 
   return (
@@ -52,7 +57,8 @@ export function RecordsDrawer({ model, mapping, interactions, counts, tab, onTab
           {tab === 'dependencies' && <DependencyTable relationships={model.relationships} names={names} limit={40} />}
           {tab === 'mapping' && (mapping ? <MappingTable mappings={mapping.mappings} names={names} limit={40} /> : <Loading />)}
           {tab === 'scenarios' && (interactions ? <ScenarioTable scenarios={interactions.scenarios} names={names} limit={30} /> : <Loading />)}
-          {tab === 'findings' && <DrawerFindings findings={findings} revision={model.revision} />}
+          {tab === 'findings' && <DrawerFindings key={model.revision} findings={findings} revision={model.revision} />}
+          {tab === 'revisions' && <RevisionsTab key={model.revision} shown={shown} onShow={onShow} />}
         </section>
       )}
       <BottomBar>

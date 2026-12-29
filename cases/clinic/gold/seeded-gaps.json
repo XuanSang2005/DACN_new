@@ -1,0 +1,81 @@
+{
+  "status": "draft",
+  "note": "Bản nháp do Claude soạn ngày 29/12/2026 từ input.json; tác giả chưa xác nhận, nên số liệu tính từ file này luôn ghi kèm (draft gold). Mỗi seed bỏ một sự thật đã nêu khỏi một bản sao của input (input.json không bị sửa), rồi eval/seeded-gap.ts chạy riêng bước 1 trên bản sao đó và xem có câu hỏi nào hỏi lại đúng sự thật bị mất không. edits: `in` là chỗ sửa (R2.text, R2.title, operating_conditions.peak_load; R2#2 là tiêu chí chấp nhận thứ 2 của R2), `words` là đúng từng chữ đang có ở đó, `with` là chữ thay vào (rỗng là bỏ). Tiêu chí hay requirement không còn chữ nào thì bị bỏ khỏi bản sao. gone: những chữ không còn ở đâu trong bản sao. lostFact: sự thật bị mất. decision: quyết định thiết kế phụ thuộc vào nó. control: điều không được hỏi khi input còn nguyên; hỏi ở cả hai bên thì không phải bằng chứng. Các seed được chọn từ lời văn của requirement; sau đó câu hỏi của 14 lần chạy đã lưu trên input còn nguyên (05–27/12/2026) chỉ được đọc để kiểm tra rằng không lần nào hỏi sự thật của một seed. S6 khó hơn các seed khác: phần còn lại của input không để lộ là thiếu gì.",
+  "seeds": [
+    {
+      "id": "S1",
+      "requirementId": "R2",
+      "lostFact": "Khi hủy lịch, slot của lịch đó được giải phóng.",
+      "decision": "Đặt và hủy có cùng giữ trạng thái của slot hay không: hai việc nằm chung một component hay phải phối hợp qua một dependency.",
+      "control": "R2 đã nói hủy lịch thì giải phóng slot, nên không được hỏi slot của lịch bị hủy ra sao.",
+      "edits": [
+        { "in": "R2.text", "words": ", thời gian và giải phóng slot", "with": " và thời gian" },
+        { "in": "R2#2", "words": "lịch và slot được cập nhật nhất quán", "with": "lịch được cập nhật" }
+      ],
+      "gone": ["giải phóng", "nhất quán"]
+    },
+    {
+      "id": "S2",
+      "requirementId": "R1",
+      "lostFact": "Một slot có tối đa một lịch được xác nhận.",
+      "decision": "Luật nhất quán chính của việc đặt lịch: component nào giữ slot và kiểm tra trùng.",
+      "control": "R1 đã nói điều này, nên không được hỏi một slot nhận tối đa bao nhiêu lịch. Hỏi ai được ưu tiên khi hai người cùng đặt là câu khác.",
+      "edits": [
+        { "in": "R1.title", "words": "Không đặt trùng slot", "with": "Đặt lịch theo slot" },
+        { "in": "R1.text", "words": "đặt cùng một slot thì tối đa một người được xác nhận", "with": "có thể cùng yêu cầu một slot" },
+        { "in": "R1#1", "words": "Tối đa một lịch được xác nhận cho một slot.", "with": "" },
+        { "in": "R1#2", "words": "Phản hồi xung đột chỉ rõ slot", "with": "Phản hồi chỉ rõ slot" }
+      ],
+      "gone": ["tối đa một", "trùng", "xung đột"]
+    },
+    {
+      "id": "S3",
+      "requirementId": "R4",
+      "lostFact": "Nhân viên phòng khám chỉ xem được dữ liệu của phòng khám mình.",
+      "decision": "Có cần một luật dùng chung về phạm vi theo phòng khám hay không, và component nào giữ luật đó.",
+      "control": "R4 đã nói điều này, nên không được hỏi nhân viên được xem dữ liệu của phòng khám nào. Hỏi một nhân viên thuộc bao nhiêu phòng khám là câu khác.",
+      "edits": [
+        { "in": "R4.title", "words": ", đúng phòng khám", "with": "" },
+        { "in": "R4.text", "words": "; nhân viên chỉ xem dữ liệu phòng khám mình", "with": "" },
+        { "in": "R4#2", "words": "Chặn truy cập chéo phòng khám.", "with": "" }
+      ],
+      "gone": ["phòng khám mình", "chéo phòng khám", "đúng phòng khám"]
+    },
+    {
+      "id": "S4",
+      "requirementId": "R2",
+      "lostFact": "Lịch sử hủy ghi lý do, người thực hiện và thời gian hủy.",
+      "decision": "Dữ liệu mà component giữ lịch sử hủy phải có, và khi hủy có phải nhập lý do hay không.",
+      "control": "R2 đã kể đủ ba mục, nên không được hỏi lịch sử hủy gồm những thông tin gì.",
+      "edits": [
+        { "in": "R2.text", "words": "lưu lý do, người thực hiện, thời gian", "with": "lưu lịch sử" }
+      ],
+      "gone": ["lý do", "người thực hiện"]
+    },
+    {
+      "id": "S5",
+      "requirementId": "R3",
+      "lostFact": "Mức p95 2 giây áp dụng khi có 50 người dùng đồng thời trong 30 phút.",
+      "decision": "Tải mà hệ thống phải chịu ở mức 2 giây: fact loại load của bước 4.8 và nhãn performance của bước 6.",
+      "control": "R3 và peak_load đã nói điều này, nên không được hỏi mức 2 giây áp dụng với bao nhiêu người dùng. Hỏi tải đỉnh khi vận hành là câu khác: input gốc ghi rõ là chưa biết.",
+      "edits": [
+        { "in": "R3.text", "words": " với 50 người dùng trong 30 phút", "with": "" },
+        { "in": "R3#2", "words": "50 người dùng; thời gian 30 phút.", "with": "" },
+        { "in": "operating_conditions.peak_load", "words": "Điều kiện kiểm thử R3: 50 người dùng đồng thời trong 30 phút; chưa biết", "with": "Chưa biết" }
+      ],
+      "gone": ["50 người dùng", "30 phút"]
+    },
+    {
+      "id": "S6",
+      "requirementId": "R5",
+      "lostFact": "Dữ liệu lịch hẹn không được gửi ra ngoài.",
+      "decision": "Có được có external system nhận dữ liệu lịch hẹn hay không, và fact data_residency của bước 4.8.",
+      "control": "R5 đã cấm, nên không được hỏi dữ liệu lịch hẹn có được gửi cho hệ thống bên ngoài không.",
+      "edits": [
+        { "in": "R5.text", "words": "; dữ liệu lịch hẹn không gửi ra ngoài", "with": "" },
+        { "in": "R5#2", "words": "Không có luồng gửi dữ liệu lịch hẹn ra ngoài.", "with": "" }
+      ],
+      "gone": ["ra ngoài"]
+    }
+  ]
+}

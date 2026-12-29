@@ -29,6 +29,7 @@ function gate(p: QuantumProgress): StageLine | null {
 export function refinementStation(stage: StageMeta, detail: RunDetail | null, view: ViewId): Station {
   const p = refinementProgress(detail);
   const line: StageLine = p.revision === null ? ['idle', 'not started', 'muted']
+    : p.making ? ['running', `making rev ${p.revision + 1}`, 'accent']
     : p.decision === 'reject' ? ['failed', `rejected · rev ${p.revision}`, 'bad']
     : p.decision === 'accept' ? ['done', `accepted · rev ${p.revision}`, 'muted']
     : ['waiting', 'accept or reject', 'wait'];

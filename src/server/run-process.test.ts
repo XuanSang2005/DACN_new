@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { MemoryRunStore } from '../store/memory-run-store.js';
+import { revisingSummary } from '../store/run-end.js';
 import { runOf } from '../store/run-store.js';
 import { closeDeadRuns, commandOf, isRunning, type CommandOf } from './run-process.js';
 
@@ -62,5 +63,15 @@ describe('closeDeadRuns', () => {
     // Nobody saw when it ended: no time is made up, or the history would say that it took days.
     expect(dead).not.toHaveProperty('finishedAt');
     expect(await runOf(store, 'clinic', 'done').summary()).toMatchObject({ status: 'done' });
+  });
+
+  it('a run a comment was being carried out on is what it was before, and says what became of the comment (ADR 0023)', async () => {
+    const store = new MemoryRunStore();
+    const run = runOf(store, 'clinic', 'r1');
+    const built = { phase: 'build', status: 'done', startedAt: '2026-12-20T10:00:00.000Z', rows: [] };
+    await run.writeSummary({ ...revisingSummary(built, 3, '2026-12-29T09:00:00.000Z'), pid: 78 });
+    await run.writeJson('model.json', { revision: 2 });
+    expect(await closeDeadRuns(store, async () => null)).toEqual(['clinic/r1']);
+    expect(await run.summary()).toEqual({ ...built, revisionFailed: { revision: 3, error: expect.stringContaining('process is gone'), at: '2026-12-29T09:00:00.000Z' } });
   });
 });

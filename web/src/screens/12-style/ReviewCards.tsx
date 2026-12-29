@@ -31,6 +31,8 @@ export function ReviewCards({ rec, computed, saved, groups, names, style }: Prop
   const unfinished = cards.filter((c) => { const d = draftOf(cardKey(c), c); return touched(d) && missing(d).length > 0; });
   const open = cards.filter((c) => c.required && !c.answered).length;
   const error = style.error?.action === 'answers' ? style.error : null;
+  // Without enough evidence the way on is without a style, so the cards wait folded.
+  const thin = rec.state === 'NOT_ENOUGH_EVIDENCE';
   const findings = (style.status?.findings ?? []).filter((f) => isReviewFinding(f.ruleId));
   const busy = style.busy === 'answers' || style.running;
 
@@ -42,12 +44,13 @@ export function ReviewCards({ rec, computed, saved, groups, names, style }: Prop
 
   return (
     <Sheet strip={['Review cards (L2-V)', `${plural(cards.length, 'card')} · ${open} required open`]}>
+      {thin && <p className="m-0 border-b border-line-2 px-3.5 py-2.5 text-meta text-ink-2">The evidence is too thin to recommend a style. Answer these cards only if you mean to approve a bundle all the same.</p>}
       <ol className="m-0 grid list-none gap-px bg-line-2 p-0">
         {cards.map((card) => {
           const key = cardKey(card);
           return (
             <li key={card.id} className="bg-sheet">
-              <details open={card.required && !card.answered}>
+              <details open={!thin && card.required && !card.answered}>
                 <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-2.5 gap-y-1 px-3.5 py-2">
                   {card.required && <span className="rounded-[2px] border border-wait px-1.5 font-mono text-tag uppercase text-wait">required</span>}
                   <b>{styleName(card.l1)} × {card.quantumId}</b>

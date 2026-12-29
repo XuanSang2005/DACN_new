@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmt3, quantumMembers, reasonLabel, styleName } from './names';
+import { assumptionText, fmt3, quantumMembers, reasonLabel, sharePct, styleName } from './names';
 
 describe('stage 4.6 names', () => {
   it('writes style ids as readable names', () => {
@@ -15,6 +15,14 @@ describe('stage 4.6 names', () => {
     expect(fmt3(null)).toBe('–');
     expect(reasonLabel('AGREE')).toBe('Agree with the card');
     expect(reasonLabel('RC3')).toBe('RC3');
+  });
+  it('rounds a share down, so one below a limit never reads as the limit', () => {
+    expect([0.499, 0.5, 1 / 3, 0.29].map(sharePct)).toEqual(['49 %', '50 %', '33 %', '29 %']);
+  });
+  it('writes the assumptions of the stage in words, and leaves one it does not know as it is', () => {
+    expect(assumptionText('QUANTUM_IS_DEPLOYMENT_UNIT')).toBe('Each quantum is deployed as one unit.');
+    expect(assumptionText('DISTRIBUTED_WITH_ONE_QUANTUM: Two teams: one per part.')).toBe('The distributed styles are ranked although there is one quantum. Reason given: Two teams: one per part.');
+    expect(assumptionText('SOMETHING_NEW')).toBe('SOMETHING_NEW');
   });
   it('names the components of a quantum from the profile groups', () => {
     const names = new Map([['C1', 'Booking'], ['C2', 'Billing']]);

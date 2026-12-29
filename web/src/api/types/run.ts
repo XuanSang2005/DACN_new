@@ -8,7 +8,8 @@ export type Severity = 'blocking' | 'warning' | 'info';
 export interface Job {
   caseName: string;
   runId: string;
-  phase: 'clarify' | 'build';
+  /** `revise`: another revision of a model that is there, from the reviewer's comment. */
+  phase: 'clarify' | 'build' | 'revise';
   startedAt: string;
 }
 /** `owned` false: a shared example case, not the user's own. Absent from older servers. */
@@ -16,8 +17,16 @@ export interface CaseBrief { name: string; title: string; requirements: number; 
 
 /** The signed-in user (/api/auth/me). */
 export interface User { id: string; email: string | null; name: string; avatarUrl: string | null }
-/** The ways to sign in the server offers (/api/auth/providers). */
-export interface Providers { password: boolean; github: boolean }
+/** The ways to sign in the server offers (/api/auth/providers). `invitation`: a new account needs the invitation code; absent when it does not. */
+export interface Providers { password: boolean; github: boolean; invitation?: boolean }
+/** What is left of the runs of a day (/api/quota): of the user's own limit, or of the whole server's when that is nearer. */
+export interface Quota {
+  of: 'user' | 'server';
+  limit: number;
+  left: number;
+  /** When the next run can start; null when it can now. */
+  nextAt: string | null;
+}
 export interface RunBrief {
   run: string;
   state: RunState;

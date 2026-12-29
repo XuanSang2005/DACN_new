@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunDetail, RunSummary } from '../api/types';
-import { built, detail, row } from '../pipeline/track.fixtures';
+import { built, detail, revised, row } from '../pipeline/track.fixtures';
 import { failureOf, plainReason } from './failure';
 
 const network = { step: '1-clarify', findings: [{ ruleId: 'LLM-NETWORK-ERROR', severity: 'blocking' as const, path: '', message: 'Network error calling the LLM provider: fetch failed.' }] };
@@ -34,10 +34,20 @@ describe('failureOf', () => {
     for (const state of ['failed', 'interrupted'] as const) {
       const f = failureOf({ ...built, state })!;
       expect(f.recovery, state).toBe('start-again');
-      expect(f.hint, state).toContain('stays as it is');
+      expect(f.hint, state).toContain('stays as it is until you change it in the review');
       expect(f.hint, state).toContain('start a new run with its answers');
       expect(f.hint, state).not.toContain('on the same run');
     }
+  });
+
+  it('a revision that was not made is not a failure of the run: its model is as it was, and the review card says why', () => {
+    const revisionFailed = { revision: 3, error: 'The LLM provider did not answer in time.', at: '2026-12-29T03:22:00.000Z' };
+    expect(failureOf({ ...revised, state: 'failed', phase: 'revise' })).toBeNull();
+    expect(failureOf({ ...revised, state: 'interrupted', revisionFailed })).toBeNull();
+    // The build itself had ended on a finding, or without a drawing: that still holds.
+    const blocked = { ...built, state: 'failed' as const, revisionFailed, model: { ...built.model!, stopped: 'blocked' } };
+    expect(failureOf(blocked)).not.toBeNull();
+    expect(failureOf({ ...built, state: 'failed', hasSvg: false, revisionFailed })).not.toBeNull();
   });
 
   it('says how the run ended as it was recorded, not what an older line of the log says', () => {

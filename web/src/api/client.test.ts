@@ -25,12 +25,41 @@ describe('api client', () => {
     await expect(api.quantumRound('clinic', 'r1', {} as never)).rejects.toMatchObject({ status: 422 });
   });
 
+  it('sends a draft of the model as a whole; what does not fit comes back as data, a run that has gone on as an error', async () => {
+    const edits = [{ op: 'drop_relationship' as const, relationshipId: 'REL1' }];
+    answer(201, { revision: 4, changes: [], findings: [] });
+    expect(await api.revise('clinic', 'r1', { base: 3, note: 'why', edits })).toMatchObject({ revision: 4 });
+    expect(vi.mocked(fetch).mock.calls[0]).toEqual(['/api/cases/clinic/runs/r1/revisions', expect.objectContaining({ method: 'POST', body: JSON.stringify({ base: 3, note: 'why', edits }) })]);
+    answer(422, { error: 'It does not fit.', findings: [{ ruleId: 'X', path: '/edits/0' }] });
+    const refused = await api.revise('clinic', 'r1', { base: 3, note: 'why', edits });
+    expect([refused.revision, refused.findings.map((f) => f.path)]).toEqual([undefined, ['/edits/0']]);
+    answer(409, { error: 'Revision 3 is not the current one.' });
+    await expect(api.revise('clinic', 'r1', { base: 3, note: 'why', edits })).rejects.toMatchObject({ status: 409, message: 'Revision 3 is not the current one.' });
+  });
+
+  it('sends a comment to be made into a revision, and knows where the drawing of one is', async () => {
+    answer(202, { revision: 4, job: { phase: 'revise' } });
+    expect(await api.reviseFromComment('clinic', 'r1', { base: 3, comment: 'Split it.' })).toMatchObject({ revision: 4 });
+    expect(vi.mocked(fetch).mock.calls[0]![0]).toBe('/api/cases/clinic/runs/r1/revisions/comment');
+    expect(api.revisionSvgUrl('clinic', 'r 1', 3)).toBe('/api/cases/clinic/runs/r%201/revisions/3/diagram.svg');
+  });
+
   it('tells an artefact that was not written from a request that failed', async () => {
     answer(404, { error: 'not found' });
     expect(await api.file('clinic', 'r1', '2-workflows/output.json')).toBeNull();
     answer(500, { error: 'x' });
     await expect(api.file('clinic', 'r1', '2-workflows/output.json')).rejects.toMatchObject({ status: 500, message: 'HTTP 500 for 2-workflows/output.json.' });
     expect(api.fileUrl('clinic', 'r 1', 'console.log')).toBe('/api/cases/clinic/runs/r%201/files/console.log');
+  });
+
+  it('sends the invitation code in the body of a POST, never in an address', async () => {
+    answer(200, { url: 'https://github.com/login/oauth/authorize' });
+    await api.auth.githubSignup('blue-Heron-41');
+    await api.auth.signup({ email: 'a@b.co', password: 'secret', code: 'blue-Heron-41' });
+    const sent = vi.mocked(fetch).mock.calls;
+    expect(sent.map(([path, init]) => [path, init?.method, JSON.parse(String(init?.body)).code])).toEqual([
+      ['/api/auth/github', 'POST', 'blue-Heron-41'], ['/api/auth/signup', 'POST', 'blue-Heron-41'],
+    ]);
   });
 
   it('says what failed in words: the server\'s own, or that it cannot be reached', () => {

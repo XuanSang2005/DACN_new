@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { QuantumStatus, RoundView, RunDetail } from '../api/types';
 import { buildTrack } from './track';
-import { built, detail } from './track.fixtures';
+import { built, detail, REVISE, revised } from './track.fixtures';
 import { resolveView } from './views';
 
 // The stages with screens of their own: 4.4 to 4.8, folded or spread into their steps (4.6, 4.7, 4.8 with their status: later-stages.test.ts).
@@ -93,6 +93,14 @@ describe('buildTrack, stages 4.4 to 4.8', () => {
     expect(quality(detail({ ...built, llmReview, reviews: accepted }), 'stage-4.4-llm')).toEqual([['done', 'gate passed · 2 findings', true], ['done', 'accepted · rev 1', false]]);
     expect(quality(detail({ ...built, reviews: accepted }), 'stage-4.4-decision')[0]).toEqual(['idle', 'skipped', false]);
     expect(resolveView('stage-4.4-llm', detail(built))).toBe('stage-4.4-llm');
+  });
+
+  it('4.4 needs nobody while a comment is made into another revision', () => {
+    const making = { ...revised, state: 'running' as const, job: REVISE };
+    expect(buildTrack(making, 'result', 5).stations.find((s) => s.id === 'stage-4.4')).toMatchObject({ status: 'running', sub: 'making rev 3', subTone: 'accent' });
+    expect(buildTrack(making, 'stage-4.4-decision', 5).stations.find((s) => s.id === 'stage-4.4-decision')).toMatchObject({ status: 'idle', sub: 'making rev 3', subTone: 'muted' });
+    // The LLM check is about the revision on screen, which is still there.
+    expect(buildTrack(making, 'stage-4.4-llm', 5).stations.find((s) => s.id === 'stage-4.4-llm')).toMatchObject({ sub: 'optional · run check' });
   });
 
   it('opens 4.6 after acceptance and says where its quanta will come from, before GET .../style answers', () => {

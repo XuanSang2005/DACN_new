@@ -25,4 +25,4 @@ Report 4.3.5 lets step 7 change dependencies and asks only for "a configured rep
 - Step 7 gets more issues per pass, and the text of a large cycle is long: 9 components with 28 dependencies take about 4,000 characters.
 - A pass makes 3 calls, one more when a scenario has to be walked again (ADR 0018), when it adds a dependency (step 5 then judges its mode, ADR 0005) and when it moves an operation. `LLM_MAX_CALLS` stays 40: three passes make at most 33 on `mama-crm`.
 - A cycle left at the limit is an open issue the reviewer sees in words, with its members (`pipeline/open-issues.ts`). Runs stored before this change keep the open issues they recorded.
-- The step 7 prompt changed, so cached answers of that step do not replay. The effect on the number of cycles is not measured yet.
+- The step 7 prompt changed, so cached answers of that step do not replay. On the `mama-crm` run of 2026-12-29 (Claude Sonnet 5.6) one cycle of 3 components is left, declined with the need in each direction. The three Sonnet runs of 2026-12-27 ended with a cycle of 7, two of 4, and none.

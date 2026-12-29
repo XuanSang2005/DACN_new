@@ -23,7 +23,7 @@ import {
   type Grouping,
   type RunArtefacts,
 } from './stability-metrics.js';
-import { buildReport, parseArgs, selectRuns, toMarkdown } from './stability-report.js';
+import { BASELINE, buildReport, parseArgs, selectRuns, toMarkdown } from './stability-report.js';
 
 const input = {
   functional_requirements: [{ id: 'F1' }, { id: 'F2' }, { id: 'F3' }],
@@ -259,6 +259,15 @@ describe('options', () => {
     expect(selectRuns(runs, { ...o, model: 'opus', last: 1 }).map((r) => r.runId.slice(8, 10))).toEqual(['19']);
     expect(selectRuns(runs, { ...o, since: '2026-11-17T00:00:00.000Z' }).length).toBe(2);
     expect(selectRuns(runs, { ...o, runs: ['2026-11-16T00-00-00-000Z'] }).length).toBe(1);
+  });
+
+  it('leaves a baseline (eval/baseline.ts) out of the runs of the pipeline, unless it is named', () => {
+    const run = (runId: string, phase: string | null) => ({ runId, time: runId, models: ['m'], useCache: false, cachedRaw: [], phase });
+    const runs = [run('a', 'all'), run('b', BASELINE), run('c', null)];
+    const o = parseArgs(['clinic'])!;
+    expect(selectRuns(runs, o).map((r) => r.runId)).toEqual(['a', 'c']);
+    expect(selectRuns(runs, { ...o, last: 2 }).map((r) => r.runId)).toEqual(['a', 'c']);
+    expect(selectRuns(runs, { ...o, runs: ['b', 'c'] }).map((r) => r.runId)).toEqual(['b', 'c']);
   });
 
   it('reads a time from a run id', () => {

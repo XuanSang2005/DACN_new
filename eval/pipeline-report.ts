@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { currentRevision, revisionMapping } from '../src/pipeline/revision-artefacts.js';
+import { currentRevision, passesUpTo, revisionMapping } from '../src/pipeline/revision-artefacts.js';
 import { openRunStore } from '../src/store/pg-run-store.js';
 import { runOf, type RunHandle } from '../src/store/run-store.js';
 import { type ClarifyGold, clarifyGold, type PipelineArtefacts, type PipelineMetrics, pipelineMetrics } from './pipeline-metrics.js';
@@ -21,6 +21,10 @@ export async function load(run: RunHandle): Promise<PipelineArtefacts> {
   const selection = await run.json(`${q}/selection.json`);
   const rounds = (await run.json<{ rounds?: unknown[] }>(`${q}/rounds.json`))?.rounds?.length ?? 0;
   const round = selection?.round ?? (rounds || 1);
+  // Read as {} when it is not there, which would count as no requirement mapped; a baseline (eval/baseline.ts) has none.
+  const finalMapping = revision === null ? null : await revisionMapping(run, revision);
+  // The passes of the loop; a revision the reviewer made later (ADR 0023) is none of them.
+  const passes = (await passesUpTo(run, rev)).filter((p) => p.source.startsWith('7-restructure/'));
   const cached = (await run.ending('raw.json')).filter((a) => a.kind === 'json' && (a.value as { cached?: unknown })?.cached === true).map((a) => a.path);
   return {
     caseName: run.caseName,
@@ -30,9 +34,9 @@ export async function load(run: RunHandle): Promise<PipelineArtefacts> {
     clarify: await run.json('1-clarify/output.json'),
     workflows: await run.json('2-workflows/output.json'),
     mapping: await run.json('4-mapping/output.json'),
-    finalMapping: revision === null ? null : await revisionMapping(run, revision),
+    finalMapping: finalMapping?.mappings ? finalMapping : null,
     model: await run.json('model.json'),
-    passes: await Promise.all(Array.from({ length: rev + 1 }, (_, n) => run.json(`7-restructure/rev-${n}/output.json`))),
+    passes: Array.from({ length: rev + 1 }, (_, n) => passes.find((p) => p.on === n)?.output ?? null),
     reviews: await run.json('9-review/reviews.json'),
     quantum: {
       rounds,
@@ -73,7 +77,7 @@ export const num = (v: number | null | undefined) => (v === null || v === undefi
 const thousands = (tokens: number) => `${Math.round(tokens / 1000)}k`;
 type Coverage = NonNullable<PipelineMetrics['coverageFinal']>['criteria'];
 const coverage = (c: Coverage | undefined, systemWide = false) =>
-  !c || c.targets === 0 ? 'none in input' : `${pct(c.coveredShare)} · ${c.partial}${systemWide ? ` · ${c.systemWide}` : ''} · ${pct(c.mappedShare)}`;
+  !c ? '–' : c.targets === 0 ? 'none in input' : `${pct(c.coveredShare)} · ${c.partial}${systemWide ? ` · ${c.systemWide}` : ''} · ${pct(c.mappedShare)}`;
 const cost = (m: PipelineMetrics, stage: string) => {
   const c = m.cost[stage];
   if (!c || c.calls === 0) return '–';
@@ -87,7 +91,9 @@ export const draftMark = (gold: { draft: boolean }) => (gold.draft ? ' (draft go
 export const cycleSizes = (m: PipelineMetrics) => `${m.model?.cycles.join(', ') || '–'}${m.loop?.openCycles ? ' (open)' : ''}`;
 /** `20 → 11 → 2`: the issues step 7 was given in each pass, then those left open. */
 export const issuesPerPass = (m: PipelineMetrics) => (m.loop ? [...m.loop.issuesPerPass, m.loop.open].join(' → ') : '–');
-export const topStyle = (m: PipelineMetrics) => (m.style?.top ? `${m.style.top}${m.style.lead === null ? '' : ` (Δ${m.style.lead.toFixed(3)})`}` : '–');
+/** `layered (Δ0.006)`: the style of the first bundle and its lead in B; it says when that is a ranking without a recommendation (ADR 0021). */
+export const topStyle = (m: PipelineMetrics) => (m.style?.top
+  ? `${m.style.top}${m.style.lead === null ? '' : ` (Δ${m.style.lead.toFixed(3)})`}${m.style.state === 'NOT_ENOUGH_EVIDENCE' ? ' (not enough evidence)' : ''}` : '–');
 export const oneLabelDecides = (m: PipelineMetrics) => {
   const s = m.quantum?.labelSensitivity;
   return s ? `${s.changes.length > 0 ? 'yes' : 'no'} (${s.changes.length} of ${s.checked})` : '–';

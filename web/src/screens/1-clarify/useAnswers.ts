@@ -3,6 +3,7 @@ import { api, ApiError } from '../../api/client';
 import type { Issue } from '../../api/types';
 import { useRun } from '../../run/context';
 import { answerOf } from './answer-of';
+import { groupQuestions, type QuestionGroup } from './question-groups';
 
 // The Solution Architect's answers to step 1: what was asked, what has been chosen, typed or already sent, whether
 // the run still takes answers, and sending them (which starts steps 2-9). An answer is always
@@ -10,7 +11,9 @@ import { answerOf } from './answer-of';
 // its recommended option as an assumption (src/pipeline/answers.ts).
 
 export interface Answers {
-  /** Issues with a question for the Solution Architect. */
+  /** The questions for the Solution Architect under their headings (question-groups.ts). */
+  groups: QuestionGroup<Issue>[];
+  /** All of them, in the order they are shown. */
   asked: Issue[];
   /** Design alternatives: noted by step 1, never asked. */
   recorded: Issue[];
@@ -44,7 +47,9 @@ export function useAnswers(): Answers {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const asked = detail.issues.filter((i) => i.question !== null);
+  const questions = detail.issues.filter((i) => i.question !== null);
+  const groups = groupQuestions(questions);
+  const asked = groups.flatMap((g) => g.issues);
   const recorded = detail.issues.filter((i) => i.question === null);
   const stoppedInBuild = detail.phase === 'build' && (detail.state === 'failed' || detail.state === 'interrupted');
   const editable = detail.state === 'awaiting_answers' || (stoppedInBuild && detail.model === null);
@@ -55,7 +60,8 @@ export function useAnswers(): Answers {
   const submit = async () => {
     setSending(true);
     try {
-      await api.answer(caseName, run, asked.map((i) => ({ issueId: i.id, answer: valueOf(i) })));
+      // In the order step 1 stored them: the prompts of steps 2-7 list the answers in the order they are sent.
+      await api.answer(caseName, run, questions.map((i) => ({ issueId: i.id, answer: valueOf(i) })));
       setError(null);
       await reload();
       setDrafts((d) => ({ answers: {}, comment: d.comment })); // sent: from here on the run's own answers count
@@ -73,6 +79,7 @@ export function useAnswers(): Answers {
   };
 
   return {
+    groups,
     asked,
     recorded,
     editable,

@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { QualityKind } from '../../contracts/characteristics.js';
 import { parseCsv } from '../../core/csv.js';
-import { DISTRIBUTED_L1, L2_STYLES, STYLES, type StyleRecommendation } from './contract.js';
+import { DISTRIBUTED_L1, L2_STYLES, STYLES, type Style, type StyleRecommendation } from './contract.js';
 import { buildPool, EMPTY_CONTEXT } from './evidence.js';
-import { BOOK_SOURCE_ID, canon, ENGINE_CASE_IDS, KNOWLEDGE_DIR, knownCharacteristic, lambda, loadKnowledge, loadParams, PARAM_KEYS } from './knowledge.js';
+import { BOOK_SOURCE_ID, canon, ENGINE_CASE_IDS, ENGINE_MODEL_A_SOURCES, KNOWLEDGE_DIR, knownCharacteristic, lambda, loadKnowledge, loadParams, PARAM_KEYS } from './knowledge.js';
 import { NO_WINNER } from './rank.js';
 import { RULES } from './rules.js';
 import { decide, recommendationHash, recommendStyles } from './step.js';
@@ -17,8 +17,8 @@ import type { Knowledge } from './knowledge.js';
 // system weights as the mean of the quanta's (no S0, no structural fit), stored in knowledge/style-selection/worked-example/
 // by `parity_oracle.py <engine dir> --worked-example`.
 
-// The worked example and the numbers below come from the Python engine, which saw practice cases PC01-PC19 only.
-const k = loadKnowledge(KNOWLEDGE_DIR, { caseIds: ENGINE_CASE_IDS });
+// The worked example and the numbers below come from the Python engine, which saw practice cases PC01-PC19 and one Model A source only.
+const k = loadKnowledge(KNOWLEDGE_DIR, { caseIds: ENGINE_CASE_IDS, modelASources: ENGINE_MODEL_A_SOURCES });
 // The worked example and the parity fixture were computed by the Python engine on the v3 compatibility table.
 // They check the math, so they keep that table (parity/style_compatibility_v3.csv); the live table is v4.
 const kV3 = { ...k, compat: new Map(parseCsv(readFileSync(join(KNOWLEDGE_DIR, 'parity', 'style_compatibility_v3.csv'), 'utf8'))
@@ -35,6 +35,13 @@ const run = (input: unknown = workedExample, review?: unknown, knowledge = k) =>
 };
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+
+/** A system of one quantum; `reason` ranks the distributed styles too (ADR 0021). */
+const oneQuantum = (weights: Record<string, number>, reason?: string, id = 'one') => ({
+  system: { id },
+  quanta: [{ id: 'Q1', characteristics: Object.entries(weights).map(([name, weight]) => ({ name, weight })) }],
+  ...(reason === undefined ? {} : { distributed: { reason } }),
+});
 
 describe('practice cases', () => {
   const live = loadKnowledge();
@@ -128,7 +135,43 @@ describe('knowledge', () => {
       return STYLES.some((s) => canon(name).some(([c]) => (pooled.get(`${s}|${c}`)?.n ?? 0) > 0));
     };
     expect(qualities.filter((q) => knownCharacteristic(live, q, STYLES) !== scored(q))).toEqual([]);
-    expect(qualities.filter((q) => !scored(q)).sort()).toEqual(['auditability', 'data_integrity', 'deployment', 'interoperability', 'other', 'privacy', 'unknown']);
+    expect(qualities.filter((q) => !scored(q)).sort()).toEqual(['auditability', 'deployment', 'other', 'privacy', 'unknown']);
+  });
+
+  it('rates security, data integrity and interoperability for the system styles live; the engine fixtures keep the Model A source the engine saw', () => {
+    const live = loadKnowledge();
+    for (const name of ['security', 'data_integrity', 'interoperability']) {
+      expect(knownCharacteristic(k, name, DISTRIBUTED_L1), name).toBe(false);
+      expect(knownCharacteristic(live, name, DISTRIBUTED_L1), name).toBe(true);
+    }
+    const sources = (of: Knowledge) => new Set(of.staticItems.filter((i) => i.source === 'model_A').map((i) => i.ref.split(':')[0]));
+    expect(sources(k)).toEqual(ENGINE_MODEL_A_SOURCES);
+    expect(sources(live).size).toBeGreaterThan(ENGINE_MODEL_A_SOURCES.size);
+  });
+
+  it('has a locator, one row per source and the x_norm its scale gives for every Model A row that counts', () => {
+    const rows = parseCsv(readFileSync(join(KNOWLEDGE_DIR, '02_model_A/model_A_style_quality.csv'), 'utf8'));
+    const counted = rows.filter((r) => r.status !== 'UNKNOWN');
+    for (const r of counted) {
+      const row = `${r.source_id} ${r.style} ${r.quality_attribute}`;
+      expect(STYLES, row).toContain(r.style);
+      expect(Object.keys(k.params.mModelA), row).toContain(r.status);
+      expect(r.source_locator, row).not.toBe('');
+      // `scale` starts with its two ends, the bad one first: 1..5 stars, -2..2, 0.21..0.79.
+      const [, lo, hi] = /^(-?\d+(?:\.\d+)?)\.\.(-?\d+(?:\.\d+)?)/.exec(r.scale ?? '')!.map(Number) as [number, number, number];
+      expect(Number(r.x_norm), row).toBeCloseTo((Number(r.rating) - lo) / (hi - lo), 4);
+    }
+    const keys = counted.map((r) => `${r.source_id}|${r.style}|${r.quality_attribute}`);
+    expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([]);
+    // A row that is kept for later has no rating, so nobody takes it for one.
+    expect(rows.filter((r) => r.status === 'UNKNOWN' && (r.rating !== '' || r.x_norm !== ''))).toEqual([]);
+  });
+
+  it('orders the styles on data integrity as the book does: monolithic, then service_based, then the other distributed styles', () => {
+    const { pooled } = buildPool(loadKnowledge(), { data_integrity: 1 }, EMPTY_CONTEXT);
+    const score = (style: string) => pooled.get(`${style}|data_integrity`)?.score ?? NaN;
+    for (const style of ['layered', 'modular_monolith', 'pipeline', 'microkernel']) expect(score(style), style).toBeGreaterThan(score('service_based'));
+    for (const style of DISTRIBUTED_L1.filter((s) => s !== 'service_based')) expect(score(style), style).toBeLessThan(score('service_based'));
   });
 
   it('scores testability and simplicity by the book rows of the same name', () => {
@@ -357,23 +400,8 @@ describe('S1 and S2', () => {
     expect(result.findings.some((f) => f.ruleId === RULES.NO_CANDIDATE && f.severity === 'blocking')).toBe(true);
   });
 
-  it('with one quantum keeps every style at L1 and sets L2 = L1', () => {
-    const input = clone(workedExample);
-    input.quanta = [input.quanta[0]];
-    input.edges = [];
-    input.stores = [];
-    input.mustLinks = [];
-    const { rec } = run(input);
-    expect(rec.s1.l1Candidates).toHaveLength(9);
-    for (const b of rec.bundles) expect(b.quanta[0]!.best!.style).toBe(b.l1);
-    expect(rec.cards).toEqual([]);
-  });
-
   it('with one quantum raises the flags the same choice gets with several: its style is the quantum\'s style', () => {
-    const input = {
-      system: { id: 'x' }, quanta: [{ id: 'Q1', characteristics: [{ name: 'performance', weight: 1 }] }],
-      edges: [] as object[], stores: [] as object[], mustLinks: [] as object[],
-    };
+    const input = { ...oneQuantum({ performance: 1 }, 'its parts are released apart'), edges: [] as object[], stores: [] as object[], mustLinks: [] as object[] };
     const eda = () => {
       const { rec, findings } = run(input);
       const i = rec.bundles.findIndex((b) => b.l1 === 'event_driven');
@@ -429,12 +457,200 @@ describe('S1 and S2', () => {
 
 });
 
-describe('no clear winner among the bundles', () => {
-  /** One quantum, so B = U_L1 and the book's stars set the gaps. */
-  const oneQuantum = (weights: Record<string, number>) => ({
-    system: { id: 'near-tie' },
-    quanta: [{ id: 'Q1', characteristics: Object.entries(weights).map(([name, weight]) => ({ name, weight })) }],
+describe('one quantum (ADR 0021)', () => {
+  const MONOLITHIC = ['layered', 'modular_monolith', 'pipeline', 'microkernel'];
+  const DISTRIBUTED = ['service_based', 'event_driven', 'space_based', 'orchestration_soa', 'microservices'];
+
+  it('ranks only the styles that run as one unit, L2 = L1, and keeps the others in the result as not considered', () => {
+    const { rec } = run(oneQuantum({ performance: 0.6, scalability: 0.4 }));
+    expect(rec.s1).toEqual({ l1Candidates: MONOLITHIC, l2Excluded: {}, notConsidered: { reason: 'ONE_QUANTUM', styles: DISTRIBUTED } });
+    expect(rec.l1.map((r) => r.style).sort()).toEqual([...MONOLITHIC].sort());
+    expect(rec.bundles).toHaveLength(3);
+    for (const b of rec.bundles) expect(b.quanta[0]!.best!.style).toBe(b.l1);
+    expect(rec.cards).toEqual([]);
+    expect(rec.assumptions).toEqual(['QUANTUM_IS_DEPLOYMENT_UNIT']);
+    // The plans of ADR 0011 start in the same range, so none goes down into deployment units.
+    expect(rec.combinations.length).toBeGreaterThan(0);
+    for (const plan of rec.combinations) {
+      expect(plan.root).toMatchObject({ stop: 'atomic', children: [] });
+      for (const s of plan.root.chosen!.styles) expect(MONOLITHIC).toContain(s);
+    }
   });
+
+  it('takes the range from the distribution in style_features.csv, not from a list of its own', () => {
+    const { rec } = run(oneQuantum({ performance: 1 }), undefined, { ...k, distributedStyles: new Set([...k.distributedStyles, 'pipeline'] as const) });
+    expect(rec.s1.l1Candidates).toEqual(['layered', 'modular_monolith', 'microkernel']);
+    expect(rec.s1.notConsidered!.styles).toContain('pipeline');
+  });
+
+  it('ranks every style once the architect gives a reason, which becomes an assumption of the result', () => {
+    const { rec } = run(oneQuantum({ performance: 0.6, scalability: 0.4 }, 'Two teams release parts of it apart.'));
+    expect(rec.s1).toEqual({ l1Candidates: [...STYLES], l2Excluded: {} });
+    expect(rec.l1[0]!.style).toBe('event_driven');
+    expect(rec.bundles[0]).toMatchObject({ l1: 'event_driven', quanta: [{ best: { style: 'event_driven' } }] });
+    expect(rec.assumptions).toEqual(['QUANTUM_IS_DEPLOYMENT_UNIT', 'DISTRIBUTED_WITH_ONE_QUANTUM: Two teams release parts of it apart.']);
+  });
+
+  it('takes no reason that says nothing', () => {
+    for (const distributed of [{}, { reason: '' }, { reason: '  ' }]) {
+      const result = recommendStyles({ ...oneQuantum({ performance: 1 }), distributed }, k);
+      expect(result.ok).toBe(false);
+      expect(result.findings).toEqual([expect.objectContaining({ ruleId: RULES.SCHEMA, severity: 'blocking', path: '/distributed/reason' })]);
+    }
+  });
+
+  it('changes nothing with several quanta, whose system style is distributed anyway', () => {
+    const withReason = run({ ...clone(workedExample), distributed: { reason: 'any' } }).rec;
+    expect(withReason).toEqual(run(workedExample).rec);
+    expect(withReason.s1).toEqual({ l1Candidates: [...DISTRIBUTED_L1], l2Excluded: {} });
+  });
+
+  it('leaves the distributed styles in when an approved constraint already says the quantum is deployed as several units', () => {
+    const units = (status: string) => {
+      const input = oneQuantum({ performance: 1 });
+      return run({ ...input, quanta: [{ ...input.quanta[0], deploymentUnits: { value: 'multiple', status } }] }).rec;
+    };
+    expect(units('APPROVED').s1).not.toHaveProperty('notConsidered');
+    expect(units('APPROVED').l1[0]!.style).toBe('event_driven');
+    expect(units('UNDER_REVIEW').s1.l1Candidates).toEqual(MONOLITHIC);
+  });
+
+  it('judges what a source rates by the styles in the range: a rating of a distributed style tells the monolithic ones nothing', () => {
+    const rated = new Map([...k.rated].map(([s, names]) => [s, new Set(names)]));
+    rated.get('event_driven')!.add('brand_fit');
+    const only = (reason?: string) => run(oneQuantum({ brand_fit: 1 }, reason), undefined, { ...k, rated });
+    expect(only().rec).toMatchObject({ state: 'INCOMPATIBLE', insufficientQuanta: ['Q1'], s1: { notConsidered: { styles: DISTRIBUTED } } });
+    expect(only().findings.filter((f) => f.ruleId === RULES.UNKNOWN_CHARACTERISTIC).map((f) => f.path)).toEqual(['/quanta/Q1/characteristics/brand_fit', '/system/characteristics/brand_fit']);
+    expect(only('It needs several units.').findings.filter((f) => f.ruleId === RULES.UNKNOWN_CHARACTERISTIC)).toEqual([]);
+  });
+
+  it('reports no precondition of a style that is not considered', () => {
+    // Guidelines PG12 and PG13: event_driven and space_based need eventual consistency to be acceptable.
+    const strict = (reason?: string) => {
+      const input = oneQuantum({ performance: 1 }, reason);
+      const { findings } = run({ ...input, quanta: [{ ...input.quanta[0], profile: { data_profile: { eventual_consistency_acceptable: false } } }] });
+      return findings.filter((f) => f.ruleId === RULES.PRECONDITION).map((f) => f.recordId);
+    };
+    expect(strict('It needs several units.')).toEqual(['event_driven', 'space_based']);
+    expect(strict()).toEqual([]);
+  });
+
+  it('says that the distributed styles were left out when the must-haves leave no monolithic one', () => {
+    const input = oneQuantum({ scalability: 1 });
+    const { rec, findings } = run({ ...input, quanta: [{ id: 'Q1', characteristics: [{ name: 'scalability', weight: 1, mandatory: true }] }] });
+    expect(rec).toMatchObject({ state: 'INCOMPATIBLE', s1: { notConsidered: { reason: 'ONE_QUANTUM' } } });
+    expect(findings.find((f) => f.ruleId === RULES.NO_CANDIDATE)!.message).toMatch(/one quantum.*distributed styles were not considered/);
+  });
+});
+
+describe('not enough evidence behind the style ranked first (ADR 0021)', () => {
+  /** `brand_fit` is a name of its own, which no source rates whatever is added to the knowledge. */
+  const rated = (share: number, reason?: string) => oneQuantum({ performance: share, brand_fit: 1 - share }, reason);
+  const found = (findings: { ruleId: string }[]) => findings.filter((f) => f.ruleId === RULES.NOT_ENOUGH_EVIDENCE);
+  /** The knowledge with a neutral rating of brand_fit for these styles: it moves no score, so the ranking stays as it is. */
+  const ratedFor = (...styles: Style[]): Knowledge => ({
+    ...k,
+    staticItems: [...k.staticItems, ...styles.map((style) => ({ source: 'model_A' as const, ref: 'TEST:brand_fit=0', style, char: 'brand_fit', x: 0.5, m: 2 }))],
+    rated: new Map([...k.rated].map(([s, names]) => [s, new Set(styles.includes(s) ? [...names, 'brand_fit'] : names)])),
+  });
+
+  it.each([
+    ['below half', 0.49, 'NOT_ENOUGH_EVIDENCE'],
+    ['exactly half', 0.5, 'RECOMMENDED'],
+    ['above half', 0.51, 'RECOMMENDED'],
+  ])('decides by the share of the weight the style is rated on: %s', (_, share, state) => {
+    for (const reason of [undefined, 'It needs several units.']) {
+      const { rec, findings } = run(rated(share, reason));
+      expect(rec.state).toBe(state);
+      expect(found(findings)).toHaveLength(state === 'RECOMMENDED' ? 0 : 1);
+      expect('evidence' in rec).toBe(state !== 'RECOMMENDED');
+    }
+  });
+
+  it('does not take half of the weight for less because of float rounding', () => {
+    // Six of twelve equal weights sum to 0.49999999999999994.
+    const names = ['performance', 'reliability', 'scalability', 'elasticity', 'simplicity', 'testability'];
+    const { rec } = run(oneQuantum(Object.fromEntries([...names, ...names.map((n) => `own_${n}`)].map((n) => [n, 1 / 12]))));
+    const first = rec.l1.find((r) => r.style === rec.bundles[0]!.l1)!;
+    expect(first.contributions.reduce((sum, c) => (c.n > 0 ? sum + c.w : sum), 0)).toBeLessThan(0.5);
+    expect(rec.state).toBe('RECOMMENDED');
+  });
+
+  it('names the style, the share and what nothing rates it on, and keeps the ranking as information', () => {
+    const { rec, findings } = run(oneQuantum({ performance: 0.25, brand_fit: 0.4, 'Legal Fit': 0.35 }));
+    expect(rec.evidence).toEqual({ style: 'microkernel', ratedShare: 0.25, minShare: 0.5, unrated: ['brand_fit', 'legal_fit'] });
+    expect(found(findings)).toEqual([{
+      ruleId: 'STEP12-NOT-ENOUGH-EVIDENCE', severity: 'warning', path: '/l1/0', recordId: 'microkernel',
+      message: 'sources rate microkernel, the system style of the first bundle, on only 25 % of the system weight, less than the 50 % a recommendation needs, so the ranking is information only; nothing rates it on brand_fit, legal_fit.',
+    }]);
+    expect(rec.l1).toHaveLength(4);
+    expect(rec.bundles).toHaveLength(3);
+  });
+
+  it('does not count a quality rated only for another style', () => {
+    const verdict = (...styles: Style[]) => {
+      const { rec, findings } = run(rated(0.4), undefined, ratedFor(...styles));
+      expect(rec.bundles.slice(0, 2).map((b) => b.l1)).toEqual(['microkernel', 'pipeline']);
+      return { state: rec.state, evidence: rec.evidence, unknown: findings.filter((f) => f.ruleId === RULES.UNKNOWN_CHARACTERISTIC).length };
+    };
+    // Rated for the second only: a source speaks about it for a style in the range, but not about the one ranked first.
+    expect(verdict('pipeline')).toEqual({ state: 'NOT_ENOUGH_EVIDENCE', evidence: { style: 'microkernel', ratedShare: 0.4, minShare: 0.5, unrated: ['brand_fit'] }, unknown: 0 });
+    expect(verdict('microkernel')).toEqual({ state: 'RECOMMENDED', evidence: undefined, unknown: 0 });
+  });
+
+  it('holds for several quanta too, on the mean of their weights', () => {
+    const two = { system: { id: 'two' }, quanta: [oneQuantum({ performance: 0.8, brand_fit: 0.2 }).quanta[0], { ...oneQuantum({ brand_fit: 1 }).quanta[0], id: 'Q2' }] };
+    const none = run(two).rec;
+    const [first, second] = none.bundles.map((b) => b.l1);
+    expect(none).toMatchObject({ state: 'NOT_ENOUGH_EVIDENCE', evidence: { style: first, ratedShare: 0.4, unrated: ['brand_fit'] } });
+    expect(DISTRIBUTED_L1).toContain(first);
+    const secondOnly = run(two, undefined, ratedFor(second!)).rec;
+    expect(secondOnly).toMatchObject({ state: 'NOT_ENOUGH_EVIDENCE', bundles: [{ l1: first }, { l1: second }, {}], evidence: { style: first, ratedShare: 0.4 } });
+    expect(run(two, undefined, ratedFor(first!)).rec).toMatchObject({ state: 'RECOMMENDED', bundles: [{ l1: first }, {}, {}] });
+  });
+
+  it('goes by the first bundle in a near tie, also where the L1 ranking puts the other style first', () => {
+    // Both score 0.75 on performance. The rating gives space_based more evidence, which breaks the tie in L1 only.
+    const { rec, findings } = run(rated(0.4, 'It needs several units.'), undefined, ratedFor('space_based'));
+    expect(rec.l1[0]!.style).toBe('space_based');
+    expect(rec.bundles[0]!.l1).toBe('event_driven');
+    expect(rec).toMatchObject({ state: 'NOT_ENOUGH_EVIDENCE', evidence: { style: 'event_driven', ratedShare: 0.4 } });
+    expect(findings.map((f) => f.ruleId)).toContain(RULES.NO_CLEAR_WINNER);
+    expect(found(findings)).toEqual([expect.objectContaining({ path: '/l1/1', recordId: 'event_driven' })]);
+  });
+
+  it('follows an answer on a review card that puts another style first', () => {
+    const two = { system: { id: 'two' }, quanta: [oneQuantum({ performance: 0.8, brand_fit: 0.2 }).quanta[0], { ...oneQuantum({ performance: 1 }).quanta[0], id: 'Q2' }] };
+    const limit: Knowledge = { ...ratedFor('space_based'), params: { ...k.params, ratedMin: 0.95 } };
+    const before = run(two, undefined, limit).rec;
+    expect(before).toMatchObject({ state: 'NOT_ENOUGH_EVIDENCE', evidence: { style: 'event_driven', unrated: ['brand_fit'] } });
+    const card = before.cards.find((c) => c.l1 === 'event_driven' && c.quantumId === 'Q1')!;
+    const answer = { l1: card.l1, quantumId: card.quantumId, l2: card.proposed, answer: 'should_not', reasons: [{ code: 'RC1' }], confidence: 'very_sure', scope: 'project', explanation: 'no' };
+    const after = run(two, { answers: [answer] }, limit).rec;
+    expect(after.bundles[0]!.l1).toBe('space_based');
+    expect(after.state).toBe('RECOMMENDED');
+  });
+
+  it('never rounds a share below the limit up to it', () => {
+    expect(found(run(rated(0.499)).findings)[0]).toMatchObject({ message: expect.stringMatching(/ on only 49 % of the system weight, less than the 50 %/) });
+  });
+
+  it('takes the limit from the expert parameters', () => {
+    expect(k.params.ratedMin).toBe(0.5);
+    expect(run(rated(0.6), undefined, { ...k, params: { ...k.params, ratedMin: 0.7 } }).rec.evidence).toMatchObject({ ratedShare: 0.6, minShare: 0.7 });
+  });
+
+  it('stays INCOMPATIBLE when no source rates anything: then there is no ranking at all', () => {
+    const { rec, findings } = run(oneQuantum({ brand_fit: 1 }));
+    expect(rec).toMatchObject({ state: 'INCOMPATIBLE', bundles: [] });
+    expect(rec).not.toHaveProperty('evidence');
+    expect(found(findings)).toEqual([]);
+  });
+});
+
+describe('no clear winner among the bundles', () => {
+  /** One quantum with every style in the range, so B = U_L1 and the book's stars set the gaps. */
+  const everyStyle = (weights: Record<string, number>) => oneQuantum(weights, 'to compare all nine', 'near-tie');
   const near = (input: unknown) => {
     const { rec, findings } = run(input);
     const [first, second] = rec.bundles;
@@ -442,7 +658,7 @@ describe('no clear winner among the bundles', () => {
   };
 
   it('names the first two bundles with their scores when they score exactly the same', () => {
-    const { gap, found } = near(oneQuantum({ performance: 1 }));
+    const { gap, found } = near(everyStyle({ performance: 1 }));
     expect(gap).toBe(0);
     expect(found).toEqual([{
       ruleId: 'STEP12-NO-CLEAR-WINNER', severity: 'warning', path: '/bundles/0', recordId: 'B1',
@@ -454,14 +670,14 @@ describe('no clear winner among the bundles', () => {
     ['just under 0.01 is a finding', { performance: 0.921, reliability: 0.079 }, 0.009875, 1],
     ['just over 0.01 is not', { performance: 0.919, reliability: 0.081 }, 0.010125, 0],
   ])('a gap %s', (_, weights, expected, count) => {
-    const { gap, found } = near(oneQuantum(weights));
+    const { gap, found } = near(everyStyle(weights));
     expect(gap).toBeCloseTo(expected, 12);
     expect(found).toHaveLength(count);
   });
 
   it('does not take a gap of 0.01 for less because of float rounding', () => {
     // 0.5675 − 0.5575: the sums give 0.009999999999999898.
-    const { gap, found } = near(oneQuantum({ simplicity: 0.46, deployability: 0.54 }));
+    const { gap, found } = near(everyStyle({ simplicity: 0.46, deployability: 0.54 }));
     expect(gap).toBeLessThan(NO_WINNER);
     expect(gap).toBeCloseTo(0.01, 12);
     expect(found).toEqual([]);
@@ -478,10 +694,10 @@ describe('no clear winner among the bundles', () => {
   });
 
   it('names every bundle that close to the first, and only those', () => {
-    const three = near(oneQuantum({ performance: 0.6, simplicity: 0.4 }));
+    const three = near(everyStyle({ performance: 0.6, simplicity: 0.4 }));
     expect(three.found.map((f) => f.message)).toEqual([expect.stringMatching(/^bundles B1 microkernel \(\S+\), B2 pipeline \(\S+\), B3 space_based \(\S+\) score/)]);
     // B3 is less than 0.01 below B2 but not below B1.
-    const chain = near(oneQuantum({ overall_cost: 0.9, evolutionary: 0.1 }));
+    const chain = near(everyStyle({ overall_cost: 0.9, evolutionary: 0.1 }));
     const [b1, b2, b3] = chain.rec.bundles.map((b) => b.b);
     expect(b2! - b3!).toBeLessThan(0.0095);
     expect(b1! - b3!).toBeGreaterThan(0.0105);
@@ -490,13 +706,14 @@ describe('no clear winner among the bundles', () => {
 
   it('keeps the recommendation, and so its hash, as it is: the finding is not part of it', () => {
     // Decisions store this hash: with a new value, computing a run again drops the decisions made on it. Change it
-    // only when the data, the scores or the flags change on purpose. Last change, 2026-12-27: with one quantum the
-    // choice carries the structure flags it carries with several (here event_driven without an asynchronous dependency
-    // and a shared store), so a one-quantum result computed again is not the one an earlier decision was made on.
-    const { rec, found } = near(oneQuantum({ performance: 1 }));
+    // only when the data, the scores or the flags change on purpose. Last change, 2026-12-29 (ADR 0021): one quantum
+    // ranks the monolithic styles only. With a reason for the distributed ones the result is the one of before, byte
+    // for byte, but for the assumption that holds the reason.
+    const { rec, found } = near(everyStyle({ performance: 1 }));
     expect(found).toHaveLength(1);
     expect(rec.bundles[0]!.quanta[0]!.flags).toEqual(['L2_STYLE_UNSUPPORTED_BY_STRUCTURE']);
-    expect(recommendationHash(rec)).toBe('59fb88edbd2faafdb0634ca251881f77c3b8ce862ffa7b4e3ee17dcc0a3d75d1');
+    expect(recommendationHash({ ...rec, assumptions: ['QUANTUM_IS_DEPLOYMENT_UNIT'] })).toBe('59fb88edbd2faafdb0634ca251881f77c3b8ce862ffa7b4e3ee17dcc0a3d75d1');
+    expect(recommendationHash(run(oneQuantum({ performance: 1 })).rec)).toBe('ef9ecacff57c8ae49ed278ed482df3f0e1a607e0db81384baa9d0d86c4881855');
   });
 
   it('with several quanta keeps the hash it had before that change, so those decisions still count', () => {
@@ -584,6 +801,30 @@ describe('architect decision', () => {
       expect(without).toMatchObject({ ok: true, findings: [], record: { decision: 'HUMAN_NO_STYLE', l1: null, comment: null } });
     }
     expect(decide(incompatible, [], { decision: 'HUMAN_APPROVED', l1: 'event_driven' }, now).ok).toBe(false);
+  });
+
+  it('approves a bundle of a result without enough evidence too, and says how much sources rate that style on', () => {
+    const thin = run(oneQuantum({ performance: 0.25, brand_fit: 0.75 })).rec;
+    const approve = (l1: string) => decide(thin, [], { decision: 'HUMAN_APPROVED', l1, comment: 'the team knows it' }, now);
+    expect(approve('microkernel')).toMatchObject({ ok: true, record: { decision: 'HUMAN_APPROVED', l1: 'microkernel', recommendationHash: recommendationHash(thin) } });
+    expect(approve('microkernel').findings).toEqual([{
+      ruleId: RULES.NOT_ENOUGH_EVIDENCE, severity: 'warning', path: '/l1', recordId: 'D1',
+      message: 'approved microkernel although the result recommends no style; sources rate microkernel on 25 % of the system weight.',
+    }]);
+    // Another bundle than the first: the share is the one of the style that was approved.
+    const other: StyleRecommendation = { ...thin, l1: thin.l1.map((r) => (r.style === 'pipeline' ? { ...r, contributions: r.contributions.map((c) => ({ ...c, n: 2 })) } : r)) };
+    expect(decide(other, [], { decision: 'HUMAN_APPROVED', l1: 'pipeline' }, now).findings[0]!.message).toContain('sources rate pipeline on 100 % of the system weight');
+    expect(decide(thin, [], { decision: 'HUMAN_NO_STYLE' }, now)).toMatchObject({ ok: true, findings: [], record: { decision: 'HUMAN_NO_STYLE', l1: null } });
+    expect(approve('event_driven').ok).toBe(false);
+  });
+
+  it('still decides on a result stored before 2026-12-29, which ranks a distributed style first for one quantum and says nothing on its evidence', () => {
+    const stored: StyleRecommendation = { ...run(oneQuantum({ performance: 1 }, 'as it was then')).rec, assumptions: ['QUANTUM_IS_DEPLOYMENT_UNIT'] };
+    expect(stored).toMatchObject({ state: 'RECOMMENDED', l1: [{ style: 'event_driven' }, {}, {}, {}, {}] });
+    expect(stored).not.toHaveProperty('evidence');
+    expect(stored.s1).not.toHaveProperty('notConsidered');
+    expect(decide(stored, [], { decision: 'HUMAN_APPROVED', l1: 'event_driven' }, now)).toMatchObject({ ok: true, findings: [], record: { l1: 'event_driven' } });
+    expect(decide(stored, [], { decision: 'HUMAN_NO_STYLE' }, now)).toMatchObject({ ok: true, findings: [] });
   });
 
   it('refuses an approval that names no bundle', () => {
@@ -674,19 +915,14 @@ describe('style combinations per level (ADR 0011)', () => {
     for (const plan of plans) for (const n of nodesOf(plan.root)) expect(n.chosen!.styles).toHaveLength(1);
   });
 
-  it('with one quantum lets level 1 be atomic and stops there', () => {
-    const input = clone(workedExample);
-    input.quanta = [input.quanta[3]];
-    input.edges = [];
-    input.stores = [];
-    input.mustLinks = [];
-    const plans = run(input).rec.combinations;
-    expect(plans.length).toBeGreaterThan(0);
-    for (const plan of plans) {
-      const atomic = !k.distributedStyles.has(plan.root.chosen!.styles[0]!);
-      expect(plan.root.stop === 'atomic').toBe(atomic);
-      if (!atomic) expect(plan.root.children[0]!.scope).toBe('unit');
-    }
+  it('with one quantum stops at an atomic level 1, and goes down to the unit under a distributed one the architect let in', () => {
+    const { combinations } = run(oneQuantum({ scalability: 0.5, simplicity: 0.5 }, 'It needs several units.')).rec;
+    const atomic = combinations.map((plan) => !k.distributedStyles.has(plan.root.chosen!.styles[0]!));
+    expect(new Set(atomic)).toEqual(new Set([true, false]));
+    combinations.forEach((plan, i) => {
+      expect(plan.root.stop).toBe(atomic[i] ? 'atomic' : null);
+      expect(plan.root.children.map((c) => c.scope)).toEqual(atomic[i] ? [] : ['unit']);
+    });
   });
 
   it('keeps an approved single-deployable quantum to single-unit styles at every level', () => {

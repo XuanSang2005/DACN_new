@@ -26,7 +26,8 @@ const dirOf = (caseName: string, runId: string) => fileURLToPath(new URL(`out/ev
 const readJson = <T>(file: string): T | null => { try { return JSON.parse(readFileSync(file, 'utf8')) as T; } catch { return null; } };
 const option = (args: string[], name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 
-async function material(run: RunHandle): Promise<JudgeMaterial | null> {
+/** What a stored run gives the judge to read; null when it has no input. */
+export async function material(run: RunHandle): Promise<JudgeMaterial | null> {
   const input = await run.json('0-input/output.json');
   if (!input) return null;
   const issues = (await run.json('1-clarify/output.json'))?.issues ?? [];

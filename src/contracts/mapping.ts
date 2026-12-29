@@ -25,6 +25,8 @@ export const MappingRecord = z.strictObject({
   componentIds: z.array(z.string()),
   /** The part of the obligation no responsibility represents. */
   uncovered: Text.nullable(),
+  /** The reviewer changed by hand something this rests on, and it was not judged again since (interactions.ts BEFORE_EDIT). */
+  judgedBeforeEdit: z.boolean().optional(),
 });
 export type MappingRecord = z.infer<typeof MappingRecord>;
 

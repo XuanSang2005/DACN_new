@@ -1,10 +1,11 @@
+import { BEFORE_EDIT } from '../contracts/interactions.js';
 import type { ComponentModel } from '../contracts/model.js';
 import { cycleIssues } from '../steps/7-restructure/step.js';
 import type { RunHandle } from '../store/run-store.js';
-import { list, object, revisionCharacteristics, revisionMapping, strings } from './revision-artefacts.js';
+import { list, object, passesUpTo, revisionCharacteristics, revisionInteractions, revisionMapping, strings } from './revision-artefacts.js';
 
-// What the restructure loop left open on the current revision, in words: model.json keeps the ids only, and the
-// reviewer decides on them (step 9, stage 4.4). The records are those step 7 collects its issues from
+// What is open on the current revision, left by the restructure loop or by a revision of the reviewer, in words: model.json
+// keeps the ids only, and the reviewer decides on them (step 9, stage 4.4). The records are those step 7 collects its issues from
 // (steps/7-restructure/step.ts `collectIssues`): concerns, scenarios, split proposals, mappings and the dependency
 // cycles, which have no record of their own: they are found again in the stored model, in the same order.
 // And what a pass settled (settledIssues): the lists of later revisions go on holding those records (ADR 0018), and nothing
@@ -33,10 +34,13 @@ export async function openIssues(run: RunHandle): Promise<OpenIssue[]> {
   const ids = strings(model.openIssueIds);
   if (ids.length === 0 || typeof model.revision !== 'number') return [];
   const [interactions, proposals, mapping] = await Promise.all([
-    run.json(`5-interactions/rev-${model.revision}/output.json`).then(object), proposalsOf(run, model.revision), revisionMapping(run, model.revision),
+    revisionInteractions(run, model.revision), proposalsOf(run, model.revision), revisionMapping(run, model.revision),
   ]);
   const found = new Map<string, OpenIssue>();
-  const add = (r: Record<string, any>, kind: string, text: string, componentIds: string[]) => found.set(String(r.id), { id: String(r.id), kind, text, componentIds });
+  const add = (r: Record<string, any>, kind: string, text: string, componentIds: string[]) => {
+    const older = r.judgedBeforeEdit === true && !text.includes(BEFORE_EDIT);
+    found.set(String(r.id), { id: String(r.id), kind, text: older ? `${/[.!?…"]$/.test(text) ? text : `${text}.`} ${BEFORE_EDIT}` : text, componentIds });
+  };
   for (const c of list(interactions.concerns)) add(c, words(c.kind), joined(' ', c.description), strings(c.componentIds));
   for (const s of list(interactions.scenarios)) add(s, `scenario ${words(s.status)}`, joined(': ', s.name, s.uncovered), strings(s.componentIds));
   for (const p of proposals) add(p, 'split proposed', joined(' ', p.reason, p.benefit), strings([p.componentId, p.targetComponentId]));
@@ -60,16 +64,14 @@ export interface IssueDecision {
 }
 
 /**
- * The decisions the passes of the loop took, by the id of the issue, without the issues that are open again. A later pass has
- * the last word. An issue that was settled and has gone since may still be listed: it is for the caller to look at the record.
+ * The decisions the passes took, by the id of the issue, without the issues that are open again. A later pass has the last
+ * word. An issue that was settled and has gone since may still be listed: it is for the caller to look at the record.
  */
 export async function settledIssues(run: RunHandle): Promise<Map<string, IssueDecision>> {
   const model = object(await run.json('model.json'));
   const decisions = new Map<string, IssueDecision>();
   if (typeof model.revision !== 'number') return decisions;
-  // The pass on the current revision is there when it changed nothing.
-  const passes = await Promise.all(Array.from({ length: model.revision + 1 }, (_, rev) => run.json(`7-restructure/rev-${rev}/output.json`).then(object)));
-  for (const { changes, questions } of passes) {
+  for (const { output: { changes, questions } } of await passesUpTo(run, model.revision)) {
     for (const { kind, subjectIds, reason } of list(changes)) {
       if (kind !== 'decline' && kind !== 'ask_ba') continue;
       const [id] = strings(subjectIds);

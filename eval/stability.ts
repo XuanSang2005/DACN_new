@@ -45,6 +45,7 @@ async function load(client: pg.Client, caseName: string) {
       time: runIdTime(r.run_id) ?? (typeof summary?.startedAt === 'string' ? summary.startedAt : r.created_at.toISOString()),
       models: modelsOf.get(r.run_id) ?? [],
       useCache: typeof summary?.useCache === 'boolean' ? summary.useCache : null,
+      phase: typeof summary?.phase === 'string' ? summary.phase : null,
       cachedRaw: cached.rows.filter((c) => c.run_id === r.run_id).map((c) => c.path).sort(),
     };
   });
@@ -90,7 +91,7 @@ async function main(): Promise<number> {
         models: r.models,
         useCache: r.useCache,
         status: typeof r.summary?.status === 'string' ? r.summary.status : null,
-        phase: typeof r.summary?.phase === 'string' ? r.summary.phase : null,
+        phase: r.phase,
         input: get(FIXED.input),
         clarify: get(FIXED.clarify),
         workflows: get(FIXED.workflows),

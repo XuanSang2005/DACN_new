@@ -1,0 +1,805 @@
+{
+  "case": "heldenhelfer",
+  "origin": {
+    "dataset": "Architecture KB",
+    "dataset_version": "2.11.0",
+    "split": "dev",
+    "kb_case_id": "case-000001",
+    "file": "cases/dev/case-000001/requirements.json",
+    "sha256": "e3d27fbe5250d5a1b0b9fdd417318ed8b7863a17a0a7bcbf1329810cce7a3b6b",
+    "language": "en",
+    "upstream": {
+      "repository_url": "https://gitlab.opencode.de/wuerzburg/heldenhelfer",
+      "pinned_url": "https://gitlab.opencode.de/wuerzburg/heldenhelfer/-/tree/b36958260577625c1fb6da66a4acdcb597ae6750",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "attribution": "Copyright (c) 2025 Smarte Region Würzburg",
+      "license_checked": "2026-12-29: LICENSE at the pinned commit is the MIT License without additions, publiccode.yml names the same licence, and the architecture documentation states no other. The licence asks for its notice in every copy, so LICENSE of this folder is the upstream file.",
+      "changes": "The texts are not the wording of the upstream. The Architecture KB wrote them as single requirement statements from the pinned documentation (retrieved 2026-09-04); this conversion copied those statements unchanged on 2026-12-29 and built reference/model.json from the KB records (M1 to M7)."
+    }
+  },
+  "converted_on": "2026-12-29",
+  "rules": {
+    "R1": "KB item of type FR or NFR -> same list, id and text copied byte-for-byte, priority = details.priority, acceptance_criteria = [] (the source has none). details.priority \"not_specified\" -> null, the input contract's \"the Solution Architect has not given a priority\".",
+    "R2": "KB constraint with details.mandatory = true -> constraints, priority \"must\".",
+    "R3": "KB constraint with details.mandatory = false -> non_functional_requirements with priority \"should\", because the input contract only allows mandatory constraints. The id is kept. One item: CON-011.",
+    "R4": "title = case.json title; context = requirements.json context; actors = actor names in source order."
+  },
+  "assumptions": [
+    {
+      "field": "design_preferences.metric_priorities",
+      "value": [
+        "response_time_p95",
+        "scaling_gain",
+        "sustainable_throughput",
+        "cpu_utilisation"
+      ],
+      "reason": "Not in the source. Chosen by Claude on 2026-12-29 and not yet confirmed by the project owner: the portal is interactive and its one measured performance target is a response time (NFR-PERF-001); growth to 10000 and 100000 users comes next (NFR-SCA-001 to NFR-SCA-003); no requirement names a throughput or a limit on resources."
+    },
+    {
+      "field": "operating_conditions",
+      "value": "all null",
+      "reason": "Not in the source; nothing was derived from the requirement texts. The user growth of NFR-SCA-001 to NFR-SCA-003 and the availability of NFR-AVL-001 stay as requirement text and were not turned into growth or critical_scenarios."
+    }
+  ],
+  "not_carried_over": [
+    "requirements.json system_summary (describes the realised system rather than the problem).",
+    "Actor descriptions, domain_terms, architecture_mentions, source_refs, evidence ids.",
+    "Per-item details: quality_attribute, target, constraint_type, leakage classification, retrieval eligibility, exclusion_reason, acceptance_status."
+  ],
+  "limits": [
+    "The upstream is a public repository with arc42 documentation; an LLM may have seen its reference architecture during training.",
+    "The KB marks these requirements as a source reference, not confirmed by a system owner (owner_confirmation = not_performed_by_format_migration).",
+    "The KB reference architecture (architecture.json, component.puml, deployment.puml) is a comparison reference, not ground truth.",
+    "The upstream keeps its epics and user stories internal. The seven functional requirements are what its public documentation supports, so some things the quality requirements speak of have no functional requirement, such as the upcoming club dates of NFR-PERF-002; that is left for step 1 to find.",
+    "CON-001 to CON-009 fix the stack and the hosting (Kafka, Kubernetes, Open Telekom Cloud and others). The upstream states them in its constraints chapter, so they are input; a run that repeats them has read the input, it has not found the reference.",
+    "CON-011 (team) and CON-012 (project time) are about the project, not the system; both are kept as input.",
+    "The seven functional requirements have no priority in the source; they are null per R1."
+  ],
+  "items": [
+    {
+      "id": "FR-001",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": null,
+      "rule": "R1"
+    },
+    {
+      "id": "FR-002",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": null,
+      "rule": "R1"
+    },
+    {
+      "id": "FR-003",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": null,
+      "rule": "R1"
+    },
+    {
+      "id": "FR-004",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": null,
+      "rule": "R1"
+    },
+    {
+      "id": "FR-005",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": null,
+      "rule": "R1"
+    },
+    {
+      "id": "FR-006",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": null,
+      "rule": "R1"
+    },
+    {
+      "id": "FR-007",
+      "kb_type": "FR",
+      "target": "functional_requirements",
+      "priority": null,
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-SEC-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-SEC-002",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-002",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-AVL-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-PERF-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-SCA-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-SCA-002",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-DEP-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-REL-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-SEC-003",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-COM-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-COM-002",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-SEC-004",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-003",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-PERF-002",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-FUN-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "must",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-004",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-005",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-006",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-007",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-MNT-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-SCA-003",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-MNT-002",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-FUN-002",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-TRN-001",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-REL-002",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-MNT-003",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-MNT-004",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-008",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-009",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-010",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-USA-011",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-TRN-002",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "NFR-COM-003",
+      "kb_type": "NFR",
+      "target": "non_functional_requirements",
+      "priority": "could",
+      "rule": "R1"
+    },
+    {
+      "id": "CON-001",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-002",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-003",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-004",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-005",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-006",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-007",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-008",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-009",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-010",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    },
+    {
+      "id": "CON-011",
+      "kb_type": "constraint",
+      "target": "non_functional_requirements",
+      "priority": "should",
+      "rule": "R3"
+    },
+    {
+      "id": "CON-012",
+      "kb_type": "constraint",
+      "target": "constraints",
+      "priority": "must",
+      "rule": "R2"
+    }
+  ],
+  "reference_model": {
+    "file": "reference/model.json",
+    "purpose": "Comparison reference and an 8-render fixture. It is NOT a gold model: it does not assert what a correct component model for this input is.",
+    "from": {
+      "architecture.json": "086c219266f07d4f0728b88b45b3470f7054ddf275ebf10aa516892302918a3b",
+      "traceability.json": "f32f4f21fafaf8bdf37d740c587518423c197bd9be92114d70f4158836081abd"
+    },
+    "rules": {
+      "M1": "KB elements of kind component, monitoring, client_application -> kind \"component\"; external_system -> kind \"external_system\". KB ids and titles are kept. cmp_browser (Internet Browser) has KB scope \"external\" but kind client_application, so it becomes a component, as in biking2. The three client applications inside the identity provider (Hero Portal Application, Digital Office Application, Club Forum Application) have kind component and become components.",
+      "M2": "Excluded: actors, the software_system boundary, the deployable_unit container, data_store and file_store elements (not logical components in this project), and message_broker as in biking2. New in this case: actor_group is excluded like an actor, cache and persistent_volume like a store.",
+      "M3": "Relations are kept only when both ends are included; capability = the KB relation name; basis \"inferred\" because the KB does not link relations to requirements.",
+      "M4": "Each KB traceability link from a requirement to an included element becomes one responsibility citing that requirement; basis \"explicit\" for direct links, \"inferred\" for derived ones. The text only names the link, because the KB has no responsibility statements.",
+      "M5": "New in this case: identity_provider (IAM) -> kind \"external_system\". It has KB scope \"shared_platform\", the upstream lists it among its external systems, and the KB itself gives the directory service of case-000004 that kind.",
+      "M6": "New in this case: a component inside a data_store (three database schemas, KB role database_schema) is excluded with its store although its kind is component, and so are the relations to it, as the relations to data stores in the other cases.",
+      "M7": "New in this case: the two deployable units with no component inside (Data Market Web UI, Data Market Backend) stay excluded. They belong to SCH, another application on the same platform, which the upstream says has for now no direct interface to this one."
+    },
+    "reproducibility": "The script that made this case is not kept in the repository. Run on KB case-000003 and case-000002, it reproduced the input.json, the items and the reference/model.json of cases/mama-crm and cases/biking2 byte for byte.",
+    "counts": {
+      "components": 28,
+      "relationships": 25,
+      "responsibilities": 20
+    },
+    "excluded_elements": [
+      {
+        "id": "act_held_admin",
+        "kind": "actor"
+      },
+      {
+        "id": "act_held_member",
+        "kind": "actor"
+      },
+      {
+        "id": "act_club_admin",
+        "kind": "actor"
+      },
+      {
+        "id": "act_club_member",
+        "kind": "actor"
+      },
+      {
+        "id": "act_unknown",
+        "kind": "actor"
+      },
+      {
+        "id": "act_authenticated_users",
+        "kind": "actor_group"
+      },
+      {
+        "id": "act_everyone",
+        "kind": "actor_group"
+      },
+      {
+        "id": "sys_held_application",
+        "kind": "software_system"
+      },
+      {
+        "id": "cmp_hero_portal_web_ui",
+        "kind": "deployable_unit"
+      },
+      {
+        "id": "cmp_hero_portal_backend",
+        "kind": "deployable_unit"
+      },
+      {
+        "id": "cmp_identity_provider_sidecar_backend",
+        "kind": "deployable_unit"
+      },
+      {
+        "id": "cmp_club_forum",
+        "kind": "deployable_unit"
+      },
+      {
+        "id": "dat_club_forum_redis_master",
+        "kind": "cache"
+      },
+      {
+        "id": "dat_club_forum_redis_replica",
+        "kind": "cache"
+      },
+      {
+        "id": "cmp_digital_office",
+        "kind": "deployable_unit"
+      },
+      {
+        "id": "sys_sch_application",
+        "kind": "software_system"
+      },
+      {
+        "id": "cmp_data_market_web_ui",
+        "kind": "deployable_unit"
+      },
+      {
+        "id": "cmp_data_market_backend",
+        "kind": "deployable_unit"
+      },
+      {
+        "id": "cmp_sch_realm",
+        "kind": "deployable_unit"
+      },
+      {
+        "id": "sys_database_server",
+        "kind": "software_system"
+      },
+      {
+        "id": "dat_sch_databases",
+        "kind": "data_store"
+      },
+      {
+        "id": "dat_hero_portal_database",
+        "kind": "data_store"
+      },
+      {
+        "id": "cmp_clubs_schema",
+        "kind": "component"
+      },
+      {
+        "id": "dat_digital_office_database",
+        "kind": "data_store"
+      },
+      {
+        "id": "cmp_digital_office_public_schema",
+        "kind": "component"
+      },
+      {
+        "id": "dat_club_forum_database",
+        "kind": "data_store"
+      },
+      {
+        "id": "cmp_club_forum_public_schema",
+        "kind": "component"
+      },
+      {
+        "id": "msg_event_streaming",
+        "kind": "message_broker"
+      },
+      {
+        "id": "sto_file_store",
+        "kind": "file_store"
+      },
+      {
+        "id": "sto_sch_file_directory",
+        "kind": "file_store"
+      },
+      {
+        "id": "sto_hero_portal_file_directory",
+        "kind": "file_store"
+      },
+      {
+        "id": "sto_evs_persistent_volume",
+        "kind": "persistent_volume"
+      },
+      {
+        "id": "sto_digital_office_nextcloud",
+        "kind": "persistent_volume"
+      },
+      {
+        "id": "sto_digital_office_nextcloud_data",
+        "kind": "persistent_volume"
+      },
+      {
+        "id": "sto_club_forum_redis_master_data",
+        "kind": "persistent_volume"
+      },
+      {
+        "id": "sto_club_forum_redis_replica_data",
+        "kind": "persistent_volume"
+      },
+      {
+        "id": "sto_club_forum_persistence",
+        "kind": "persistent_volume"
+      }
+    ],
+    "excluded_relations": [
+      "rel_66",
+      "rel_67",
+      "rel_68",
+      "rel_69",
+      "rel_70",
+      "rel_71",
+      "rel_73",
+      "rel_74",
+      "rel_75",
+      "rel_77",
+      "rel_78",
+      "rel_80",
+      "rel_81",
+      "rel_82",
+      "rel_95",
+      "rel_104",
+      "rel_110",
+      "rel_128",
+      "rel_130",
+      "rel_140",
+      "rel_146",
+      "rel_157",
+      "rel_159",
+      "rel_167",
+      "rel_172",
+      "rel_191",
+      "rel_192",
+      "rel_196"
+    ],
+    "excluded_relations_detail": [
+      "rel_66: act_held_admin -> sys_held_application (uses)",
+      "rel_67: act_held_member -> sys_held_application (uses)",
+      "rel_68: act_club_admin -> sys_held_application (uses)",
+      "rel_69: act_club_member -> sys_held_application (uses)",
+      "rel_70: act_unknown -> sys_held_application (uses)",
+      "rel_71: act_authenticated_users -> cmp_hero_portal_web_ui (uses)",
+      "rel_73: act_authenticated_users -> cmp_digital_office (uses)",
+      "rel_74: act_authenticated_users -> cmp_club_forum (uses)",
+      "rel_75: act_everyone -> cmp_hero_portal_web_ui (uses)",
+      "rel_77: sys_held_application -> sec_identity_provider (authenticate)",
+      "rel_78: cmp_browser -> cmp_hero_portal_web_ui (uses)",
+      "rel_80: cmp_browser -> cmp_digital_office (uses)",
+      "rel_81: cmp_browser -> cmp_club_forum (uses)",
+      "rel_82: cmp_identity_provider_sidecar_backend -> sec_identity_provider (call)",
+      "rel_95: cmp_hero_portal_backend_clubs -> cmp_clubs_schema (data)",
+      "rel_104: cmp_hero_portal_backend_clubs -> sto_hero_portal_file_directory (storage)",
+      "rel_110: cmp_hero_portal_backend_clubs -> msg_event_streaming (publish)",
+      "rel_128: msg_event_streaming -> cmp_digital_office_sidecar (subscribe)",
+      "rel_130: cmp_digital_office_main -> cmp_digital_office_public_schema (data)",
+      "rel_140: cmp_digital_office_main -> sto_digital_office_nextcloud (storage)",
+      "rel_146: cmp_digital_office_main -> sto_digital_office_nextcloud_data (storage)",
+      "rel_157: msg_event_streaming -> cmp_club_forum_sidecar (subscribe)",
+      "rel_159: cmp_club_forum_main -> cmp_club_forum_public_schema (data)",
+      "rel_167: cmp_club_forum_main -> sto_club_forum_persistence (storage)",
+      "rel_172: cmp_club_forum_main -> dat_club_forum_redis_master (data)",
+      "rel_191: dat_club_forum_redis_master -> dat_club_forum_redis_replica (replicate)",
+      "rel_192: dat_club_forum_redis_master -> sto_club_forum_redis_master_data (storage)",
+      "rel_196: dat_club_forum_redis_replica -> sto_club_forum_redis_replica_data (storage)"
+    ],
+    "requirement_links_not_carried": [
+      "CON-001 -> cmp_hero_portal_backend",
+      "CON-001 -> cmp_identity_provider_sidecar_backend",
+      "CON-002 -> cmp_hero_portal_web_ui",
+      "CON-003 -> sys_database_server",
+      "CON-004 -> msg_event_streaming",
+      "CON-005 -> cmp_hero_portal_backend",
+      "CON-005 -> cmp_identity_provider_sidecar_backend",
+      "CON-006 -> cmp_hero_portal_web_ui",
+      "CON-008 -> node_cce",
+      "CON-009 -> node_otc",
+      "CON-010 -> sys_held_application",
+      "CON-011 -> sys_held_application",
+      "CON-012 -> sys_held_application",
+      "FR-001 -> cmp_hero_portal_web_ui",
+      "FR-003 -> sys_held_application",
+      "FR-006 -> cmp_digital_office",
+      "FR-007 -> cmp_club_forum",
+      "NFR-AVL-001 -> sys_held_application",
+      "NFR-COM-003 -> cmp_hero_portal_web_ui",
+      "NFR-DEP-001 -> node_cce",
+      "NFR-MNT-002 -> sys_held_application",
+      "NFR-MNT-003 -> cmp_hero_portal_backend",
+      "NFR-PERF-001 -> cmp_hero_portal_web_ui",
+      "NFR-PERF-002 -> cmp_hero_portal_web_ui",
+      "NFR-REL-001 -> sys_held_application",
+      "NFR-REL-002 -> sys_database_server",
+      "NFR-SCA-001 -> cmp_digital_office",
+      "NFR-SCA-002 -> sys_held_application",
+      "NFR-SCA-003 -> cmp_digital_office",
+      "NFR-SEC-001 -> sys_held_application",
+      "NFR-TRN-001 -> sys_held_application",
+      "NFR-TRN-002 -> sys_held_application",
+      "NFR-USA-001 -> sys_held_application",
+      "NFR-USA-002 -> sys_held_application",
+      "NFR-USA-003 -> cmp_hero_portal_web_ui",
+      "NFR-USA-004 -> cmp_hero_portal_web_ui",
+      "NFR-USA-005 -> cmp_hero_portal_web_ui",
+      "NFR-USA-006 -> cmp_hero_portal_web_ui",
+      "NFR-USA-008 -> cmp_hero_portal_web_ui",
+      "NFR-USA-009 -> cmp_hero_portal_web_ui",
+      "NFR-USA-010 -> cmp_hero_portal_web_ui",
+      "NFR-USA-011 -> cmp_hero_portal_web_ui"
+    ],
+    "note": "M2 and M3 leave out the relations that join the deployable units through the event stream (the backend publishes club events, the sidecars of Club Forum and Digital Office subscribe) and every relation that starts or ends at a deployable unit or at the whole system, among them both of IAM and the three of the browser. Use excluded_relations_detail when comparing dependencies. The KB traces FR-006 and FR-007 to the containers Digital Office and Club Forum and FR-003 to the whole system, so no component of this file cites them. Two pairs of components have two relations each (authenticate and authorize). checkModel (8-render rules) on this file gives 3 info findings STEP8-ISOLATED-COMPONENT (IAM, Monitoring, Internet Browser) and nothing else.",
+    "kb_status": "KB marks this architecture as a historical canonical diagram that was not re-audited."
+  },
+  "reference_deployment": {
+    "purpose": "The deployable units of the system and the nodes of the KB reference, to set beside the results of stages 4.5 and 4.8. Not an answer: a deployable unit is not a quantum, and the KB leaves the number of quanta open (quantum-analysis.json, quantum_count null).",
+    "from": {
+      "deployment.puml": "acba3ae662dd2f602fe72c84386fd54543ecbb84254d08745d13d254bb2c2f35"
+    },
+    "environment": "Development",
+    "deployable_units": [
+      {
+        "id": "cmp_hero_portal_web_ui",
+        "title": "Hero Portal Web UI",
+        "components": [
+          "cmp_hero_portal_web_ui_server"
+        ],
+        "nodes": [
+          "Open Telekom Cloud > CCE > hero"
+        ]
+      },
+      {
+        "id": "cmp_hero_portal_backend",
+        "title": "Hero Portal Backend",
+        "components": [
+          "cmp_hero_portal_backend_clubs"
+        ],
+        "nodes": [
+          "Open Telekom Cloud > CCE > hero"
+        ]
+      },
+      {
+        "id": "cmp_identity_provider_sidecar_backend",
+        "title": "Identity Provider Sidecar Backend",
+        "components": [
+          "cmp_kc_configure_service",
+          "cmp_kc_query_service"
+        ],
+        "nodes": [
+          "Open Telekom Cloud > CCE > hero"
+        ]
+      },
+      {
+        "id": "cmp_club_forum",
+        "title": "Club Forum",
+        "components": [
+          "cmp_club_forum_sidecar",
+          "cmp_club_forum_main",
+          "cmp_club_forum_cakeday",
+          "cmp_club_forum_solved",
+          "cmp_club_forum_yearly_review",
+          "cmp_club_forum_checklist",
+          "cmp_club_forum_docs",
+          "cmp_club_forum_oauth",
+          "cmp_club_forum_topic_voting",
+          "cmp_club_forum_assign",
+          "cmp_club_forum_footnote",
+          "cmp_club_forum_spoiler_alert",
+          "cmp_club_forum_templates"
+        ],
+        "nodes": [
+          "Open Telekom Cloud > CCE > hero"
+        ]
+      },
+      {
+        "id": "cmp_digital_office",
+        "title": "Digital Office",
+        "components": [
+          "cmp_digital_office_sidecar",
+          "cmp_digital_office_main",
+          "cmp_digital_office_office",
+          "cmp_digital_office_oidc",
+          "cmp_digital_office_collabora"
+        ],
+        "nodes": [
+          "Open Telekom Cloud > CCE > hero"
+        ]
+      }
+    ],
+    "nodes_by_kind": {
+      "cloud_environment": 1,
+      "orchestration_cluster": 1,
+      "namespace": 3,
+      "managed_database_service": 1,
+      "managed_broker_service": 1,
+      "managed_file_storage": 1,
+      "managed_block_storage": 1,
+      "client_device": 1
+    },
+    "note": "Five units in one namespace of one Kubernetes cluster. IAM, monitoring, the databases, the event stream and the file stores are services of the shared platform and are not listed as units."
+  }
+}

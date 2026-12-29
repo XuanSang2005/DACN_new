@@ -68,7 +68,7 @@ export interface CombinationScope {
   id: string;
   weights: Record<string, number>;
   pooled: Pool;
-  /** Styles an approved constraint removes from this scope (S1.2). */
+  /** Styles S1 removes from this scope: by an approved constraint (S1.2), or for the system of one quantum the distributed ones. */
   excluded: ReadonlySet<Style>;
 }
 
@@ -203,8 +203,8 @@ export function pathScore(node: LevelNode): number | null {
 /**
  * Searches the combination plans: the top `top` level-1 combinations, each with the best combination
  * per quantum and per unit level below it. With more than one quantum, level 1 needs a distributed
- * style (S1). With one quantum, the quantum is the system: its combination is level 1, and the descent
- * goes straight to the unit level.
+ * style (S1). With one quantum, the quantum is the system: its combination is level 1, and under a
+ * distributed one, which S1 then leaves in only for a reason, the descent goes straight to the unit level.
  */
 export function searchCombinations(k: Knowledge, input: CombinationInput, scorer: CombinationScorer = defaultScorer(k), top = 3): CombinationPlan[] {
   const multi = input.quanta.length > 1;

@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { api } from '../api/client';
-import { nextStep } from '../pipeline/status';
+import { nextStep, revising } from '../pipeline/status';
 import { stepMeta } from '../pipeline/steps';
 import { useRun } from '../run/context';
 import { Button, LinkButton, Spinner } from '../ui';
 import { failureOf } from './failure';
 
-// The band under the track: which step a running run is on (with its log and a stop button), or
-// why a run stopped without finishing (and its log). Nothing for a run that is done or waiting.
+// The band under the track: which step a running run is on, or the job that makes another revision of its model (with its
+// log and a stop button), or why a run stopped without finishing (and its log). Nothing for a run that is done or waiting.
 
 export function RunBanner() {
   const { detail, caseName, run } = useRun();
@@ -34,6 +34,9 @@ function Running() {
   const [note, setNote] = useState<string | null>(null);
   const key = nextStep(detail);
   const meta = key ? stepMeta(key) : undefined;
+  const making = revising(detail) ? detail.model!.revision + 1 : null;
+  // A revision starts with step 7 on the comment, which is kept under step 9.
+  const now = making !== null && key === '9-review' ? 'changing the model' : meta ? `step ${meta.n} · ${meta.short}` : '';
   const stop = async () => {
     setStopping(true);
     setNote(null);
@@ -51,10 +54,11 @@ function Running() {
     <div className="flex-none border-b border-line bg-accent-soft px-4 py-2 sm:px-7">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <span className="inline-flex items-center gap-2 font-semibold text-accent">
-          <Spinner />Running{meta ? ` step ${meta.n} · ${meta.short}` : ''}
+          <Spinner />{making === null ? `Running ${now}` : `Making revision ${making}: ${now}`}
         </span>
         <span className="text-ink-2">
-          {meta?.llm ? 'Waiting for the LLM; the screen updates when the step is written.' : 'The screen updates when the step is written.'}
+          {meta?.llm || (making !== null && key === '9-review') ? 'Waiting for the LLM; the screen updates when the step is written.' : 'The screen updates when the step is written.'}
+          {making !== null && ` Until it is done you see revision ${making - 1}.`}
         </span>
         <span className="ml-auto flex gap-2">
           <Button size="sm" variant="quiet" aria-pressed={log} onClick={() => setLog(!log)}>{log ? 'Hide log' : 'Show log'}</Button>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -713,6 +714,188 @@ describe('step.ts', () => {
     expect(next.calls[0]!.messages[1]!.content).toContain(`## Changed in earlier passes\n- ${result.applied[0]}\n`);
     expect(next.result.applied).toEqual([]);
     expect(readOut('input.json').earlier).toEqual(result.applied);
+  });
+
+  describe('a comment of the reviewer (ADR 0023)', () => {
+    const SA1: IssueRecord = { id: 'SA1', source: 'reviewer', text: 'Nhân viên không được hủy lịch thay bệnh nhân: ghi rõ điều đó.' };
+    const onComment = (lists: Parameters<typeof patch>[0]) => run({ patch: patch(lists), remap: { mappings: [] } }, { issues: [SA1] });
+
+    it('is the only issue of the pass: what earlier steps left open is not offered, and the answer has the same lists', async () => {
+      const { result, calls } = await onComment({ addResponsibilities: [addResp({ issueIds: ['SA1'] })] });
+      const properties = (toProviderSchema(calls[0]!.schema) as any).properties;
+      expect(properties.declined.items.properties.issueId.enum).toEqual(['SA1']);
+      expect(PATCH_LISTS.reduce((n, list) => n + properties[list].items.required.length, 0)).toBe(38);
+      expect(calls[0]!.messages[1]!.content).toContain(`## Open issues\n- [SA1] (reviewer) ${SA1.text}\n`);
+      expect(result.output).toMatchObject({ issues: [SA1], openIssueIds: [], model: { revision: 1 }, changes: [{ kind: 'add_responsibility', issueIds: ['SA1'] }] });
+      expect(readOut('input.json').issues).toEqual([SA1]);
+    });
+
+    it('declined, or asked about: nothing changes; the question is about no record of an earlier step', async () => {
+      const declined = await onComment({ declined: [{ issueId: 'SA1', reason: 'R2 cho phép nhân viên hủy.', question: '' }] });
+      expect(declined.result).toMatchObject({ ok: true, changed: false, output: { changes: [{ kind: 'decline', subjectIds: ['SA1'], reason: 'R2 cho phép nhân viên hủy.' }], questions: [] } });
+      const asked = await onComment({ declined: [{ issueId: 'SA1', reason: 'Input không nói.', question: 'Giới hạn là bao nhiêu?' }] });
+      expect(asked.result.output.questions).toEqual([{ issueId: 'SA1', issueText: SA1.text, question: 'Giới hạn là bao nhiêu?', componentIds: [], requirementIds: [] }]);
+      expect(RestructureOutput.safeParse(asked.result.output).success).toBe(true);
+    });
+
+    it('can be carried out in part, and says what was not', async () => {
+      const { result } = await onComment({ addResponsibilities: [addResp({ issueIds: ['SA1'] })], declined: [{ issueId: 'SA1', reason: 'Đổi tên phải sửa bằng tay.', question: '' }] });
+      expect(result.output.changes.map((c) => c.kind)).toEqual(['add_responsibility', 'decline']);
+      expect(result.changed).toBe(true);
+    });
+
+    it('maps again what the reviewer changed by hand before it, also what was covered', async () => {
+      // M5 is R2 AC1, covered by C1.R3, whose words the reviewer changed.
+      const edited = { ...mapping, mappings: mapping.mappings.map((m) => (m.id === 'M5' ? { ...m, judgedBeforeEdit: true } : m)) };
+      const m5 = { target: 'R2#1', status: 'covered', primaryResponsibilityIds: ['C1.R3'], supportingResponsibilityIds: [], uncovered: null };
+      const fake = fakeLlm({ patch: patch({ updateRationales: [{ componentId: 'C3', boundaryRationale: 'b', reason: 'r', issueIds: ['SA1'] }] }), remap: { mappings: [m5] } });
+      const result = await restructure(clinic, analysis, model, edited, interactions, characteristics, { answered, artefactDir: dir, issues: [SA1] }, fake.deps);
+      expect((toProviderSchema(fake.calls[1]!.schema) as any).properties.mappings.items.properties.target.enum).toEqual(['R2', 'R2#1']);
+      expect(result.output.mapping.mappings.find((m) => m.id === 'M5')).toEqual(mapping.mappings.find((m) => m.id === 'M5'));
+    });
+
+    it('may ask for a merge with a responsibility that rests on an assumed answer: it is made, and what is left rests on that answer too', async () => {
+      const onAssumed = { ...model, components: model.components.map((c) => ({ ...c, responsibilities: c.responsibilities.map((r) => (r.id === 'C2.R3' ? { ...r, basis: 'unknown' as const } : r)) })) };
+      const merged = async (issues: IssueRecord[]) => {
+        const merge = { responsibilityId: 'C2.R3', intoResponsibilityId: 'C2.R1', text: 'Xác định người yêu cầu là ai, có vai trò gì, thuộc phòng khám nào và chặn bệnh nhân xem hồ sơ không phải của mình.', issueIds: issues.map((i) => i.id) };
+        const fake = fakeLlm({ patch: patch({ mergeResponsibilities: [merge] }), remap: { mappings: [] } });
+        return restructure(clinic, analysis, onAssumed, mapping, interactions, characteristics, { answered, artefactDir: dir, issues }, fake.deps);
+      };
+      const { output, findings } = await merged([SA1]);
+      expect(output.changes.map((c) => [c.kind, c.subjectIds])).toEqual([['merge_responsibility', ['C2.R3', 'C2.R1', 'C2']]]);
+      expect(output.model.components[1]!.responsibilities.map((r) => [r.id, r.basis])).toEqual([['C2.R1', 'unknown'], ['C2.R2', 'explicit']]);
+      expect(byRule(findings, RULES.MERGE_ASSUMPTION)).toEqual([]);
+      // Any other issue has to leave the two apart, as before.
+      expect((await merged([{ id: 'CN1', source: 'concern', text: 'x' }])).output.changes.map((c) => c.kind)).toEqual(['decline']);
+    });
+
+    describe('may say a listed dependency anew', () => {
+      const rel1 = model.relationships[0]!;
+      const anew = { from: rel1.from, to: rel1.to, capability: 'Kiểm tra quyền xem hồ sơ và quyền đặt lịch thay bệnh nhân', requirementIds: ['R1', 'R4'], basis: 'explicit', rationale: 'Đặt lịch thay cũng phải theo quy tắc này.', issueIds: ['SA1'] };
+      const linked = (result: { output: RestructureOutput }) => result.output.model.relationships;
+
+      it('a pair that is linked already is reworded: its id, its ends and its mode stay', async () => {
+        const { result } = await onComment({ addRelationships: [anew] });
+        expect(linked(result)).toEqual([{ ...rel1, capability: anew.capability, sourceRequirementIds: ['R4', 'R1'], basis: 'explicit', rationale: anew.rationale }, ...model.relationships.slice(1)]);
+        expect(result.output.changes).toEqual([{ id: 'CHG1', kind: 'edit_relationship', subjectIds: [rel1.id, rel1.from, rel1.to], reason: anew.rationale, issueIds: ['SA1'] }]);
+        expect(result.output.openIssueIds).toEqual([]);
+        expect(byRule(result.findings, RULES.REJECTED)).toEqual([]);
+        expect(RestructureOutput.safeParse(result.output).success).toBe(true);
+      });
+
+      it('keeps the requirements it has beside the new ones: the prompt does not show which they are', async () => {
+        const cited = async (requirementIds: string[]) => linked((await onComment({ addRelationships: [{ ...anew, requirementIds }] })).result)[0]!.sourceRequirementIds;
+        expect(await cited([])).toEqual(rel1.sourceRequirementIds);
+        expect(await cited(['R1'])).toEqual([...rel1.sourceRequirementIds, 'R1']);
+      });
+
+      it('stays when the same answer also drops it, and is reworded once', async () => {
+        const { result } = await onComment({ addRelationships: [anew, { ...anew, capability: 'khác' }], dropRelationships: [{ relationshipId: rel1.id, reason: 'thay bằng bản mới', issueIds: ['SA1'] }] });
+        expect(linked(result).map((r) => r.capability)).toEqual([anew.capability, ...model.relationships.slice(1).map((r) => r.capability)]);
+        expect(result.output.changes.map((c) => c.kind)).toEqual(['edit_relationship']);
+        expect(byRule(result.findings, RULES.REJECTED).map((f) => f.path)).toEqual(['/dropRelationships/0/relationshipId', '/addRelationships/1']);
+      });
+
+      it('in the same words it is no change', async () => {
+        const { result } = await onComment({ addRelationships: [{ ...anew, capability: rel1.capability, requirementIds: rel1.sourceRequirementIds, basis: rel1.basis }] });
+        expect(result).toMatchObject({ changed: false, output: { changes: [], openIssueIds: ['SA1'] } });
+        expect(byRule(result.findings, RULES.REJECTED)).toHaveLength(1);
+      });
+
+      it('on any other issue the pair is refused, as before', async () => {
+        const { result } = await run({ patch: patch({ addRelationships: [{ ...anew, issueIds: ['CN1'] }], declined: declineAll() }), remap: { mappings: [] } });
+        expect(linked(result)).toEqual(model.relationships);
+        expect(byRule(result.findings, RULES.REJECTED)).toHaveLength(1);
+      });
+
+      it('the pass after it, and the recheck, read what it was for and what it is for', async () => {
+        const { result } = await onComment({ addRelationships: [anew] });
+        expect(result.applied).toEqual([`reworded the dependency of Tra cứu dữ liệu on Kiểm soát truy cập for "${rel1.capability}": it is now for "${anew.capability}" (why: ${anew.rationale})`]);
+      });
+    });
+
+    describe('may say a listed responsibility anew', () => {
+      // C1.R1 is the first of the component that books; R1 and its criteria rest on it.
+      const [c1] = model.components;
+      const r1 = c1!.responsibilities[0]!;
+      const anew = addResp({ componentId: r1.id, text: 'Nhận yêu cầu đặt lịch của bệnh nhân, hoặc của nhân viên đặt thay tại phòng khám của mình.', requirementIds: ['R1', 'R4'], basis: 'explicit', issueIds: ['SA1'] });
+
+      it('its id and its component stay, and what rests on it is mapped again', async () => {
+        const { result, calls } = await onComment({ addResponsibilities: [anew] });
+        expect(result.output.model.components).toEqual([{ ...c1, responsibilities: [{ id: r1.id, text: anew.text, sourceRequirementIds: ['R1', 'R4'], basis: 'explicit' }, ...c1!.responsibilities.slice(1)] }, ...model.components.slice(1)]);
+        expect(result.output.changes).toEqual([{ id: 'CHG1', kind: 'edit_responsibility', subjectIds: [r1.id, 'C1'], reason: anew.reason, issueIds: ['SA1'] }]);
+        expect(byRule(result.findings, RULES.UNKNOWN_COMPONENT)).toEqual([]);
+        const asked: string[] = (toProviderSchema(calls[1]!.schema) as any).properties.mappings.items.properties.target.enum;
+        const restsOn = mapping.mappings.filter((m) => [...m.primaryResponsibilityIds, ...m.supportingResponsibilityIds].includes(r1.id)).map((m) => (m.target.criterionIndex === null ? m.target.requirementId : `${m.target.requirementId}#${m.target.criterionIndex + 1}`));
+        expect(restsOn.length).toBeGreaterThan(0);
+        for (const target of [...restsOn, 'R4']) expect(asked).toContain(target);
+        expect(result.applied).toEqual([`reworded "${r1.text}" of Quản lý lịch hẹn: it now says "${anew.text}" (why: ${anew.reason})`]);
+      });
+
+      it('also when the record names no issue: a pass with a comment has no other', async () => {
+        const { result } = await onComment({ addResponsibilities: [{ ...anew, issueIds: [] }] });
+        expect(result.output.changes).toMatchObject([{ kind: 'edit_responsibility', subjectIds: [r1.id, 'C1'], issueIds: [] }]);
+        expect(byRule(result.findings, RULES.NO_ISSUE)).toHaveLength(1);
+      });
+
+      it('without a requirement of its own it keeps those it has; said twice, the second is refused', async () => {
+        const { result } = await onComment({ addResponsibilities: [{ ...anew, requirementIds: [], basis: 'inferred' }, { ...anew, text: 'khác' }] });
+        expect(result.output.model.components[0]!.responsibilities[0]).toEqual({ ...r1, text: anew.text, basis: 'inferred' });
+        expect(result.output.changes.map((c) => c.kind)).toEqual(['edit_responsibility']);
+        expect(byRule(result.findings, RULES.REJECTED).map((f) => f.path)).toEqual(['/addResponsibilities/1/componentId']);
+      });
+
+      it('one that another is merged into by the same answer: its new words are those of the merge, which keeps the sources and the label of both', async () => {
+        const [, r2, r3] = c1!.responsibilities;
+        const onAssumed = { ...model, components: model.components.map((c) => ({ ...c, responsibilities: c.responsibilities.map((r) => (r.id === r3!.id ? { ...r, basis: 'unknown' as const } : r)) })) };
+        const text = `${r2!.text} ${r3!.text}`;
+        const merge = { responsibilityId: r3!.id, intoResponsibilityId: r2!.id, text: 'x', issueIds: ['SA1'] };
+        const fake = fakeLlm({ patch: patch({ mergeResponsibilities: [merge], addResponsibilities: [{ ...anew, componentId: r2!.id, text }] }), remap: { mappings: [] } });
+        const { output, findings } = await restructure(clinic, analysis, onAssumed, mapping, interactions, characteristics, { answered, artefactDir: dir, issues: [SA1] }, fake.deps);
+        expect(output.changes.map((c) => c.kind)).toEqual(['merge_responsibility']);
+        const left = output.model.components[0]!.responsibilities.find((r) => r.id === r2!.id)!;
+        expect(left).toEqual({ id: r2!.id, text, sourceRequirementIds: [...new Set([...r2!.sourceRequirementIds, ...r3!.sourceRequirementIds])], basis: 'unknown' });
+        expect(byRule(findings, RULES.REJECTED)).toEqual([]);
+      });
+
+      it('the answer may name one only on a comment; on any other issue it is no component', async () => {
+        const holders = (issues: IssueRecord[]) => run({ patch: patch({ declined: issues.map((i) => decline(i.id)) }) }, { issues }).then(({ calls }) => (toProviderSchema(calls[0]!.schema) as any).properties.addResponsibilities.items.properties.componentId.enum as string[]);
+        expect(await holders([SA1])).toContain(r1.id);
+        expect(await holders([{ id: 'CN1', source: 'concern', text: 'x' }])).not.toContain(r1.id);
+        const { result } = await run({ patch: patch({ addResponsibilities: [{ ...anew, issueIds: ['CN1'] }], declined: declineAll() }) });
+        expect(result.output.model).toEqual(model);
+        expect(byRule(result.findings, RULES.UNKNOWN_COMPONENT)).toHaveLength(1);
+      });
+    });
+
+    it('is an instruction: the rules say so, only when there is one', () => {
+      const [system] = buildPatchMessages(clinic, { answered }, analysis, model, [SA1]);
+      const rules = system!.content.split('\n').filter((l) => l.includes('An issue marked `reviewer`') || l.includes('an issue marked `reviewer`')).join('\n');
+      for (const phrase of [
+        'is an instruction of the Solution Architect', 'every change it asks for, and no change it does not ask for', '`Settled in earlier passes`', '`Changed in earlier passes`',
+        'when it asks for such a merge, make it', 'holds where an earlier answer says otherwise', 'only when it contradicts a requirement or an acceptance criterion', 'say which one, by its id', 'cannot be carried out without a business fact', 'has to be edited by hand',
+      ]) expect(rules).toContain(phrase);
+      const anew = system!.content.split('\n').find((l) => l.includes('two lists may also name a listed record'))!;
+      for (const phrase of ['leave none that contradicts the instruction', 'the id of the responsibility', 'a pair that is linked already', 'what still holds included', 'out of `dropRelationships`']) expect(anew).toContain(phrase);
+    });
+
+    it('a run without one sends byte for byte what it sent before there were any, so a stored reply still replays', () => {
+      // Digests of what the code of 2026-12-28 (commit 236fecf) sent for these inputs.
+      const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+      const issues = collectIssues(analysis, model, mapping, interactions, characteristics);
+      const settled: SettledIssue[] = [
+        { issueId: 'CN7', source: 'concern', issueText: 'x', decision: 'ask_ba', reason: 'r', question: 'q?' }, { issueId: 'S9', source: 'scenario', issueText: 'y', decision: 'decline', reason: 'r', question: null },
+      ];
+      const messages = buildPatchMessages(clinic, { answered }, analysis, model, issues, settled, ['added x']);
+      expect(sha(messages[0]!.content)).toBe('af0efe493363ea526c7b9d64ac90994b3f31cc1dc232d594bf93acdc9ea47b85');
+      expect(sha(messages)).toBe('ea71fee40dbf22eecf3cfb65fedd6498766737cd0f903c9c4d81294ced124c40');
+      expect(sha(buildRemapMessages(clinic, { answered }, analysis, model, ['R2', 'R2#1']))).toBe('ce7ed5ed08ba91a7139f5908bef0d95576e9bd1f9838eaab0f8369327e2da31d');
+      const schema = buildPatchSchema({
+        componentIds: components.map((c) => c.id), operationIds: analysis.operations.map((o) => o.id), responsibilityIds: components.flatMap((c) => c.responsibilities.map((r) => r.id)),
+        relationshipIds: model.relationships.map((r) => r.id), requirementIds: [...clinic.functional_requirements, ...clinic.non_functional_requirements, ...clinic.constraints].map((r) => r.id), issueIds: issues.map((i) => i.id),
+      });
+      expect(sha(toProviderSchema(schema))).toBe('491f608515e92f7975c2edd8efedb2ce22498686225b4b8e0d9943e7d11d44e5');
+    });
   });
 
   it('gives a new component, responsibility and dependency no id that an earlier pass took out of the model', async () => {

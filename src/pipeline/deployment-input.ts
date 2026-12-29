@@ -1,12 +1,12 @@
-import type { ClarificationRecord } from '../contracts/clarification.js';
+import type { AnsweredClarification, ClarificationRecord } from '../contracts/clarification.js';
 import { digestOf } from '../core/digest.js';
 import { SystemInput } from '../contracts/input.js';
 import type { Connector, DeploymentInput, IntegratedQuantum, LaterQuestion } from '../steps/14-deployment/contract.js';
 import { basisOf } from '../steps/14-deployment/derive.js';
 import { integrationStatus } from './integration-run.js';
 import type { RunHandle } from '../store/run-store.js';
-import { questionKey, resolveAnswers } from './answers.js';
-import { list, object, operationHolders, revisionCharacteristics, revisionComponents, revisionMapping, strings } from './revision-artefacts.js';
+import { answerTo, resolveAnswers } from './answers.js';
+import { list, object, operationHolders, revisionCharacteristics, revisionComponents, revisionMapping, saidUpTo, strings } from './revision-artefacts.js';
 
 // Stage 4.8 (ADR 0007 point 2): what the deployment step reads, gathered from the run — the accepted revision's
 // model, step 6, step 1's `later` questions with the Solution Architect's or the assumed answers, step 2's data
@@ -48,13 +48,13 @@ export async function integrationReadiness(run: RunHandle, revision: number): Pr
   return { computed: true, decision, approved, provisional, stale, note };
 }
 
-function laterQuestions(issues: ClarificationRecord[], answers: unknown): LaterQuestion[] {
+/** `said`: what the comments of the reviewer say, which answers the questions they name (ADR 0023). */
+function laterQuestions(issues: ClarificationRecord[], answers: unknown, said: readonly AnsweredClarification[]): LaterQuestion[] {
   const given = list(object(answers).answers).flatMap((a) => (typeof a.question === 'string' && typeof a.answer === 'string'
     ? [{ question: a.question, requirementIds: strings(a.requirementIds), answer: a.answer }] : []));
-  const { assumed } = resolveAnswers(issues, given);
-  const answerOf = new Map(given.map((a) => [questionKey(a.question), a.answer]));
+  const { assumed } = resolveAnswers(issues, given, said);
   return issues.filter((i) => i.neededBy === 'later' && typeof i.question === 'string').map((i) => ({
-    id: i.id, requirementIds: i.requirementIds, question: i.question!, answer: answerOf.get(questionKey(i.question!)) ?? null, assumedAnswer: assumed.get(i.id) ?? null,
+    id: i.id, requirementIds: i.requirementIds, question: i.question!, answer: answerTo(i.question!, [...given, ...said]), assumedAnswer: assumed.get(i.id) ?? null,
   }));
 }
 
@@ -66,8 +66,8 @@ export async function deploymentInput(run: RunHandle, revision: number): Promise
   if (!parsed.success) throw new DeploymentRefused('The run has no valid source requirements.');
   const integration = object(await run.json(`${integrationPath(revision)}/output.json`));
   if (!Array.isArray(integration.quanta)) throw new DeploymentRefused(`Stage 4.7 has not been computed for revision ${revision}; compute the system integration first.`);
-  const [clarify, answers, workflows, components, characteristics] = await Promise.all([
-    run.json('1-clarify/output.json'), run.json('answers.json'), run.json('2-workflows/output.json'), revisionComponents(run, revision), revisionCharacteristics(run, revision),
+  const [clarify, answers, said, workflows, components, characteristics] = await Promise.all([
+    run.json('1-clarify/output.json'), run.json('answers.json'), saidUpTo(run, revision), run.json('2-workflows/output.json'), revisionComponents(run, revision), revisionCharacteristics(run, revision),
   ]);
 
   const relationships = list(model.relationships);
@@ -106,7 +106,7 @@ export async function deploymentInput(run: RunHandle, revision: number): Promise
       id: String(c.id), quality: String(c.quality), name: String(c.name ?? c.id), sourceRequirementIds: strings(c.sourceRequirementIds),
       componentIds: strings(c.componentIds), goal: String(c.goal ?? ''), conditions: typeof c.conditions === 'string' ? c.conditions : null,
     })),
-    laterQuestions: laterQuestions(list(object(clarify).issues) as unknown as ClarificationRecord[], answers),
+    laterQuestions: laterQuestions(list(object(clarify).issues) as unknown as ClarificationRecord[], answers, said),
     quanta,
     connectors,
     stores,

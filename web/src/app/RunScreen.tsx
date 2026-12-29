@@ -4,7 +4,7 @@ import { RunBanner } from '../layout/RunBanner';
 import { Track } from '../layout/Track';
 import { rowOf } from '../pipeline/status';
 import { buildTrack } from '../pipeline/track';
-import { resolveView } from '../pipeline/views';
+import { EDITORS, resolveView } from '../pipeline/views';
 import { countRequirements } from '../records/input';
 import { useRun } from '../run/context';
 import { RunInputScreen } from '../screens/0-input/RunInputScreen';
@@ -16,6 +16,7 @@ import { InteractionsScreen } from '../screens/5-interactions/InteractionsScreen
 import { CharacteristicsScreen } from '../screens/6-characteristics/CharacteristicsScreen';
 import { RestructureScreen } from '../screens/7-restructure/RestructureScreen';
 import { ResultScreen } from '../screens/8-9-result/ResultScreen';
+import { EditModelScreen } from '../screens/edit-model/EditModelScreen';
 import { StageScreen } from '../screens/stage/StageScreen';
 import { QuantumStageScreen } from '../screens/11-quantum/QuantumStageScreen';
 import { QUANTUM_SUBSTEPS, REFINEMENT_SUBSTEPS } from '../pipeline/stages';
@@ -65,6 +66,7 @@ export function RunScreen({ view: asked, rev }: RunScreenProps) {
   const afterStyle = useCallback(() => { void refreshStyle(); void refreshIntegration(); void refreshDeployment(); }, [refreshStyle, refreshIntegration, refreshDeployment]);
   const afterIntegration = useCallback(() => void refreshDeployment(), [refreshDeployment]);
   const quantumStep = QUANTUM_SUBSTEPS.find((step) => step.view === view)?.key;
+  const editor = EDITORS.find((e) => e.view === view);
   return (
     <>
       <Track model={track} onPick={(v) => go(v)} />
@@ -78,13 +80,14 @@ export function RunScreen({ view: asked, rev }: RunScreenProps) {
       {view === '6-characteristics' && <CharacteristicsScreen rev={rev} />}
       {view === '7-restructure' && <RestructureScreen rev={rev} />}
       {view === 'result' && <ResultScreen />}
+      {editor && <EditModelScreen back={editor.back} />}
       {(view === 'stage-4.5' || quantumStep) && <QuantumStageScreen step={quantumStep} quantum={quantum} />}
       {REFINEMENT_SUBSTEPS.some((step) => step.view === view)
         && <RefinementStageScreen step={REFINEMENT_SUBSTEPS.find((step) => step.view === view)!.key} />}
       {view === 'stage-4.6' && <StyleStageScreen quantum={quantum.status} onChanged={afterStyle} />}
       {view === 'stage-4.7' && <IntegrationStageScreen data={integration} onChanged={afterIntegration} />}
       {view === 'stage-4.8' && <DeploymentStageScreen data={deployment} />}
-      {view.startsWith('stage-') && !OWN_SCREENS.has(view) && !QUANTUM_SUBSTEPS.some((step) => step.view === view) && !REFINEMENT_SUBSTEPS.some((step) => step.view === view)
+      {view.startsWith('stage-') && !editor && !OWN_SCREENS.has(view) && !QUANTUM_SUBSTEPS.some((step) => step.view === view) && !REFINEMENT_SUBSTEPS.some((step) => step.view === view)
         && <StageScreen sec={view.slice('stage-'.length)} />}
     </>
   );

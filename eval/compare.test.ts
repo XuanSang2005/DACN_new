@@ -76,7 +76,10 @@ describe('table', () => {
         style: { output: { state: 'RECOMMENDED', bundles: [{ l1: 'layered', b: 0.5055012224938875 }, { l1: 'pipeline', b: 0.5 }] }, decisions: null },
         deployment: { state: {}, model: { nodes: [{}, {}, {}] }, findings: null, decisions: null },
       }),
-      run('a-2', [], { model: model('settled', [], []), passes: [issues(3), null, issues(1)], quantum: quantum(1, { labelSensitivity: { checked: 4, changes: [] } }) }),
+      run('a-2', [], {
+        model: model('settled', [], []), passes: [issues(3), null, issues(1)], quantum: quantum(1, { labelSensitivity: { checked: 4, changes: [] } }),
+        style: { output: { state: 'NOT_ENOUGH_EVIDENCE', bundles: [{ l1: 'microkernel', b: 0.501 }] }, decisions: null },
+      }),
       run('a-3', [], { model: null }),
     ], null);
     const md = toMarkdown('shop', [c]);
@@ -88,7 +91,7 @@ describe('table', () => {
     expect(cells(md, 'Loop stopped by the pass limit')).toEqual(['1/3']);
     expect(cells(md, '4.5 confirmed quanta')).toEqual(['2 · 1 · –']);
     expect(cells(md, '4.5 one label')).toEqual(['yes (1 of 5) · no (0 of 4) · –']);
-    expect(cells(md, '4.6 top L1 style')).toEqual(['layered (Δ0.006) · – · –']);
+    expect(cells(md, '4.6 top L1 style')).toEqual(['layered (Δ0.006) · microkernel (not enough evidence) · –']);
     expect(cells(md, '4.8 nodes')).toEqual(['3 · – · –']);
   });
 

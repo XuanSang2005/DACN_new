@@ -23,15 +23,17 @@ import { draftFrom, toRoundRequest } from '../web/src/screens/11-quantum/review-
 //   4.5  round 1 as the 4.5 screen sends it when nothing is changed (the DACN prefill, every keep_shared store of step 2
 //        confirmed) → LLM partitions → LLM count → guard → confirm the first option that is acceptable and passes the
 //        count guard (option A when there is none), else the leader.
-//   4.6  compute from the 4.5 selection; RECOMMENDED: answer every required card with the level the compatibility table
-//        gives its pair (so the ranking stays as computed) and approve the top bundle, saying in the outcome when there is
-//        no clear winner; INCOMPATIBLE: go on without a style.
+//   4.6  compute from the 4.5 selection, with no reason to rank distributed styles for one quantum (ADR 0021).
+//        RECOMMENDED: answer every required card with the level the compatibility table gives its pair (so the ranking stays
+//        as computed) and approve the top bundle, saying in the outcome when there is no clear winner. NOT_ENOUGH_EVIDENCE:
+//        go on without a style, as the main button of the screen does, and say in the outcome on how much of the weight
+//        sources rate the style ranked first. INCOMPATIBLE: go on without a style too.
 //   4.7  compute; keep every warning outstanding ("evaluation run"); approve.
 //   4.8  compute (live facts call); approve.
 // A stage that refuses is recorded with its reason; the stages after it are skipped. The outcome of every stage is
 // stored in the run as eval/carry.json. LLM calls replay from .cache/llm/ unless --fresh.
-// The runs up to fix-sonnet56-* (2026-12-27) were carried by an earlier version, which confirmed no store in 4.5 and
-// answered every required card fits_naturally.
+// The runs up to fix-sonnet56-* (2026-12-27) were carried by an earlier version, which confirmed no store in 4.5,
+// answered every required card fits_naturally and approved the top bundle whatever the evidence behind it.
 
 const ROOT = new URL('../', import.meta.url);
 export const ACTOR = 'evaluation script';
@@ -101,8 +103,9 @@ export async function style(run: RunHandle): Promise<string> {
   const rec = status.recommendation;
   if (!rec) throw new Error('No recommendation.');
   if (rec.state !== 'RECOMMENDED') {
-    const r = await decideStyle(run, { decision: 'HUMAN_NO_STYLE', l1: null, comment: `${NOTE}; the result is ${rec.state}, so there is no bundle to approve.` });
-    return `${rec.state}: went on without a style (${r.record?.id ?? 'not recorded'})`;
+    const why = status.findings.find((f) => f.ruleId === STYLE_RULES.NOT_ENOUGH_EVIDENCE)?.message ?? 'there is no bundle to approve.';
+    const r = await decideStyle(run, { decision: 'HUMAN_NO_STYLE', l1: null, comment: `${NOTE}; the result is ${rec.state}: ${why}` });
+    return `${rec.state}: went on without a style (${r.record?.id ?? 'not recorded'}): ${why}`;
   }
   const answers = cardAnswers(rec.cards, loadKnowledge());
   if (answers.length) status = await answerStyleCards(run, answers);

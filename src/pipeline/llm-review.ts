@@ -1,12 +1,14 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { AnsweredClarification } from '../contracts/clarification.js';
 import { SystemInput } from '../contracts/input.js';
 import { callStructured, type StructuredCall, type StructuredResult } from '../llm/structured.js';
 import { loadConfigFromProcess, providerKind, type LlmConfig, type ProviderKind } from '../llm/config.js';
 import { RULES } from '../llm/rules.js';
 import type { RunHandle } from '../store/run-store.js';
 import { type IssueDecision, settledIssues } from './open-issues.js';
+import { revisionCharacteristics, revisionInteractions, revisionMapping, saidUpTo } from './revision-artefacts.js';
 import {
   approxTokens, assessReview, buildTraceIndex, deterministicPrechecks, guardReviewPackage, PLACEHOLDER_ID, repairReview,
   type GateIssue, type InputGuardReport, type Precheck, type ReviewPackage, type TraceIndex,
@@ -166,13 +168,14 @@ const records = (value: unknown): Record<string, any>[] => Array.isArray(value) 
 
 /**
  * The clarification context of the model: the Solution Architect's own answers, as steps 2-7 got
- * them (2-workflows/input.json `answered`), and the open questions of the model with the answer
+ * them (2-workflows/input.json `answered`), then what the comments of the reviewer `said` (ADR 0023),
+ * and the open questions of the model with the answer
  * assumed for each (null: nothing assumed). Without it the review calls records built on an answer
  * unsupported, and records labelled `unknown` because they rest on an assumption a gap.
  */
-export function clarificationsOf(workflowInput: unknown, openQuestions: unknown): ReviewPackage['clarifications'] {
+export function clarificationsOf(workflowInput: unknown, openQuestions: unknown, said: readonly AnsweredClarification[] = []): ReviewPackage['clarifications'] {
   return {
-    answered: records(object(workflowInput).answered)
+    answered: [...records(object(workflowInput).answered), ...said]
       .map(({ question, requirementIds, answer }) => ({ question, requirementIds, answer })),
     open_questions: records(openQuestions)
       .map(({ id, requirementIds, question, assumedAnswer, responsibilityIds, relationshipIds }) => ({
@@ -269,16 +272,11 @@ export function feedbackFor(issues: GateIssue[], review: LlmReviewResponse | nul
   ].join('\n');
 }
 
-// The revision's own artefacts, as stage 4.5 reads them (revision-artefacts.ts). Steps 5-6 store each revision at <step>/rev-<n>/. Step 4 runs once, on revision 0;
-// step 7 maps again, and revision n's mapping is 7-restructure/rev-<n-1>/output.json `.mapping`.
-async function revisionOutput(run: RunHandle, step: string, revision: number): Promise<unknown> {
-  return (await run.json(`${step}/rev-${revision}/output.json`)) ?? (await run.json(`${step}/output.json`));
-}
-
-async function revisionMapping(run: RunHandle, revision: number): Promise<unknown> {
-  if (revision === 0) return run.json('4-mapping/output.json');
-  return object(await run.json(`7-restructure/rev-${revision - 1}/output.json`)).mapping ?? null;
-}
+/** An artefact of the revision, as stages 4.5 to 4.8 read it (revision-artefacts.ts); null when the run does not have it. */
+const orNone = async (artefact: Promise<Record<string, any>>) => {
+  const found = await artefact;
+  return Object.keys(found).length === 0 ? null : found;
+};
 
 async function storeEvidence(run: RunHandle, artefactDir: string, callPath: string) {
   const evidence = [];
@@ -303,13 +301,14 @@ export async function runLlmReview({
   const inputResult = SystemInput.safeParse(await run.json('0-input/output.json'));
   if (!inputResult.success) throw new LlmReviewUnavailable('The source requirements for this run are missing or invalid.');
   const input = inputResult.data;
-  const [workflow, workflowInput, mapping, interactions, characteristics, decisions] = await Promise.all([
+  const [workflow, workflowInput, mapping, interactions, characteristics, decisions, said] = await Promise.all([
     run.json('2-workflows/output.json'),
     run.json('2-workflows/input.json'),
-    revisionMapping(run, revision),
-    revisionOutput(run, '5-interactions', revision),
-    revisionOutput(run, '6-characteristics', revision),
+    orNone(revisionMapping(run, revision)),
+    orNone(revisionInteractions(run, revision)),
+    orNone(revisionCharacteristics(run, revision)),
     settledIssues(run),
+    saidUpTo(run, revision),
   ]);
   const maxIterations = Math.min(MAX_REVIEW_ITERATIONS, Math.max(1, Math.trunc(askedIterations ?? DEFAULT_REVIEW_ITERATIONS)));
 
@@ -343,7 +342,7 @@ export async function runLlmReview({
     requirement_mapping: withDecisions(mapping, decisions),
     interaction_scenarios: withDecisions(interactions, decisions),
     quality_characteristics: withDecisions(characteristics, decisions),
-    clarifications: clarificationsOf(workflowInput, model.openQuestions),
+    clarifications: clarificationsOf(workflowInput, model.openQuestions, said),
     deterministic_prechecks: prechecks.map(({ code, recordIds, message }) => ({ code, recordIds, message })),
   } satisfies ReviewPackage, Math.max(1024, window - outputTokens - PROMPT_OVERHEAD_TOKENS), hint);
   const blocking = report.flags.filter((flag) => flag.severity === 'block');

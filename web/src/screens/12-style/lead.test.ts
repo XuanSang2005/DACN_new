@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bundle, L1Row, StyleRecommendation } from '../../api/types';
-import { leadVerdict } from './lead';
+import { decisionOffer, leadVerdict } from './lead';
 
 const bundle = (l1: string, b: number): Bundle => ({ id: l1, rank: 0, l1, uL1: b, q: b, b, quanta: [], flags: [] } as unknown as Bundle);
 const row = (style: L1Row['style'], flags: string[] = []): L1Row => ({ style, rank: 0, n: 0, uL1: 0, flags });
@@ -36,5 +36,28 @@ describe('leadVerdict', () => {
   it('a single bundle rests on its evidence alone', () => {
     expect(leadVerdict(rec([bundle('layered', 0.7)], [row('layered', ['LOW_EVIDENCE'])])).headline).toBe('Weak lead (low evidence)');
     expect(leadVerdict(rec([bundle('layered', 0.7)], [row('layered')])).kind).toBe('clear');
+  });
+
+  it('a result without enough evidence has no lead to speak of, however wide it is', () => {
+    const wide = { ...rec([bundle('layered', 0.7), bundle('pipeline', 0.6)], [row('layered')]), state: 'NOT_ENOUGH_EVIDENCE' as const };
+    expect(leadVerdict(wide)).toMatchObject({ kind: 'thin', headline: 'Not enough evidence' });
+  });
+});
+
+describe('decisionOffer', () => {
+  const ranked = rec([bundle('layered', 0.7), bundle('pipeline', 0.6)], [row('layered')]);
+
+  it('approves the first bundle of a recommendation by default, and offers to go on without a style when no bundle wins', () => {
+    expect(decisionOffer(ranked)).toEqual({ main: 'approve', approve: true, withoutStyle: false, picked: 'layered' });
+    const tied = rec([bundle('layered', 0.503), bundle('pipeline', 0.5)], [row('layered')]);
+    expect(decisionOffer(tied)).toEqual({ main: 'approve', approve: true, withoutStyle: true, picked: 'layered' });
+  });
+
+  it('goes on without a style first when the evidence is not enough: a bundle can be approved, and none is picked', () => {
+    expect(decisionOffer({ ...ranked, state: 'NOT_ENOUGH_EVIDENCE' })).toEqual({ main: 'withoutStyle', approve: true, withoutStyle: true, picked: '' });
+  });
+
+  it('has nothing to approve on a result without a ranking', () => {
+    expect(decisionOffer({ ...rec([], []), state: 'INCOMPATIBLE' })).toEqual({ main: 'withoutStyle', approve: false, withoutStyle: true, picked: '' });
   });
 });

@@ -15,7 +15,7 @@ const COLS = 'grid-cols-[minmax(120px,1.2fr)_minmax(110px,1fr)_minmax(140px,1.2f
 const EDGE = 'border-l-[3px] border-l-transparent';
 const SUB = 'mt-0.5 block truncate font-mono text-tag text-muted';
 /** How a run went through the phases (src/cli/run-case.ts `--phase`). */
-const PHASE: Record<string, string> = { clarify: 'questions only', build: 'answers, then build', all: 'all steps' };
+const PHASE: Record<string, string> = { clarify: 'questions only', build: 'answers, then build', all: 'all steps', revise: 'built, then revised' };
 
 interface RunTableProps {
   caseName: string;
@@ -59,7 +59,7 @@ function Line({ run: r, href, current }: { run: RunHistory; href: string; curren
         {r.result ? (
           <>
             <span>{plural(r.result.components, 'component')} · {plural(r.result.relationships, 'dependency', 'dependencies')}</span>
-            <span className={SUB}>{r.revision !== null ? `rev ${r.revision}` : 'rev –'}{r.stopped ? ` · stopped: ${label(r.stopped)}` : ''}</span>
+            <span className={SUB}>{r.revision !== null ? `rev ${r.revision}` : 'rev –'}{r.stopped === 'reviewer' ? ' · changed by the reviewer' : r.stopped ? ` · stopped: ${label(r.stopped)}` : ''}</span>
           </>
         ) : <span className="text-muted">no model yet</span>}
       </span>

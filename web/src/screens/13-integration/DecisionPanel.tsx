@@ -29,13 +29,13 @@ export function DecisionPanel({ status, integration }: { status: IntegrationStat
   /** What a provisional approval leaves open. */
   const stillOpen = [
     ...(current && current.outstandingFindingIds.length > 0 ? [`${plural(current.outstandingFindingIds.length, 'finding')} kept as outstanding`] : []),
-    ...(status.output?.provisional ? ['no approved 4.6 style'] : []),
+    ...(status.output?.provisional ? ['not every quantum has an approved 4.6 style'] : []),
   ];
   const controls = (
     <>
       {blocking > 0 && <p className="m-0 text-meta text-bad">{blocking} blocking finding(s): approval is refused until they are resolved upstream and the result is computed again.</p>}
       {blocking === 0 && open > 0 && <p className="m-0 text-meta text-wait">{open} warning(s) are neither resolved nor kept as outstanding (PFR-07).</p>}
-      {blocking === 0 && open === 0 && provisional && <p className="m-0 text-meta text-wait">An approval now is provisional: {warnings.length} outstanding item(s){status.output?.provisional ? ', no approved 4.6 style' : ''}. Say why in the comment.</p>}
+      {blocking === 0 && open === 0 && provisional && <p className="m-0 text-meta text-wait">An approval now is provisional: {warnings.length} outstanding item(s){status.output?.provisional ? ', not every quantum has an approved 4.6 style' : ''}. Say why in the comment.</p>}
       <textarea aria-label="Comment on the integration decision" rows={2} className={INPUT} placeholder="Comment (required to reject, and for a provisional approval)"
         value={comment} onChange={(e) => setComment(e.target.value)} />
       <div className="flex gap-2">

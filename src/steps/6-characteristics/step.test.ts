@@ -287,7 +287,7 @@ describe('prompt.ts', () => {
     const a = first[0]!.content;
     const b = second[0]!.content;
     for (const word of ['every non-functional requirement and every constraint', 'architectural', 'operationIds', 'metric priorities', 'question', 'verification', 'false']) expect(a).toContain(word);
-    // Two of the three cases ask for an easy screen or API: that is not the simplicity stage 4.6 rates.
+    // Two of the first three cases ask for an easy screen or API: that is not the simplicity stage 4.6 rates.
     expect(a).toContain('`simplicity` is about the design');
     for (const word of ['differ', 'An empty list is a valid', 'characteristicIds', 'Never empty', 'tradeoffs', 'targetComponentId', '`none` for a new component']) expect(b).toContain(word);
     for (const s of [a, b]) expect(s).toContain('Do not invent');
@@ -409,6 +409,19 @@ describe('step.ts: recheck after step 7 (previous)', () => {
     expect(result.output.characteristics.map((c) => c.id)).toEqual(gold.characteristics.map((c) => c.id));
     expect(result.output.characteristics.find((c) => c.id === 'CH1')!.componentIds).toEqual(['C1', 'C3']);
     expect(result.output.proposals).toEqual([expect.objectContaining({ id: 'P1', componentId: 'C3' })]);
+  });
+
+  it('the reviewer moved it by hand: nobody is asked; a proposal stays only while it still says something (ADR 0023)', async () => {
+    const onto = (id: string, targetComponentId: string): BoundaryProposal => ({ ...proposal(id), operationIds: ['OP1'], targetComponentId });
+    // P1 moves OP2, which has left C1. P3 moves OP1 to C2, P4 to a component that is not there.
+    const output = { ...gold, proposals: [proposal('P1'), onto('P2', 'C2'), onto('P3', 'C2'), onto('P4', 'C9')] };
+    const callStructured = () => { throw new Error('Nobody is asked about an edit by hand.'); };
+    const previous = { components: components.components, output, openProposalIds: ['P1', 'P3', 'P4'], byHand: true };
+    const result = await analyseCharacteristics(clinic, analysis, moved, interactions, { answered, artefactDir: dir, previous }, { callStructured });
+    expect(result).toMatchObject({ ok: true, calls: 0 });
+    expect(result.output.proposals.map((p) => p.id)).toEqual(['P3']);
+    expect(result.output.characteristics.find((c) => c.id === 'CH1')!.componentIds).toEqual(['C1', 'C3']);
+    expect(readOut('output.json').calls).toBe(0);
   });
 
   it('REQUIREMENT-NOT-ANALYSED is reported again from the kept characteristics', async () => {

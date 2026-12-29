@@ -1,0 +1,222 @@
+<!doctype html>
+<!-- The page of eval/human-check.ts: `export` puts the units of one grader into the element "data" and writes a copy per person.
+     It loads nothing, and keeps the answers in the browser it is opened in. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check of the judge</title>
+<style>
+  :root { color-scheme: light; --ink: #211a18; --soft: #665b57; --rule: #d9d0cb; --tint: #f7f3f0; --mark: #8a2f1c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1, h2, h3, p, ul { margin: 0; }
+  h1 { font-size: 17px; }
+  h2 { font-size: 15px; margin-bottom: 8px; }
+  h3 { font-size: 15px; margin: 24px 0 6px; }
+  button, .file { font: inherit; color: inherit; background: #fff; border: 1px solid var(--rule); border-radius: 6px; padding: 6px 14px; min-height: 38px; cursor: pointer; }
+  button:hover, .file:hover { background: var(--tint); }
+  :focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+  header { position: sticky; top: 0; z-index: 1; background: #fff; border-bottom: 1px solid var(--rule); padding: 12px 24px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  .bar .push { margin-left: auto; }
+  .file input { display: none; }
+  #criteria { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+  #criteria button { border-color: transparent; padding: 2px 9px; min-height: 30px; color: var(--soft); }
+  #criteria button[aria-current="true"] { color: var(--ink); background: var(--tint); font-weight: 600; }
+  #warning:not(:empty) { color: var(--mark); margin-top: 8px; }
+  main { display: grid; grid-template: "record judge" auto "sources judge" 1fr / minmax(0, 1fr) minmax(360px, 480px); gap: 28px 48px; max-width: 1360px; margin: 0 auto; padding: 24px 24px 104px; }
+  #record { grid-area: record; }
+  #sources { grid-area: sources; }
+  #judge { grid-area: judge; align-self: start; position: sticky; top: 128px; max-height: calc(100vh - 212px); overflow: auto; padding: 2px 4px; }
+  .where, #grader, #progress, .hint { color: var(--soft); font-size: 14px; }
+  .where { margin-bottom: 10px; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 78ch; }
+  #record .text { font-size: 18px; }
+  .source { padding: 14px 0; border-top: 1px solid var(--rule); }
+  .question { font-size: 19px; line-height: 1.4; }
+  fieldset { border: 0; margin: 14px 0 0; padding: 0; }
+  legend { position: absolute; clip-path: inset(50%); }
+  .level { display: grid; grid-template-columns: 20px 1fr; gap: 10px; padding: 10px 6px; border-top: 1px solid var(--rule); cursor: pointer; }
+  .level:hover, .level:has(input:checked) { background: var(--tint); }
+  .level input { width: 17px; height: 17px; margin: 4px 0 0; accent-color: var(--mark); }
+  .note { display: block; margin-top: 14px; }
+  textarea { display: block; width: 100%; margin-top: 4px; font: inherit; color: inherit; border: 1px solid var(--rule); border-radius: 6px; padding: 8px 10px; resize: vertical; }
+  #judge ul { padding-left: 20px; }
+  li + li { margin-top: 6px; }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details ul { margin-top: 8px; }
+  footer { position: fixed; inset: auto 0 0; background: #fff; border-top: 1px solid var(--rule); padding: 12px 24px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  @media (max-width: 920px) {
+    main { grid-template: "record" "judge" "sources" / minmax(0, 1fr); }
+    header, #judge { position: static; }
+    #judge { max-height: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Check of the judge</h1>
+    <p id="grader"></p>
+    <p id="progress" class="push" role="status"></p>
+    <button id="download" type="button">Download my answers</button>
+    <label class="file">Load answers<input id="load" type="file" accept=".json,application/json"></label>
+  </div>
+  <nav id="criteria" aria-label="Criteria"></nav>
+  <p id="warning" role="alert"></p>
+</header>
+<main>
+  <section id="record" aria-label="The record to grade"></section>
+  <section id="judge" aria-label="Your verdict"></section>
+  <section id="sources" aria-label="What the record is judged against"></section>
+</main>
+<footer>
+  <button id="previous" type="button">Previous</button>
+  <button id="next" type="button">Next</button>
+  <button id="open" type="button">Next without an answer</button>
+  <p class="hint">Keys: 1 to 4 for the verdict, n for next, p for previous. Answers are kept in this browser; download them when you are done.</p>
+</footer>
+<script type="application/json" id="data">{"replaced": "by eval/human-check.ts"}</script>
+<script>
+'use strict';
+const page = JSON.parse(document.getElementById('data').textContent);
+const KEY = `human-check ${page.id} ${page.grader}`;
+const LEVELS = [['yes', 'Yes'], ['partial', 'Partial'], ['no', 'No'], ['cannot_judge', 'Cannot judge']];
+/** The sources that do not say in their first line what they are. */
+const TITLES = {
+  CONTEXT: 'The system and its actors', COMPONENTS: 'All components', FACT_KINDS: 'The kinds of deployment fact', SCOPES: 'What a fact can apply to', FACTS: 'All facts',
+  QUANTA: 'The quanta: components that are deployed together', EXTERNAL_SYSTEMS: 'The external systems', MODEL: 'The deployment model', FINDINGS: 'What the checks of the deployment model found',
+};
+const $ = (id) => document.getElementById(id);
+const keyOf = (u) => `${u.run} ${u.criterion} ${u.unit}`;
+/** keyOf(unit) → { verdict, note } */
+let answers = {};
+let at = 0;
+
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+const items = (texts) => el('ul', {}, ...texts.map((textContent) => el('li', { textContent })));
+const more = (title, texts) => (texts.length > 0 ? [el('details', {}, el('summary', { textContent: title }), items(texts))] : []);
+const isDone = (u) => Boolean(answers[keyOf(u)]?.verdict);
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(answers));
+    $('warning').textContent = '';
+  } catch {
+    $('warning').textContent = 'This browser does not keep the answers: download them before you close the page.';
+  }
+}
+
+function answer(change) {
+  const key = keyOf(page.units[at]);
+  answers[key] = { verdict: null, note: '', ...answers[key], ...change };
+  save();
+  showProgress();
+}
+
+function showProgress() {
+  $('progress').textContent = `${page.units.filter(isDone).length} of ${page.units.length} answered`;
+  $('criteria').replaceChildren(...Object.keys(page.criteria).map((id) => {
+    const own = page.units.filter((u) => u.criterion === id);
+    const button = el('button', { type: 'button', textContent: `${id} ${own.filter(isDone).length}/${own.length}`, title: page.criteria[id].name, ariaCurrent: String(page.units[at].criterion === id) });
+    button.addEventListener('click', () => show(page.units.indexOf(own.find((u) => !isDone(u)) ?? own[0])));
+    return button;
+  }));
+}
+
+function show(index) {
+  at = Math.min(Math.max(index, 0), page.units.length - 1);
+  const unit = page.units[at];
+  const criterion = page.criteria[unit.criterion];
+  const own = page.units.filter((u) => u.criterion === unit.criterion);
+  const texts = page.sources[`${unit.run} ${unit.criterion}`];
+  const given = answers[keyOf(unit)] ?? { verdict: null, note: '' };
+
+  $('record').replaceChildren(
+    el('p', { className: 'where', textContent: `${unit.criterion} · ${own.indexOf(unit) + 1} of ${own.length} · ${unit.unit}` }),
+    el('p', { className: 'text', textContent: unit.record }),
+  );
+  const source = (id) => el('div', { className: 'source' }, ...(TITLES[id] ? [el('h2', { textContent: TITLES[id] })] : []), el('p', { className: 'text', textContent: texts[id] }));
+  // Where the material is the whole input, what the record names comes first.
+  const named = (id) => Number(id.includes(':') && new RegExp(`(^|[^\\w.])${id.split(':')[1]}(\\W|$)`).test(unit.record));
+  const shared = [...unit.shared].sort((a, b) => named(b) - named(a));
+  $('sources').replaceChildren(
+    ...(unit.see.length > 0 ? [el('h2', { textContent: 'What this record is judged against' }), ...unit.see.map(source)] : []),
+    ...(unit.shared.length > 0 ? [el('details', { open: unit.see.length === 0 }, el('summary', { textContent: `What every record of ${unit.criterion} is judged against (${unit.shared.length})` }), ...shared.map(source))] : []),
+  );
+
+  const levels = LEVELS.map(([level, label], i) => {
+    const input = el('input', { type: 'radio', name: 'verdict', value: level, checked: given.verdict === level });
+    input.addEventListener('change', () => answer({ verdict: level }));
+    return el('label', { className: 'level' }, input, el('span', {}, el('b', { textContent: `${i + 1} ${label}. ` }), criterion.levels[level]));
+  });
+  const note = el('textarea', { rows: 2, value: given.note });
+  note.addEventListener('input', () => answer({ note: note.value }));
+  $('judge').replaceChildren(
+    el('p', { className: 'where', textContent: `${unit.criterion} ${criterion.name}` }),
+    el('p', { className: 'question', textContent: criterion.question }),
+    el('fieldset', {}, el('legend', { textContent: 'Your verdict' }), ...levels),
+    el('label', { className: 'note' }, 'What decides it, if you want to say', note),
+    el('h3', { textContent: 'When two levels seem to fit' }),
+    items(criterion.boundaries),
+    ...more('Reasons for partial and no', Object.entries(criterion.issues).map(([code, i]) => `${i.level === 'no' ? 'No' : 'Partial'}, \`${code}\`: ${i.text}`)),
+    ...more('Definitions', criterion.definitions),
+    ...more('Examples, from a library', criterion.examples.map((e) => `${LEVELS.find(([level]) => level === e.verdict)[1]}. Given ${e.given} The record: ${e.record} Why: ${e.why}`)),
+    ...more('Rules the judge had for every criterion. You need no quote, issue or confidence', page.rules),
+  );
+  showProgress();
+  window.scrollTo?.(0, 0);
+}
+
+const firstOpen = (from = 0) => {
+  const ahead = page.units.findIndex((u, i) => i >= from && !isDone(u));
+  return ahead !== -1 ? ahead : Math.max(page.units.findIndex((u) => !isDone(u)), 0);
+};
+
+$('previous').addEventListener('click', () => show(at - 1));
+$('next').addEventListener('click', () => show(at + 1));
+$('open').addEventListener('click', () => show(firstOpen(at + 1)));
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'TEXTAREA') return;
+  const level = LEVELS[Number(e.key) - 1];
+  if (level) {
+    answer({ verdict: level[0] });
+    show(at);
+  } else if (e.key === 'n') show(at + 1);
+  else if (e.key === 'p') show(at - 1);
+});
+
+$('download').addEventListener('click', () => {
+  const given = page.units.filter(isDone).map((u) => ({ run: u.run, criterion: u.criterion, unit: u.unit, ...answers[keyOf(u)] }));
+  const file = new Blob([JSON.stringify({ id: page.id, grader: page.grader, savedAt: new Date().toISOString(), answers: given }, null, 1)], { type: 'application/json' });
+  el('a', { href: URL.createObjectURL(file), download: `human-check-${page.grader}.json` }).click();
+});
+$('load').addEventListener('change', async (e) => {
+  const [file] = e.target.files;
+  if (!file) return;
+  try {
+    for (const a of JSON.parse(await file.text()).answers) answers[keyOf(a)] = { verdict: a.verdict, note: a.note ?? '' };
+  } catch {
+    $('warning').textContent = `${file.name} holds no answers of such a page.`;
+    return;
+  }
+  save();
+  show(firstOpen());
+});
+
+try {
+  answers = JSON.parse(localStorage.getItem(KEY)) ?? {};
+} catch {
+  $('warning').textContent = 'This browser does not keep the answers: download them before you close the page.';
+}
+$('grader').textContent = `Grader: ${page.grader}`;
+show(firstOpen());
+</script>
+</body>
+</html>

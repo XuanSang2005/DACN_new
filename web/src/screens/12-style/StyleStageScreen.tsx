@@ -6,6 +6,7 @@ import { StaleNote } from '../../layout/StaleNote';
 import { useRun } from '../../run/context';
 import { Button, Empty, PageHead, Spinner } from '../../ui';
 import { DecisionPanel } from './DecisionPanel';
+import { OneQuantum } from './OneQuantum';
 import { QuantaPanel } from './QuantaPanel';
 import { ResultPanel } from './ResultPanel';
 import { ReviewCards } from './ReviewCards';
@@ -27,6 +28,8 @@ export function StyleStageScreen({ quantum, onChanged }: { quantum: QuantumStatu
   const groups = status?.profile?.groups ?? [];
   // A new computation starts the review over, so the forms below start again from what the server has.
   const computed = `${status?.revision ?? ''}-${status?.profile?.computedAt ?? ''}`;
+  // Answers on the cards can put another style first and so change the verdict, and with it what the panel picks at first.
+  const decisionKey = `${computed}-${rec?.state ?? ''}`;
   const outdated = status?.outdated ?? null;
 
   const head = (
@@ -58,15 +61,15 @@ export function StyleStageScreen({ quantum, onChanged }: { quantum: QuantumStatu
       ) : (
         <div className="grid gap-3.5 xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex min-w-0 flex-col gap-3.5">
-            {rec ? <ResultPanel rec={rec} findings={status.findings} groups={groups} names={names} />
+            {rec ? <ResultPanel rec={rec} findings={status.findings} groups={groups} names={names} range={<OneQuantum key={computed} status={status} computed={computed} style={style} />} />
               : <Empty>No recommendation yet. Pick where the quanta come from and compute it.</Empty>}
             {rec && <ReviewCards key={computed} computed={computed} rec={rec} saved={status.answers} groups={groups} names={names} style={style} />}
           </div>
           <aside className="flex min-w-0 flex-col gap-3.5">
             {/* The decision comes first while there is something to decide, so it is in view on a small window. */}
-            {rec && !outdated && <DecisionPanel key={computed} rec={rec} computed={computed} outdated={false} decisions={status.decisions} style={style} />}
+            {rec && !outdated && <DecisionPanel key={decisionKey} rec={rec} computed={computed} outdated={false} decisions={status.decisions} style={style} />}
             <QuantaPanel status={status} names={names} style={style} quantum={quantum} />
-            {rec && outdated && <DecisionPanel key={computed} rec={rec} computed={computed} outdated decisions={status.decisions} style={style} />}
+            {rec && outdated && <DecisionPanel key={decisionKey} rec={rec} computed={computed} outdated decisions={status.decisions} style={style} />}
             {rec && <StyleFindings findings={status.findings} />}
           </aside>
         </div>

@@ -21,7 +21,7 @@ export interface StageMeta {
 /** Stage 4.4 in two steps, shown one at a time: the advisory model check, then the human decision. */
 export const REFINEMENT_SUBSTEPS = [
   { key: 'llm', view: 'stage-4.4-llm', mark: '1', name: 'LLM review', title: 'Check the model with the LLM' },
-  { key: 'decision', view: 'stage-4.4-decision', mark: '2', name: 'Human review', title: 'Accept or reject this revision' },
+  { key: 'decision', view: 'stage-4.4-decision', mark: '2', name: 'Human review', title: 'Accept this revision, or change it' },
 ] as const;
 export type RefinementSubstepKey = (typeof REFINEMENT_SUBSTEPS)[number]['key'];
 

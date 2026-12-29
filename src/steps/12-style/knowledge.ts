@@ -66,6 +66,8 @@ export interface Params {
   comboMaxDepth: number;
   /** E24 orness α of the OWA that turns member scores into the combination's score: 1 = max, 0.5 = mean. */
   comboOrness: number;
+  /** E25 share of the system weight that sources must rate the first style on for it to be a recommendation (ADR 0021). */
+  ratedMin: number;
 }
 
 /** λ = m_book / (m_book + 2α): a book-only cell scores 0.5 + λ·(v − 0.5). */
@@ -124,7 +126,7 @@ export const PARAM_KEYS = [
   'delta', 'k_min', 'cov_min', 'n_min', 'toss_up', 'inherited', 'pi', 'sweep_pi',
   'l2_toss_up', 'weak_compat', 'low_fit', 'mu', 'sweep_mu', 'c_natural', 'c_conditional', 'c_min',
   'answer_fits_naturally', 'answer_extra_effort', 'answer_risky', 'answer_should_not', 'alternatives_shown',
-  'combo_max_size', 'combo_size_penalty', 'combo_max_depth', 'combo_orness',
+  'combo_max_size', 'combo_size_penalty', 'combo_max_depth', 'combo_orness', 'rated_min',
 ] as const;
 export type ParamKey = (typeof PARAM_KEYS)[number];
 const LIST_KEYS: ReadonlySet<ParamKey> = new Set(['sweep_pi', 'sweep_mu', 'inherited']);
@@ -187,6 +189,7 @@ export function loadParams(dir: string = KNOWLEDGE_DIR): Params {
     comboSizePenalty: num('combo_size_penalty'),
     comboMaxDepth: num('combo_max_depth'),
     comboOrness: num('combo_orness'),
+    ratedMin: num('rated_min'),
     sweep: { piRaw: nums('sweep_pi'), mu: nums('sweep_mu') },
   };
 }
@@ -212,7 +215,7 @@ export function canon(name: string): [string, number][] {
 
 /**
  * False when no source rates the characteristic for any of `styles`, so it scores the neutral 0.5 for each
- * of them. Step 6 qualities such as data_integrity are rated for no style; security only for a few L2 styles.
+ * of them. Step 6 qualities such as privacy are rated for no style.
  * A row of char_map.csv is not a rating: only the S2 filter reads that file, the L1 and L2 scores do not.
  */
 export const knownCharacteristic = (k: Pick<Knowledge, 'rated'>, name: string, styles: readonly Style[]): boolean =>
@@ -229,8 +232,10 @@ function readCsv(dir: string, file: string): Record<string, string>[] {
  * Cases added later change the numbers, so those fixtures load only these (`loadKnowledge(dir, { caseIds })`).
  */
 export const ENGINE_CASE_IDS: ReadonlySet<string> = new Set(Array.from({ length: 19 }, (_, i) => `PC${String(i + 1).padStart(2, '0')}`));
+/** The Model A source those fixtures were computed on, for the same reason (`loadKnowledge(dir, { modelASources })`). */
+export const ENGINE_MODEL_A_SOURCES: ReadonlySet<string> = new Set(['ALRAZGAN2025_T4']);
 
-export function loadKnowledge(dir: string = KNOWLEDGE_DIR, opts: { caseIds?: ReadonlySet<string> } = {}): Knowledge {
+export function loadKnowledge(dir: string = KNOWLEDGE_DIR, opts: { caseIds?: ReadonlySet<string>; modelASources?: ReadonlySet<string> } = {}): Knowledge {
   const params = loadParams(dir);
   const notes: string[] = [];
 
@@ -257,6 +262,7 @@ export function loadKnowledge(dir: string = KNOWLEDGE_DIR, opts: { caseIds?: Rea
     const style = r.style ?? '';
     // Rows copied from the book's own star table (D1) are the book channel again: count that source once.
     if (m === undefined || !isStyle(style) || r.source_id === BOOK_SOURCE_ID) continue;
+    if (opts.modelASources && !opts.modelASources.has(r.source_id ?? '')) continue;
     for (const [c, share] of canon(r.quality_attribute ?? '')) {
       staticItems.push({ source: 'model_A', ref: `${r.source_id}:${r.quality_attribute}=${r.rating}`, style, char: c, x: Number(r.x_norm), m: m * share });
     }

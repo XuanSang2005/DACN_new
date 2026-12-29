@@ -10,10 +10,10 @@ import { MappingOutput } from '../contracts/mapping.js';
 import type { ChangeRecord, IssueRecord, RestructuredModel } from '../contracts/restructure.js';
 import { WorkflowAnalysis } from '../contracts/workflows.js';
 import type { StructuredCall, StructuredResult } from '../llm/structured.js';
-import type { CharacteristicsResult } from '../steps/6-characteristics/step.js';
+import { analyseCharacteristics, type CharacteristicsResult } from '../steps/6-characteristics/step.js';
 import { analyseInteractions, type InteractionsResult } from '../steps/5-interactions/step.js';
 import { collectIssues, restructure, type RestructureResult } from '../steps/7-restructure/step.js';
-import { MAX_PASSES, refine, type RefineSteps } from './refine.js';
+import { type Decided, MAX_PASSES, refine, refineOnComment, type RefineSteps, type Seen } from './refine.js';
 
 const readJson = (path: string): any => JSON.parse(readFileSync(new URL(`../../cases/${path}`, import.meta.url), 'utf8'));
 const input = SystemInput.parse(readJson('clinic/input.json'));
@@ -470,5 +470,114 @@ describe('refine on a model with a dependency cycle', () => {
     const wider = [...PAIR, link('REL3', 'C2', 'C3'), link('REL4', 'C3', 'C1')];
     const { raised } = await loop({ changes: [['decline', 'CY1'], ['add_relationship', 'CN1']], relationships: wider }, { changes: [['decline', 'CY1']] });
     expect(raised).toEqual([[`${one} and ${two}`], [`${one}, ${two} and ${three}`]]);
+  });
+});
+
+// A comment of the reviewer on a finished model (ADR 0023): steps 5 and 7 themselves on a scripted LLM, step 6 as it is.
+describe('refineOnComment', () => {
+  type Answer = Record<string, unknown> | 'fail';
+  const issue: IssueRecord = { id: 'SA1', source: 'reviewer', text: 'Chuyển việc chặn bệnh nhân sang Tra cứu dữ liệu.' };
+  const proposal = (id: string) => ({ id, componentId: 'C1', operationIds: ['OP2'], targetComponentId: null, characteristicIds: ['CH1'], reason: 'r', benefit: 'b', tradeoffs: [], assumptions: [] });
+  /** Revision 2 of a loop that stopped at its limit: S3, CN1 and P1 are open, S4, M4 and P2 were settled. */
+  const start: Seen & { openIssueIds: string[] } = {
+    model: { revision: 2, components, relationships: interactions.relationships }, mapping, interactions, concernCount: 4,
+    characteristics: { ...characteristics, proposals: [proposal('P1'), proposal('P2')] }, proposedOn: components, editedSince: [], openIssueIds: ['CN1', 'S3', 'P1'],
+  };
+  const decided: Decided = {
+    settled: [
+      { issueId: 'S4', source: 'scenario', issueText: 'cũ', decision: 'decline', reason: 'r', question: null }, { issueId: 'M4', source: 'mapping', issueText: 'R2 is partial: x', decision: 'decline', reason: 'r', question: null },
+    ],
+    earlier: ['added at rev 0'], retired: ['C4', 'C2.R4', 'REL4'], questions: [{ issueId: 'CN2', issueText: 't', question: 'Ai quyết?' }],
+  };
+  const answer = (o: Record<string, unknown>) => ({ reason: 'r', issueIds: ['SA1'], ...o });
+  const MOVE = { moves: [answer({ id: 'C2.R1', toComponentId: 'C3' })] };
+  const walk = (scenarioId: string, o: Record<string, unknown> = {}) => ({ scenarioId, componentIds: ['C2', 'C3'], walkthrough: 'w', status: 'covered', uncovered: null, assumptions: [], ...o });
+
+  const comment = async (script: Record<string, Answer>, names: string[] = [], from = start) => {
+    const asked: { name: string; user: string; schema: unknown; dir: string }[] = [];
+    const callStructured = async (call: StructuredCall): Promise<StructuredResult> => {
+      asked.push({ name: call.name, user: call.messages[1]!.content, schema: call.schema, dir: call.artefactDir });
+      const meta = { usage: USAGE, latencyMs: 1, attempts: 1, cached: false };
+      const reply = script[call.name] ?? (call.name === 'remap' ? { mappings: [] } : call.name === 'concerns' ? { concerns: [] } : 'fail');
+      return reply === 'fail' ? { ok: false, findings: [{ ruleId: 'LLM-TIMEOUT', severity: 'blocking', path: '', message: 'Timed out.' }], ...meta } : { ok: true, data: reply, findings: [], ...meta };
+    };
+    const runDir = mkdtempSync(join(tmpdir(), 'comment-'));
+    const result = await refineOnComment(input, analysis, from, decided, { issue, names }, { answered: [], runDir }, {
+      analyseInteractions: (i, a, c, m, options) => analyseInteractions(i, a, c, m, options, { callStructured }),
+      analyseCharacteristics: (i, a, c, int, options) => analyseCharacteristics(i, a, c, int, options, { callStructured }),
+      restructure: (i, a, model, m, int, ch, options) => restructure(i, a, model, m, int, ch, options, { callStructured }),
+    });
+    return { result, asked, calls: asked.map((a) => a.name), dirs: asked.map((a) => a.dir.slice(runDir.length + 1)) };
+  };
+
+  it('makes one pass on the comment alone, rechecks what it touched as the loop does, and stops', async () => {
+    const { result, calls, asked, dirs } = await comment({ patch: MOVE, scenarios: { scenarios: ['S3', 'S4', 'S5', 'S6'].map((id) => walk(id)) } });
+    expect(calls).toEqual(['patch', 'remap', 'scenarios', 'concerns']);
+    expect(dirs).toEqual(['9-review/revision-3/patch', '9-review/revision-3/remap', '5-interactions/rev-3/scenarios', '5-interactions/rev-3/concerns']);
+    expect(result.runs.map((r) => `${r.step}@${r.revision}`)).toEqual(['9-review@3', '5-interactions@3', '6-characteristics@3']);
+    // The pass reads what the loop settled and changed, and one issue: the comment.
+    expect(asked[0]!.user).toContain('## Settled in earlier passes\n- (declined) cũ\n');
+    expect(asked[0]!.user).toContain('## Changed in earlier passes\n- added at rev 0\n');
+    expect(asked[0]!.user).toContain(`## Open issues\n- [SA1] (reviewer) ${issue.text}\n\n`);
+    expect(result).toMatchObject({ made: true, seen: { model: { revision: 3 } }, pass: { output: { issues: [issue] } } });
+  });
+
+  it('what is open afterwards: what nobody judged, what still holds, and not what was settled', async () => {
+    // Every scenario with C2 in it is walked again, so the decision on S4 ends; CN1 is not about the change, and P1 was not offered.
+    const { result } = await comment({ patch: MOVE, scenarios: { scenarios: [walk('S3'), walk('S4', { status: 'partial', uncovered: 'còn hở' }), walk('S5'), walk('S6')] } });
+    if (!result.made) throw new Error(result.why);
+    expect(result.openIssueIds).toEqual(['CN1', 'S4', 'P1']);
+    expect(result.seen.characteristics.proposals.map((p) => p.id)).toEqual(['P1']);
+    expect(result.decided.settled.map((d) => [d.issueId, d.judgedAgain])).toEqual([['S4', true], ['M4', undefined]]);
+  });
+
+  it('gives out no id again, and adds what it asks to the questions there are', async () => {
+    const { result, calls } = await comment({
+      patch: {
+        newComponents: [answer({ key: 'N1', name: 'Tách', kind: 'component', purpose: 'p', boundaryRationale: 'b' })], moves: [answer({ id: 'OP4', toComponentId: 'N1' })],
+        addResponsibilities: [answer({ componentId: 'C2', text: 'Việc mới.', requirementIds: ['R4'], basis: 'explicit' })], addRelationships: [{ from: 'N1', to: 'C2', capability: 'c', requirementIds: ['R4'], basis: 'inferred', rationale: 'r', issueIds: ['SA1'] }],
+        declined: [{ issueId: 'SA1', reason: 'Input không nói.', question: 'Báo cho ai?' }],
+      },
+      modes: { modes: [{ relationshipId: 'REL5', mode: 'sync' }] }, scenarios: { scenarios: [walk('S5'), walk('S6')] }, concerns: { concerns: [{ concernId: 'none', kind: 'too_narrow', componentIds: ['C5'], responsibilityIds: [], requirementIds: ['R4'], description: 'd' }] },
+      proposals: { proposals: [] },
+    });
+    // Step 5 judges the mode of the dependency, and step 6 asks for proposals again, because an operation moved.
+    expect(calls).toEqual(['patch', 'remap', 'modes', 'scenarios', 'concerns', 'proposals']);
+    if (!result.made) throw new Error(result.why);
+    expect(result.pass.output.changes.filter((c) => c.kind.startsWith('add_')).map((c) => c.subjectIds[0])).toEqual(['C5', 'C2.R5', 'REL5']);
+    expect(result.seen.interactions.concerns.map((c) => c.id)).toEqual(['CN1', 'CN5']);
+    expect(result.seen.model.relationships.at(-1)).toMatchObject({ id: 'REL5', mode: 'sync' });
+    expect(result.decided.questions.map((q) => q.question)).toEqual(['Ai quyết?', 'Báo cho ai?']);
+  });
+
+  it('judges again what the comment names, also when no change claims it', async () => {
+    const quiet = { patch: { addResponsibilities: [answer({ componentId: 'C1', text: 'Chỉ bệnh nhân được hủy.', requirementIds: ['R2'], basis: 'explicit' })] } };
+    const plain = await comment(quiet);
+    expect(plain.calls).toEqual(['patch', 'remap', 'concerns']);
+    const { result, calls } = await comment({ ...quiet, scenarios: { scenarios: [walk('S3', { componentIds: ['C1'] })] } }, ['S3', 'CN1']);
+    expect(calls).toEqual(['patch', 'remap', 'scenarios', 'concerns']);
+    // S3 is covered now, and the concerns call did not return CN1.
+    expect(result).toMatchObject({ made: true, openIssueIds: ['P1'] });
+  });
+
+  it.each([
+    ['declined', { declined: [{ issueId: 'SA1', reason: 'R4 buộc Kiểm soát truy cập chặn.', question: '' }] }, 'The comment was not carried out: R4 buộc Kiểm soát truy cập chặn.'],
+    ['asked about', { declined: [{ issueId: 'SA1', reason: 'Input không nói.', question: 'Giới hạn là bao nhiêu?' }] }, 'The comment cannot be carried out before this is answered: Giới hạn là bao nhiêu? (Input không nói.)'],
+    ['answered with a change that does not fit', { moves: [answer({ id: 'C2.R1', toComponentId: 'C9' })] }, 'The answer to the comment changed nothing: Field \'toComponentId\' holds C9, which is neither a component of the model nor added by this answer, so the change was dropped.'],
+    ['answered with nothing', {}, 'The answer to the comment changed nothing.'],
+  ])('%s: no revision, and the reason', async (_what, patch, why) => {
+    const { result, calls } = await comment({ patch: { declined: [], ...patch } });
+    expect(result).toMatchObject({ made: false, why, answered: true });
+    expect(calls).toEqual(['patch']);
+  });
+
+  it.each([
+    ['the pass', { patch: 'fail' as const }, ['patch'], 'Step 7 got no usable answer: Timed out.'],
+    ['the mapping after it', { patch: MOVE, remap: 'fail' as const }, ['patch', 'remap'], 'Step 7 got no usable answer: Timed out.'],
+    ['the recheck', { patch: MOVE, scenarios: 'fail' as const }, ['patch', 'remap', 'scenarios'], 'Step 5 got no usable answer: Timed out.'],
+  ])('no answer to %s: no revision, and what failed', async (_what, script, calls, why) => {
+    const failed = await comment(script);
+    expect(failed.result).toMatchObject({ made: false, why, answered: false });
+    expect(failed.calls).toEqual(calls);
   });
 });

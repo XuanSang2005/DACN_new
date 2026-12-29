@@ -87,7 +87,7 @@ async function run(issues: unknown) {
 
 const rule = (findings: Finding[], ruleId: string) => findings.filter((f) => f.ruleId === ruleId);
 /** Words of the shipped cases: a prompt that holds one would be tuned to the case it is measured on. */
-const CASE_TERMS = /campaign|mandator|biker|bicycle|odometer|clinic|patient|slot|phòng khám|bệnh nhân/iu;
+const CASE_TERMS = /campaign|mandator|biker|bicycle|odometer|clinic|patient|slot|phòng khám|bệnh nhân|club|volunteer|metadata|researcher/iu;
 
 describe('1-clarify prompt', () => {
   it('1. contains every id, text and acceptance criterion, and the operating conditions', () => {
@@ -141,6 +141,9 @@ describe('1-clarify prompt', () => {
     for (const phrase of ['no link or assignment between things it names', 'It forbids nothing the input does not forbid', 'not offered, rather than prohibited', 'each limited to what is theirs only when the input says whose a record is']) expect(options).toContain(phrase);
     // Kept from ADR 0003: who may act stays narrow, and a "later" question gets no invented number.
     for (const phrase of ['the fewest actors', 'sets no number, bound or estimate']) expect(options).toContain(phrase);
+    // final-sonnet56-mama-crm-r1, with the lines above: "only the campaigns for which that administrator has been authorized", read
+    // from "Authorized administrators shall be able to initialize, configure and operate each campaign instance".
+    for (const phrase of ['Otherwise each of them may act on every record the action is about', 'names who holds a permission and divides no records among them']) expect(options).toContain(phrase);
   });
 
   it('1f. a conflict goes on with an option that satisfies both statements, before any other', () => {
@@ -293,10 +296,10 @@ describe('1-clarify rules', () => {
 
   it('5c. STEP1-NO-QUESTION: business_gap or conflict without a question is kept with a warning', async () => {
     const result = await run([issue({ question: null }), issue({ kind: 'conflict', question: '  ' }), issue()]);
-    expect(result.issues.map((i) => i.question)).toEqual([null, null, 'Ai được phép hủy lịch hẹn?']);
+    expect(result.issues.map((i) => i.question)).toEqual(['Ai được phép hủy lịch hẹn?', null, null]);
     expect(rule(result.findings, 'STEP1-NO-QUESTION').map((f) => [f.severity, f.recordId])).toEqual([
-      ['warning', 'I1'],
       ['warning', 'I2'],
+      ['warning', 'I3'],
     ]);
   });
 
@@ -491,6 +494,40 @@ describe('1-clarify step', () => {
     expect(result.ok).toBe(true);
     expect(input).toEqual(clinic);
     expect(answered).toEqual(answers.answers);
+  });
+});
+
+describe('1-clarify order of the questions', () => {
+  // The model answers in an order of its own: 11 of the 12 biking2 runs of 5-27/12/2026 opened with a question on code coverage,
+  // which is needed only later. Report 4.2.2: questions that block the current analysis take priority.
+  const now = (question: string) => issue({ question });
+  const later = (question: string) => issue({ question, neededBy: 'later' });
+  const design = (summary: string, neededBy = 'component_modelling') => issue({ kind: 'design_alternative', ...UNASKED, summary, neededBy });
+  const read = (name: string) => JSON.parse(readFileSync(join(artefactDir, name), 'utf8'));
+
+  it('14a. questions the component model needs come first, then those needed later, then what is not asked; the order within each stays', async () => {
+    const result = await run([later('L1?'), now('N1?'), design('D1.'), later('L2?'), now('N2?'), design('D2.', 'later'), now('N3?')]);
+    expect(result.issues.map((i) => [i.id, i.question ?? i.summary])).toEqual([
+      ['I1', 'N1?'], ['I2', 'N2?'], ['I3', 'N3?'], ['I4', 'L1?'], ['I5', 'L2?'], ['I6', 'D1.'], ['I7', 'D2.'],
+    ]);
+    expect(read('output.json').issues.map((i: { id: string }) => i.id)).toEqual(result.issues.map((i) => i.id));
+  });
+
+  it('14b. a need that is not on the list counts as needed for the component model, as the assumed answers do (pipeline/answers.ts)', async () => {
+    const result = await run([now('N1?'), issue({ question: 'U1?', neededBy: 'soon' }), later('L1?'), now('N2?')]);
+    expect(result.issues.map((i) => i.question)).toEqual(['N1?', 'U1?', 'N2?', 'L1?']);
+  });
+
+  it('14c. a finding keeps the place of its record in the response and names the record by its new id', async () => {
+    const result = await run([{ ...later('L1?'), requirementIds: ['R2', 'R99'] }, issue({ summary: '' }), { ...now('N1?'), requirementIds: [] }]);
+    expect(result.issues.map((i) => [i.id, i.question])).toEqual([['I1', 'N1?'], ['I2', 'L1?']]);
+    expect(result.findings.map((f) => [f.ruleId, f.path, f.recordId])).toEqual([
+      ['STEP1-UNKNOWN-REQ', '/issues/0/requirementIds/1', 'I2'],
+      ['STEP1-SCHEMA', '/issues/1', undefined],
+      ['STEP1-NO-SOURCE', '/issues/2/requirementIds', 'I1'],
+    ]);
+    // normalized.json is what the paths point into: it stays in the order of the response.
+    expect(read('normalized.json').issues.map((i: { question: string }) => i.question)).toEqual(['L1?', 'Ai được phép hủy lịch hẹn?', 'N1?']);
   });
 });
 

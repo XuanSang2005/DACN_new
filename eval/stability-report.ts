@@ -63,10 +63,13 @@ export function parseArgs(argv: string[]): Options | null {
 
 export type RunMeta = Pick<RunArtefacts, 'runId' | 'time' | 'models' | 'useCache' | 'cachedRaw'>;
 
-/** The runs the options pick, oldest first. `--last` applies after the other filters. */
-export function selectRuns<T extends RunMeta>(runs: T[], o: Options): T[] {
+/** `phase` in the summary of a run of eval/baseline.ts: one prompt, not a run of the pipeline. */
+export const BASELINE = 'baseline';
+
+/** The runs the options pick, oldest first. `--last` applies after the other filters. A baseline is taken only when `--runs` names it. */
+export function selectRuns<T extends RunMeta & { phase?: string | null }>(runs: T[], o: Options): T[] {
   let out = [...runs].sort((a, b) => (a.time ?? a.runId).localeCompare(b.time ?? b.runId));
-  if (o.runs) out = out.filter((r) => o.runs!.includes(r.runId));
+  out = out.filter((r) => (o.runs ? o.runs.includes(r.runId) : r.phase !== BASELINE));
   if (o.since) out = out.filter((r) => r.time !== null && r.time >= o.since!);
   if (o.model) out = out.filter((r) => r.models.some((m) => m.includes(o.model!)));
   if (o.last) out = out.slice(-o.last);

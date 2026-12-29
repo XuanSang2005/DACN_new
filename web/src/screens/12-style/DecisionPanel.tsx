@@ -5,7 +5,7 @@ import { fmtTime } from '../../pipeline/format';
 import { useRun } from '../../run/context';
 import { useSavedDraft } from '../../run/saved-draft';
 import { Button, cx, FindingList, INPUT, Sheet, Spinner, TAG } from '../../ui';
-import { leadVerdict } from './lead';
+import { decisionOffer } from './lead';
 import { DECIDED, styleName } from './names';
 import type { useStyle } from './useStyle';
 
@@ -19,20 +19,23 @@ interface Props {
   style: ReturnType<typeof useStyle>;
 }
 
+/** The next step without a style, said where going on without one is the main button. */
+const WITHOUT = 'Go on without one: 4.7 then leaves its style checks out, and an approval there is provisional.';
+
 /**
  * The architect's decision: approve one bundle by its system style, go on without a style, or reject with a comment.
- * Going on without one is offered when there is no bundle, or no winner among them. Decisions are append-only.
+ * Going on without one is offered when no bundle wins, and is the main button when there is no bundle or not enough
+ * evidence for one (lead.ts). Decisions are append-only.
  */
 export function DecisionPanel({ rec, computed, outdated, decisions, style }: Props) {
   const { caseName, run } = useRun();
   const current = decisions.filter((d) => d.current).at(-1);
-  const [l1, setL1] = useState<Style | ''>(current?.l1 ?? rec.bundles[0]?.l1 ?? '');
+  const offer = decisionOffer(rec);
+  const [l1, setL1] = useState<Style | ''>(current?.l1 ?? offer.picked);
   const [comment, setComment, forget] = useSavedDraft(`${caseName}/${run}/style-comment`, computed, () => '');
   const canApprove = l1 !== '' && !(current?.decision === 'HUMAN_APPROVED' && current.l1 === l1);
   const busy = style.busy === 'decision' || style.running || outdated;
   const error = style.error?.action === 'decision' ? style.error : null;
-  const found = rec.state === 'RECOMMENDED';
-  const mayGoWithout = (!found || leadVerdict(rec).kind === 'none') && current?.decision !== 'HUMAN_NO_STYLE';
   const open = l1 ? rec.cards.filter((c) => c.l1 === l1 && c.required && !c.answered).length : 0;
 
   const send = async (decision: DecisionRecord['decision']) => {
@@ -42,33 +45,47 @@ export function DecisionPanel({ rec, computed, outdated, decisions, style }: Pro
     forget();
   };
 
-  const goWithout = (variant: 'accent' | 'outline') => (
-    <Button variant={variant} className="flex-1" disabled={busy} onClick={() => void send('HUMAN_NO_STYLE')}>Go on without a style</Button>
+  const main = current ? 'outline' : 'accent';
+  const sending = (button: typeof offer.main) => style.busy === 'decision' && offer.main === button && <Spinner />;
+  const approve = (variant: 'accent' | 'outline') => (
+    <Button variant={variant} className="flex-1" disabled={busy || !canApprove} onClick={() => void send('HUMAN_APPROVED')}>
+      {sending('approve')}Approve {l1 ? styleName(l1) : 'a style'}
+    </Button>
   );
-  const controls = (
+  const goWithout = (variant: 'accent' | 'outline') => current?.decision !== 'HUMAN_NO_STYLE' && (
+    <Button variant={variant} className="flex-1" disabled={busy} onClick={() => void send('HUMAN_NO_STYLE')}>{sending('withoutStyle')}Go on without a style</Button>
+  );
+  const reject = <Button className="flex-1" disabled={busy || comment.trim() === ''} onClick={() => void send('HUMAN_REJECTED')}>Reject</Button>;
+  const bundle = (
     <>
-      {found ? (
-        <label className="grid gap-0.5"><span className={TAG}>APPROVE THE BUNDLE OF</span>
-          <select className={cx(INPUT, 'py-1')} value={l1} onChange={(e) => setL1(e.target.value as Style | '')}>
-            {rec.bundles.map((b) => <option key={b.id} value={b.l1}>#{b.rank} {styleName(b.l1)}</option>)}
-          </select>
-        </label>
-      ) : (
-        <p className="m-0 text-meta text-ink-2">No style could be recommended, so there is none to approve. Go on without one: 4.7 then leaves its style checks out, and an approval there is provisional. Or reject, and change the quanta in 4.5.</p>
-      )}
+      <label className="grid gap-0.5"><span className={TAG}>{offer.main === 'approve' ? '' : 'OR '}APPROVE THE BUNDLE OF</span>
+        <select className={cx(INPUT, 'py-1')} value={l1} onChange={(e) => setL1(e.target.value as Style | '')}>
+          {offer.picked === '' && <option value="">Pick a style…</option>}
+          {rec.bundles.map((b) => <option key={b.id} value={b.l1}>{offer.main === 'approve' && `#${b.rank} `}{styleName(b.l1)}</option>)}
+        </select>
+      </label>
       {open > 0 && <p className="m-0 text-meta text-wait">{open} required review card(s) of this bundle are still unanswered.</p>}
-      <textarea aria-label="Comment on the style decision" rows={2} className={INPUT} placeholder="Comment (required to reject: what must change)"
-        value={comment} onChange={(e) => setComment(e.target.value)} />
-      <div className="flex gap-2">
-        {found && (
-          <Button variant={current ? 'outline' : 'accent'} className="flex-1" disabled={busy || !canApprove} onClick={() => void send('HUMAN_APPROVED')}>
-            {style.busy === 'decision' ? <Spinner /> : null}Approve {styleName(l1)}
-          </Button>
-        )}
-        {!found && mayGoWithout && goWithout(current ? 'outline' : 'accent')}
-        <Button className="flex-1" disabled={busy || comment.trim() === ''} onClick={() => void send('HUMAN_REJECTED')}>Reject</Button>
-      </div>
-      {found && mayGoWithout && goWithout('outline')}
+    </>
+  );
+  const note = (
+    <textarea aria-label="Comment on the style decision" rows={2} className={INPUT} placeholder="Comment (required to reject: what must change)"
+      value={comment} onChange={(e) => setComment(e.target.value)} />
+  );
+  const controls = offer.main === 'approve' ? (
+    <>
+      {bundle}{note}
+      <div className="flex gap-2">{approve(main)}{reject}</div>
+      {offer.withoutStyle && goWithout('outline')}
+    </>
+  ) : (
+    <>
+      <p className="m-0 text-meta text-ink-2">
+        {offer.approve ? `The evidence is too thin to recommend a style. ${WITHOUT} If you know which style fits, approve it below and say why.`
+          : `No style could be recommended, so there is none to approve. ${WITHOUT} Or reject, and change the quanta in 4.5.`}
+      </p>
+      {note}
+      <div className="flex gap-2">{goWithout(main)}{reject}</div>
+      {offer.approve && <>{bundle}{approve('outline')}</>}
     </>
   );
 

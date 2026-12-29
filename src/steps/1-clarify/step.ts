@@ -8,7 +8,7 @@ import { callStructured, type Usage } from '../../llm/structured.js';
 import { buildLlmSchema } from './contract.js';
 import { normalizeIssues } from './normalize.js';
 import { buildMessages } from './prompt.js';
-import { checkIssues, emptyResult, type IssueFinding, notAList, retried } from './rules.js';
+import { type CheckedIssue, checkIssues, emptyResult, type IssueFinding, notAList, retried } from './rules.js';
 
 const STEP = '1-clarify';
 /** Where the wrapper's files of an empty first attempt are kept. */
@@ -74,6 +74,18 @@ function addUsage(a: Usage, b: Usage): Usage {
 }
 
 /**
+ * The order the issues are numbered and asked in, so that the CLI, model.json, the diagram and the screens share it: what the
+ * component model needs first (report 4.2.2: questions that block the current analysis take priority), then what is needed only
+ * later, then what is recorded without a question, so the questions are numbered without a gap. Within each, the order of the
+ * response. A need that is `unknown` counts as needed for the component model, as it does for the assumed answers
+ * (pipeline/answers.ts), whose order this leaves as it was.
+ */
+const askingOrder = (kept: readonly CheckedIssue[]): CheckedIssue[] => {
+  const turn = ({ issue }: CheckedIssue) => (issue.question === null ? 2 : issue.neededBy === 'later' ? 1 : 0);
+  return [...kept].sort((a, b) => turn(a) - turn(b));
+};
+
+/**
  * Step 1 (report 4.2): one pass from the validated input, plus the questions
  * already answered, to a list of clarification issues. Does not mutate `input`.
  *
@@ -107,8 +119,10 @@ export async function clarify(input: SystemInput, options: ClarifyOptions, deps:
     const checked = normalized === null ? { kept: [], findings: [notAList()] } : checkIssues(normalized, requirementIds);
     const empty = normalized !== null && checked.kept.length === 0 && requirementIds.length > 0;
     if (empty) checked.findings.push(emptyResult(requirementIds.length));
-    const issues: ClarificationRecord[] = checked.kept.map(({ issue }, position) => ({ id: `I${position + 1}`, ...issue, raisedBy: STEP, status: 'open', answer: null }));
-    const idByIndex = new Map(checked.kept.map(({ index }, position) => [index, issues[position]!.id]));
+    const ordered = askingOrder(checked.kept);
+    const issues: ClarificationRecord[] = ordered.map(({ issue }, position) => ({ id: `I${position + 1}`, ...issue, raisedBy: STEP, status: 'open', answer: null }));
+    // A finding points into the response by `index`; only its record id follows the new order.
+    const idByIndex = new Map(ordered.map(({ index }, position) => [index, issues[position]!.id]));
     const stepFindings = checked.findings.map(({ index, ...finding }: IssueFinding): Finding => {
       const recordId = index === null ? undefined : idByIndex.get(index);
       return recordId === undefined ? finding : { ...finding, recordId };
